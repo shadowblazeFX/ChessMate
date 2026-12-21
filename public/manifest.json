@@ -1,0 +1,18 @@
+{
+  "name": "ChessMate — Free AI Chess Coach",
+  "short_name": "ChessMate",
+  "description": "Free offline-ready chess coach with Dr. Wolf-style voice guidance, free game review, opening memory trainer, Lichess integration, and Playstyle DNA.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161618",
+  "theme_color": "#161618",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

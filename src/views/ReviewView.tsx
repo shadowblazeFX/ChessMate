@@ -1,0 +1,782 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Download,
+  Play,
+  Target,
+} from 'lucide-react';
+import type {
+  AnalyzedMove,
+  BoardArrow,
+  CoachMessage,
+  MoveClassification,
+  PieceColor,
+  SavedGame,
+  UserSettings,
+} from '../types/chess';
+import {
+  analyzeLocalPosition,
+  cpLossToAccuracy,
+  evaluatePosition,
+  formatEvalLabel,
+} from '../engine/chessEngine';
+import {
+  buildMoveExplanation,
+  CLASSIFICATION_META,
+  classifyMove,
+} from '../engine/coachEngine';
+import { fetchLichessUserGames } from '../services/lichessService';
+import { SAMPLE_REVIEW_GAMES } from '../data/openings';
+import { playChessSound } from '../services/soundService';
+import { speakCoachText } from '../services/voiceService';
+import { ChessBoard } from '../components/ChessBoard';
+import { CoachPanel } from '../components/CoachPanel';
+
+interface ReviewViewProps {
+  settings: UserSettings;
+  savedGames: SavedGame[];
+  pendingGame: SavedGame | null;
+  onClearPending: () => void;
+  onSaveGame: (game: SavedGame) => void;
+  onUpdateSettings: (patch: Partial<UserSettings>) => void;
+}
+
+const START_FEN = new Chess().fen();
+
+export function ReviewView({
+  settings,
+  savedGames,
+  pendingGame,
+  onClearPending,
+  onSaveGame,
+  onUpdateSettings,
+}: ReviewViewProps) {
+  const [pgnInput, setPgnInput] = useState(SAMPLE_REVIEW_GAMES[0].pgn);
+  const [lichessUser, setLichessUser] = useState(settings.lichessUsername);
+  const [lichessLoading, setLichessLoading] = useState(false);
+  const [lichessError, setLichessError] = useState('');
+  const [lichessGames, setLichessGames] = useState<SavedGame[]>([]);
+
+  const [activeGame, setActiveGame] = useState<SavedGame | null>(null);
+  const [analysis, setAnalysis] = useState<AnalyzedMove[]>([]);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [currentPly, setCurrentPly] = useState(0); // 0 = start position
+  const [orientation, setOrientation] = useState<PieceColor>('w');
+
+  // Mistake Retry Lab state
+  const [retryMode, setRetryMode] = useState(false);
+  const [retryIndex, setRetryIndex] = useState(0);
+  const [retrySolved, setRetrySolved] = useState<number[]>([]);
+  const [retryFeedback, setRetryFeedback] = useState<CoachMessage | null>(null);
+
+  const cancelRef = useRef(false);
+
+  const mistakeItems = useMemo(() => {
+    const color = activeGame?.playerColor ?? 'w';
+    return analysis.filter(
+      (m) =>
+        m.color === color &&
+        (m.classification === 'inaccuracy' ||
+          m.classification === 'mistake' ||
+          m.classification === 'blunder' ||
+          m.classification === 'missed_win'),
+    );
+  }, [analysis, activeGame]);
+
+  const runAnalysis = async (game: SavedGame) => {
+    cancelRef.current = false;
+    setActiveGame(game);
+    setOrientation(game.playerColor);
+    setRetryMode(false);
+    setRetryIndex(0);
+    setRetrySolved([]);
+    setRetryFeedback(null);
+
+    if (game.analysis && game.analysis.length > 0) {
+      setAnalysis(game.analysis);
+      setCurrentPly(0);
+      setAnalyzing(false);
+      setProgress(100);
+      return;
+    }
+
+    const chess = new Chess();
+    try {
+      chess.loadPgn(game.pgn);
+    } catch {
+      setLichessError('Could not parse PGN. Please check the notation format.');
+      return;
+    }
+
+    const verboseMoves = chess.history({ verbose: true });
+    if (verboseMoves.length === 0) return;
+
+    setAnalyzing(true);
+    setProgress(0);
+    setAnalysis([]);
+    setCurrentPly(0);
+
+    const replay = new Chess();
+    const results: AnalyzedMove[] = [];
+    const whiteAccList: number[] = [];
+    const blackAccList: number[] = [];
+
+    for (let i = 0; i < verboseMoves.length; i++) {
+      if (cancelRef.current) break;
+      const mv = verboseMoves[i];
+      const fenBefore = replay.fen();
+      const beforeLine = analyzeLocalPosition(fenBefore, 2, 120);
+      const evalBefore = beforeLine?.scoreCp ?? evaluatePosition(replay);
+      const bestMoveSan = beforeLine?.bestMoveSan ?? mv.san;
+      const bestMoveUci = beforeLine?.bestMoveUci ?? `${mv.from}${mv.to}${mv.promotion ?? ''}`;
+
+      const applied = replay.move(mv.san);
+      const fenAfter = replay.fen();
+      const evalAfter = evaluatePosition(replay);
+
+      const cpLoss =
+        applied.color === 'w'
+          ? Math.max(0, evalBefore - evalAfter)
+          : Math.max(0, evalAfter - evalBefore);
+
+      const isBook = i < 4;
+      const cls = classifyMove(cpLoss, evalBefore, evalAfter, applied.color, isBook);
+      const explained = buildMoveExplanation(
+        fenBefore,
+        applied,
+        bestMoveSan,
+        cpLoss,
+        cls,
+        settings.coachPersona,
+      );
+
+      const acc = cpLossToAccuracy(cpLoss);
+      if (applied.color === 'w') whiteAccList.push(acc);
+      else blackAccList.push(acc);
+
+      results.push({
+        ply: i + 1,
+        moveNumber: Math.floor(i / 2) + 1,
+        color: applied.color,
+        san: applied.san,
+        uci: `${applied.from}${applied.to}${applied.promotion ?? ''}`,
+        from: applied.from,
+        to: applied.to,
+        fenBefore,
+        fenAfter,
+        evalBefore,
+        evalAfter,
+        cpLoss,
+        bestMoveUci,
+        bestMoveSan,
+        classification: cls,
+        explanation: explained.text,
+        motif: explained.motif,
+      });
+
+      setAnalysis([...results]);
+      setProgress(Math.round(((i + 1) / verboseMoves.length) * 100));
+
+      // Yield to event loop so board & UI remain silky smooth
+      await new Promise((r) => window.setTimeout(r, 8));
+    }
+
+    const avg = (arr: number[]) =>
+      arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+
+    const updatedGame: SavedGame = {
+      ...game,
+      movesCount: verboseMoves.length,
+      accuracyWhite: avg(whiteAccList),
+      accuracyBlack: avg(blackAccList),
+      analysis: results,
+    };
+    setActiveGame(updatedGame);
+    onSaveGame(updatedGame);
+    setAnalyzing(false);
+    setCurrentPly(Math.min(1, results.length));
+  };
+
+  useEffect(() => {
+    if (pendingGame) {
+      runAnalysis(pendingGame);
+      onClearPending();
+    }
+    return () => {
+      cancelRef.current = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingGame]);
+
+  const handleAnalyzePgn = () => {
+    setLichessError('');
+    const test = new Chess();
+    try {
+      test.loadPgn(pgnInput);
+    } catch {
+      setLichessError('Invalid PGN. Paste a complete game with algebraic moves (e.g. 1. e4 e5 ...).');
+      return;
+    }
+    const headers = test.getHeaders();
+    const resStr = headers.Result;
+    const result: SavedGame['result'] =
+      resStr === '1-0' || resStr === '0-1' || resStr === '1/2-1/2' ? resStr : '*';
+    const game: SavedGame = {
+      id: `pgn-${Date.now()}`,
+      date: new Date().toLocaleDateString(),
+      whiteName: headers.White || 'White',
+      blackName: headers.Black || 'Black',
+      playerColor: 'w',
+      result,
+      pgn: pgnInput,
+      openingName: headers.Opening || 'Imported PGN',
+      movesCount: test.history().length,
+      source: 'pgn',
+    };
+    runAnalysis(game);
+  };
+
+  const handleFetchLichess = async () => {
+    setLichessError('');
+    const trimmed = lichessUser.trim();
+    if (!trimmed) {
+      setLichessError('Enter a Lichess username to import recent games.');
+      return;
+    }
+    setLichessLoading(true);
+    onUpdateSettings({ lichessUsername: trimmed });
+    try {
+      const fetched = await fetchLichessUserGames(trimmed, 10);
+      setLichessGames(fetched);
+      if (fetched.length === 0) {
+        setLichessError(`No public games found for "${trimmed}".`);
+      }
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Unable to reach Lichess API right now.');
+    } finally {
+      setLichessLoading(false);
+    }
+  };
+
+  const currentAnalyzed = currentPly > 0 ? analysis[currentPly - 1] : null;
+  const activeRetry = retryMode ? mistakeItems[retryIndex] : null;
+
+  const displayFen = activeRetry
+    ? activeRetry.fenBefore
+    : currentAnalyzed
+    ? currentAnalyzed.fenAfter
+    : START_FEN;
+
+  const displayEval = activeRetry
+    ? activeRetry.evalBefore
+    : currentAnalyzed
+    ? currentAnalyzed.evalAfter
+    : 0;
+
+  const boardArrows: BoardArrow[] = useMemo(() => {
+    if (activeRetry) {
+      if (retryFeedback?.arrows) return retryFeedback.arrows;
+      return [];
+    }
+    if (!currentAnalyzed) return [];
+    const list: BoardArrow[] = [];
+    if (
+      currentAnalyzed.classification !== 'best' &&
+      currentAnalyzed.classification !== 'book' &&
+      currentAnalyzed.bestMoveUci.length >= 4 &&
+      currentAnalyzed.bestMoveUci !== currentAnalyzed.uci
+    ) {
+      list.push({
+        from: currentAnalyzed.bestMoveUci.slice(0, 2),
+        to: currentAnalyzed.bestMoveUci.slice(2, 4),
+        color: '#81b64c',
+      });
+    }
+    return list;
+  }, [activeRetry, currentAnalyzed, retryFeedback]);
+
+  const coachMessage: CoachMessage = useMemo(() => {
+    if (activeRetry) {
+      if (retryFeedback) return retryFeedback;
+      return {
+        id: `retry-prompt-${activeRetry.ply}`,
+        title: `Retry Move ${activeRetry.moveNumber} (${activeRetry.color === 'w' ? 'White' : 'Black'})`,
+        text: `In the game you played ${activeRetry.san} (${CLASSIFICATION_META[activeRetry.classification].label}). Can you find a stronger move on the board?`,
+        tone: 'warning',
+        classification: activeRetry.classification,
+        timestamp: Date.now(),
+      };
+    }
+    if (currentAnalyzed) {
+      return {
+        id: `rev-${currentAnalyzed.ply}`,
+        title: `Move ${currentAnalyzed.moveNumber} · ${currentAnalyzed.san} (${formatEvalLabel(currentAnalyzed.evalAfter)})`,
+        text: currentAnalyzed.explanation,
+        tone:
+          currentAnalyzed.classification === 'blunder'
+            ? 'critical'
+            : currentAnalyzed.classification === 'mistake' || currentAnalyzed.classification === 'inaccuracy'
+            ? 'warning'
+            : 'positive',
+        classification: currentAnalyzed.classification,
+        timestamp: Date.now(),
+      };
+    }
+    return {
+      id: 'rev-idle',
+      title: 'Free Game Review',
+      text: 'Paste any PGN, import games from your Lichess username, or pick a saved game below for instant move-by-move coaching.',
+      tone: 'neutral',
+      timestamp: Date.now(),
+    };
+  }, [activeRetry, currentAnalyzed, retryFeedback]);
+
+  const handleRetryMove = ({ from, to, promotion }: { from: string; to: string; promotion?: string }) => {
+    if (!activeRetry) return false;
+    const chess = new Chess(activeRetry.fenBefore);
+    let moved;
+    try {
+      moved = chess.move({ from, to, promotion: promotion || 'q' });
+    } catch {
+      return false;
+    }
+    const evalAfter = evaluatePosition(chess);
+    const cpLoss =
+      moved.color === 'w'
+        ? Math.max(0, activeRetry.evalBefore - evalAfter)
+        : Math.max(0, evalAfter - activeRetry.evalBefore);
+
+    if (moved.san === activeRetry.bestMoveSan || cpLoss <= 50) {
+      playChessSound('success', settings.soundEnabled);
+      const text = `Spot on! ${moved.san} solves the position cleanly and avoids the slip from your game.`;
+      setRetrySolved((prev) => (prev.includes(activeRetry.ply) ? prev : [...prev, activeRetry.ply]));
+      setRetryFeedback({
+        id: `retry-ok-${Date.now()}`,
+        title: 'Solved!',
+        text,
+        tone: 'positive',
+        classification: 'best',
+        arrows: [{ from, to, color: '#81b64c' }],
+        timestamp: Date.now(),
+      });
+      speakCoachText(text, {
+        enabled: settings.voiceEnabled && settings.autoSpeak,
+        persona: settings.coachPersona,
+        voiceName: settings.voiceName,
+        rateMultiplier: settings.speechRate,
+      });
+      return true;
+    }
+
+    playChessSound('error', settings.soundEnabled);
+    const text = `Close, but ${moved.san} still misses the main idea. Look around ${activeRetry.bestMoveUci.slice(0, 2)} → ${activeRetry.bestMoveUci.slice(2, 4)}.`;
+    setRetryFeedback({
+      id: `retry-no-${Date.now()}`,
+      title: 'Try Again',
+      text,
+      tone: 'warning',
+      timestamp: Date.now(),
+    });
+    return false;
+  };
+
+  // Classification counts
+  const counts = useMemo(() => {
+    const map: Partial<Record<MoveClassification, number>> = {};
+    const side = activeGame?.playerColor ?? 'w';
+    for (const m of analysis) {
+      if (m.color !== side) continue;
+      map[m.classification] = (map[m.classification] ?? 0) + 1;
+    }
+    return map;
+  }, [analysis, activeGame]);
+
+  // SVG Eval graph path
+  const evalGraphPoints = useMemo(() => {
+    if (analysis.length === 0) return '';
+    return analysis
+      .map((m, i) => {
+        const x = analysis.length === 1 ? 50 : (i / (analysis.length - 1)) * 100;
+        const clamped = Math.max(-700, Math.min(700, m.evalAfter));
+        const y = 50 - (clamped / 700) * 44;
+        return `${x.toFixed(2)},${y.toFixed(2)}`;
+      })
+      .join(' ');
+  }, [analysis]);
+
+  return (
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
+        {/* Left: Board + Navigation + Eval Graph */}
+        <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
+          <ChessBoard
+            fen={displayFen}
+            orientation={orientation}
+            themeId={settings.boardTheme}
+            interactive={Boolean(activeRetry)}
+            allowedColor={activeRetry?.color ?? 'both'}
+            lastMove={
+              !activeRetry && currentAnalyzed
+                ? { from: currentAnalyzed.from, to: currentAnalyzed.to }
+                : null
+            }
+            arrows={boardArrows}
+            showCoordinates={settings.showCoordinates}
+            showEvalBar={settings.showEvalBar}
+            evalCp={displayEval}
+            onMove={activeRetry ? handleRetryMove : undefined}
+          />
+
+          {/* Stepper Controls */}
+          {analysis.length > 0 && !retryMode && (
+            <div className="flex items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2 border border-white/8">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPly(0)}
+                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  aria-label="First position"
+                >
+                  <ChevronsLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  aria-label="Previous move"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPly((p) => Math.min(analysis.length, p + 1))}
+                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  aria-label="Next move"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPly(analysis.length)}
+                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  aria-label="Last move"
+                >
+                  <ChevronsRight className="w-4 h-4" />
+                </button>
+              </div>
+              <span className="font-mono-tabular text-xs text-[#b4b4bd]">
+                Ply {currentPly} / {analysis.length}
+              </span>
+              {mistakeItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(true);
+                    setRetryIndex(0);
+                    setRetryFeedback(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Target className="w-3.5 h-3.5" />
+                  Retry {mistakeItems.length} Mistakes
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Retry Lab Controls */}
+          {retryMode && activeRetry && (
+            <div className="flex items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2.5 border border-[#81b64c]/35">
+              <div className="text-xs text-[#d4d4dc] font-mono-tabular">
+                Mistake {retryIndex + 1}/{mistakeItems.length} · Solved {retrySolved.length}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryFeedback({
+                      id: `show-${Date.now()}`,
+                      title: `Best move: ${activeRetry.bestMoveSan}`,
+                      text: activeRetry.explanation,
+                      tone: 'tip',
+                      arrows: [
+                        {
+                          from: activeRetry.bestMoveUci.slice(0, 2),
+                          to: activeRetry.bestMoveUci.slice(2, 4),
+                          color: '#81b64c',
+                        },
+                      ],
+                      timestamp: Date.now(),
+                    });
+                  }}
+                  className="px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
+                >
+                  Show Solution
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryIndex((i) => (i + 1) % mistakeItems.length);
+                    setRetryFeedback(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded bg-[#81b64c] hover:bg-[#92c85c] text-xs font-semibold text-[#141712] cursor-pointer"
+                >
+                  Next
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetryMode(false);
+                    setRetryFeedback(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-[#c4c4cc] cursor-pointer"
+                >
+                  Exit
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Eval Graph */}
+          {analysis.length > 1 && (
+            <div className="rounded-lg bg-[#242429] border border-white/8 p-3">
+              <div className="flex items-center justify-between text-xs text-[#9d9fa9] mb-2">
+                <span>Evaluation Advantage</span>
+                <span className="font-mono-tabular">
+                  {activeGame?.accuracyWhite !== undefined
+                    ? `W ${activeGame.accuracyWhite}% · B ${activeGame.accuracyBlack}%`
+                    : analyzing
+                    ? `Analyzing ${progress}%…`
+                    : ''}
+                </span>
+              </div>
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="w-full h-24 rounded bg-[#18181b] cursor-pointer"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = (e.clientX - rect.left) / rect.width;
+                  const idx = Math.max(0, Math.min(analysis.length - 1, Math.round(ratio * (analysis.length - 1))));
+                  setCurrentPly(idx + 1);
+                  setRetryMode(false);
+                }}
+              >
+                <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.16)" strokeWidth="0.8" />
+                <polygon
+                  points={`0,50 ${evalGraphPoints} 100,50`}
+                  fill="rgba(244,244,241,0.18)"
+                />
+                <polyline
+                  points={evalGraphPoints}
+                  fill="none"
+                  stroke="#81b64c"
+                  strokeWidth="1.6"
+                />
+                {currentPly > 0 && analysis.length > 1 && (
+                  <line
+                    x1={((currentPly - 1) / (analysis.length - 1)) * 100}
+                    y1="0"
+                    x2={((currentPly - 1) / (analysis.length - 1)) * 100}
+                    y2="100"
+                    stroke="#f7c631"
+                    strokeWidth="1.2"
+                  />
+                )}
+              </svg>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Coach + Import / Lichess / Saved Games */}
+        <div className="flex flex-col gap-4 w-full">
+          <CoachPanel
+            personaId={settings.coachPersona}
+            message={coachMessage}
+            voiceEnabled={settings.voiceEnabled}
+            onToggleVoice={() => onUpdateSettings({ voiceEnabled: !settings.voiceEnabled })}
+            onReplayVoice={() =>
+              speakCoachText(coachMessage.text, {
+                enabled: true,
+                persona: settings.coachPersona,
+                voiceName: settings.voiceName,
+                rateMultiplier: settings.speechRate,
+              })
+            }
+          />
+
+          {/* Summary Strip */}
+          {activeGame && analysis.length > 0 && (
+            <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#f4f4f1] truncate">
+                    {activeGame.whiteName} vs {activeGame.blackName}
+                  </div>
+                  <div className="text-xs text-[#8e909b]">
+                    {activeGame.openingName} · {activeGame.result}
+                  </div>
+                </div>
+                {analyzing && (
+                  <span className="font-mono-tabular text-xs text-[#81b64c]">{progress}%</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs pt-1 border-t border-white/8">
+                {(['best', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'] as MoveClassification[]).map(
+                  (cls) => {
+                    const meta = CLASSIFICATION_META[cls];
+                    return (
+                      <div key={cls} className="flex items-center justify-between">
+                        <span className="text-[#b4b4bd]">{meta.label}</span>
+                        <span className="font-mono-tabular font-semibold" style={{ color: meta.color }}>
+                          {counts[cls] ?? 0}
+                        </span>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Move list with classifications */}
+          {analysis.length > 0 && (
+            <div className="rounded-lg bg-[#242429] border border-white/8 overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#e4e4e7]">
+                Move-by-Move Breakdown
+              </div>
+              <div className="max-h-[210px] overflow-y-auto chess-scroll p-1.5 space-y-0.5">
+                {analysis.map((m) => {
+                  const meta = CLASSIFICATION_META[m.classification];
+                  const active = currentPly === m.ply && !retryMode;
+                  return (
+                    <button
+                      key={m.ply}
+                      type="button"
+                      onClick={() => {
+                        setRetryMode(false);
+                        setCurrentPly(m.ply);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+                        active ? 'bg-white/12 text-white' : 'hover:bg-white/6 text-[#d4d4dc]'
+                      }`}
+                    >
+                      <span className="font-mono-tabular">
+                        <span className="text-[#7f808a] mr-1.5">
+                          {m.moveNumber}.{m.color === 'b' ? '..' : ''}
+                        </span>
+                        {m.san}
+                      </span>
+                      <span className="font-mono-tabular text-[11px]" style={{ color: meta.color }}>
+                        {meta.symbol} {formatEvalLabel(m.evalAfter)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Lichess Username Import */}
+          <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
+            <div className="text-xs font-semibold text-[#f4f4f1]">Import from Lichess (no API key)</div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={lichessUser}
+                onChange={(e) => setLichessUser(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleFetchLichess()}
+                placeholder="Lichess username (e.g. DrNykterstein)"
+                className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#18181b] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#81b64c]"
+              />
+              <button
+                type="button"
+                onClick={handleFetchLichess}
+                disabled={lichessLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] disabled:opacity-60 text-[#141712] text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {lichessLoading ? 'Loading…' : 'Fetch'}
+              </button>
+            </div>
+            {lichessError && <p className="text-xs text-red-400">{lichessError}</p>}
+
+            {lichessGames.length > 0 && (
+              <div className="max-h-[150px] overflow-y-auto chess-scroll space-y-1 pt-1">
+                {lichessGames.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => runAnalysis(g)}
+                    className="w-full text-left px-2.5 py-2 rounded bg-[#1a1a1f] hover:bg-[#2a2a33] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between text-xs text-[#f4f4f1]">
+                      <span className="truncate">{g.whiteName} vs {g.blackName}</span>
+                      <span className="font-mono-tabular text-[#8e909b] ml-2 shrink-0">{g.result}</span>
+                    </div>
+                    <div className="text-[11px] text-[#8e909b] truncate">{g.openingName} · {g.date}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* PGN Paste & Samples */}
+          <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#f4f4f1]">Paste PGN to Review</span>
+              <button
+                type="button"
+                onClick={() => setPgnInput(SAMPLE_REVIEW_GAMES[1].pgn)}
+                className="text-[11px] text-[#81b64c] hover:underline cursor-pointer"
+              >
+                Load Opera Game
+              </button>
+            </div>
+            <textarea
+              value={pgnInput}
+              onChange={(e) => setPgnInput(e.target.value)}
+              rows={3}
+              className="w-full px-3 py-2 rounded-md bg-[#18181b] border border-white/10 font-mono-tabular text-[11px] text-[#e4e4e7] focus:outline-none focus:border-[#81b64c]"
+              placeholder="1. e4 e5 2. Nf3 Nc6 ..."
+            />
+            <button
+              type="button"
+              onClick={handleAnalyzePgn}
+              disabled={analyzing}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] disabled:opacity-60 text-[#141712] text-xs font-semibold cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {analyzing ? `Analyzing ${progress}%…` : 'Review PGN'}
+            </button>
+
+            {savedGames.length > 0 && (
+              <div className="pt-2 border-t border-white/8 space-y-1">
+                <div className="text-[11px] text-[#8e909b] mb-1">Recent Saved Games</div>
+                {savedGames.slice(0, 4).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => runAnalysis(g)}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-[#1b1b20] hover:bg-[#2a2a33] text-xs text-[#d4d4dc] cursor-pointer"
+                  >
+                    <span className="truncate">{g.whiteName} vs {g.blackName}</span>
+                    <span className="font-mono-tabular text-[11px] text-[#8e909b] shrink-0 ml-2">
+                      {g.playerColor === 'w' ? g.accuracyWhite ?? '' : g.accuracyBlack ?? ''}{g.analysis ? '%' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

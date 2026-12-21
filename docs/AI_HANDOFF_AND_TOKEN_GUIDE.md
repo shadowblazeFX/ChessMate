@@ -64,22 +64,40 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `0.0.0-planning`
-- **Repository**: `https://github.com/shadowblazeFX/ChessMate` (currently public on GitHub — toggle to private if intended)
+- **Current Version**: `1.0.0` (Zero API Key · Open-Source · APK Workflow Ready)
+- **Repository**: `https://github.com/shadowblazeFX/ChessMate` (switch to private in GitHub Settings if desired)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
 - **Shared/Release URL**: `https://ais-pre-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
+- **APK Workflow**: `.github/workflows/build-apk.yml` (runs on push to `main`, `v*` tags, or manual dispatch)
 
 ### File Map
 | Path | Purpose |
 | --- | --- |
-| `metadata.json` | App identity (`ChessMate`) and capabilities |
-| `index.html` | HTML entry point, page title & meta tags |
-| `package.json` | Dependencies & npm scripts |
-| `vite.config.ts` | Vite + Tailwind v4 configuration |
-| `tsconfig.json` | TypeScript configuration |
-| `src/main.tsx` | React root mount |
-| `src/index.css` | Global Tailwind CSS entry |
-| `src/App.tsx` | Root application component (initial empty shell pending architecture approval) |
+| `metadata.json` | App identity (`ChessMate`) |
+| `index.html` | HTML entry, fonts, PWA manifest & icon links |
+| `package.json` | Dependencies (`chess.js`, `@capacitor/*`) & scripts |
+| `capacitor.config.ts` | Capacitor Android APK config (`com.chessmate.app`) |
+| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow |
+| `public/manifest.json` | PWA Web App Manifest |
+| `public/icon.svg` | Vector ChessMate app icon |
+| `src/types/chess.ts` | Core types, board themes, coach personas, bot levels, defaults |
+| `src/engine/chessEngine.ts` | Zero-dependency alpha-beta + quiescence engine, opening book, eval & accuracy math |
+| `src/engine/coachEngine.ts` | Dr. Wolf-style tactical motif detector, blunder pause, persona explanations |
+| `src/services/lichessService.ts` | Zero-API-key Lichess APIs (Cloud Eval, Opening Explorer, User Games, Daily Puzzle) |
+| `src/services/voiceService.ts` | Web Speech API voice teacher with neural/natural voice ranking |
+| `src/services/soundService.ts` | Web Audio API synthesized chess sound effects |
+| `src/services/storageService.ts` | `localStorage` persistence & live Playstyle DNA computation |
+| `src/data/openings.ts` | 10 curated classic openings + sample PGN review games |
+| `src/data/puzzles.ts` | 10 verified offline tactical puzzles |
+| `src/components/ChessPieces.tsx` | Offline CBurnett-style SVG chess piece set |
+| `src/components/ChessBoard.tsx` | Interactive board (click/drag, arrows, circles, promo, eval bar) |
+| `src/components/CoachPanel.tsx` | Coach card with voice replay/mute, hint, ask why, blunder pause actions |
+| `src/views/PlayView.tsx` | Play vs Adaptive Coach Bot (5 levels) or Local 2-Player |
+| `src/views/ReviewView.tsx` | Free Game Review, SVG eval graph, Lichess import, PGN import & Retry Mistakes Lab |
+| `src/views/OpeningsView.tsx` | Spaced-repetition Opening Memory Trainer + live Lichess Explorer |
+| `src/views/PuzzlesView.tsx` | Live Lichess Daily Puzzle + offline tactical bank & streak tracker |
+| `src/views/ProfileView.tsx` | Playstyle DNA dashboard, voice/board settings & APK workflow link |
+| `src/App.tsx` | 3-zone top bar + mobile APK bottom nav + root state wiring |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This locked rules + auto-updated handoff & token guide |
 
 ---
@@ -87,7 +105,13 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-21 — v1.0.0 (Zero-API-Key Full App + Android APK Workflow)**
+  - Pivoted to 100% zero-API-key, open-source, offline-capable architecture per user instruction.
+  - Built complete Chess.com-style interactive board with offline CBurnett SVG pieces, drag/click moves, right-click arrows/circles, eval bar, and synthesized sounds.
+  - Built offline chess engine + Dr. Wolf-style coaching engine (pre-move blunder pause, threat arrows, Ask Why, 3 personas) + Web Speech API voice teacher.
+  - Integrated free public Lichess APIs (no API key): Cloud Eval, Opening Explorer (Masters & Club), User Game Import, and Daily Puzzle — with built-in offline fallbacks.
+  - Shipped all 5 views: Play, Review (+ Mistake Retry Lab), Openings (+ Spaced Repetition & Explorer), Puzzles, and Style DNA (+ Settings).
+  - Verified all 10 puzzles, 10 openings, and 2 sample PGNs with `chess.js`.
+  - Added Capacitor config (`capacitor.config.ts`), PWA manifest/icon, and automated Android APK build & GitHub Release workflow (`.github/workflows/build-apk.yml`).
 - **2026-12-21 — v0.0.0-planning (Day 1 Setup & Discovery)**
-  - Initialized `ChessMate` metadata and HTML title/meta tags.
-  - Created `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` with permanent rules, full product backlog, release checklist, and low-token file map.
-  - Aligning on MVP architecture, core stack (Lichess APIs, Stockfish WASM, Gemini Coach + TTS), and Phase 1 scope before coding.
+  - Initialized `ChessMate` metadata and created `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md`.
