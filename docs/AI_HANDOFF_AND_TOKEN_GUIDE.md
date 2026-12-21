@@ -64,10 +64,11 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `1.0.1` (Zero API Key · Open-Source · APK Workflow Fixed)
+- **Current Version**: `1.0.2` (Zero API Key · Open-Source · Android APK Live)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate` (switch to private in GitHub Settings if desired)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
 - **Shared/Release URL**: `https://ais-pre-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
+- **Android APK Release**: `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.0.2` (`ChessMate-debug.apk` 4.66 MB ready to install)
 - **APK Workflow**: `.github/workflows/build-apk.yml` (runs on push to `main`, `v*` tags, or manual dispatch)
 
 ### File Map
@@ -77,7 +78,7 @@
 | `index.html` | HTML entry, fonts, PWA manifest & icon links |
 | `package.json` | Dependencies (`chess.js`, `@capacitor/*`) & scripts |
 | `capacitor.config.ts` | Capacitor Android APK config (`com.chessmate.app`) |
-| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow (Node 24, Java 21) |
+| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow (Node 24, Java 21, preinstalled Android SDK) |
 | `public/manifest.json` | PWA Web App Manifest |
 | `public/icon.svg` | Vector ChessMate app icon |
 | `src/types/chess.ts` | Core types, board themes, coach personas, bot levels, defaults |
@@ -105,10 +106,12 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-21 — v1.0.2 (First Live Android APK Release)**
+  - Fixed Android SDK step by using `ubuntu-latest`'s preinstalled `ANDROID_HOME` directly instead of `android-actions/setup-android@v3`.
+  - GitHub Actions run `50825256640` succeeded end-to-end and published `ChessMate-debug.apk` (4.66 MB) and `ChessMate-release-unsigned.apk` (1.17 MB) on GitHub Releases (`v1.0.2`).
 - **2026-12-21 — v1.0.1 (Dev Server & APK Workflow Fix)**
   - Fixed dev server boot by restoring missing `node_modules/.bin` via dependency install and restarting on port 3000 (`HTTP 200`).
-  - Fixed `.github/workflows/build-apk.yml` failure (`cache: 'npm'` errored without `package-lock.json`) and upgraded runner to Node 24 for `@capacitor/cli` v9 compatibility; added `if-no-files-found: error` for APK artifacts and safe fallback for unsigned release builds.
-  - Pushed fix to `main` and tagged `v1.0.1` to trigger a fresh APK build & GitHub Release.
+  - Removed missing `cache: 'npm'` (repo uses `bun.lock`) and upgraded CI runner to Node 24 for `@capacitor/cli` v9 compatibility.
 - **2026-12-21 — v1.0.0 (Zero-API-Key Full App + Android APK Workflow)**
   - Built complete zero-API-key, open-source, offline-capable ChessMate app across Play, Review, Openings, Puzzles, and Style DNA with Lichess public APIs, offline CBurnett pieces, Dr. Wolf-style coaching, Web Speech voice teacher, Capacitor config, and GitHub Actions APK workflow.
 - **2026-12-21 — v0.0.0-planning (Day 1 Setup & Discovery)**
