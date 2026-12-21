@@ -1,0 +1,6 @@
+{
+  "name": "ChessMate",
+  "description": "Free personalized chess coach and play platform with a Chess.com-style interface, Dr. Wolf-style voice teaching, playstyle adaptation, opening memory trainer, mistake review, and open-source Lichess integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
