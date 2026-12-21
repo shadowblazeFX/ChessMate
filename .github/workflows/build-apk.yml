@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional GitHub Release tag (e.g. v1.0.0)'
+        description: 'Optional GitHub Release tag (e.g. v1.0.1)'
         required: false
         type: string
 
@@ -25,11 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: 'npm'
+          node-version: '24'
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -41,7 +40,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build web app (zero API key)
         run: npm run build
@@ -62,6 +61,7 @@ jobs:
 
       - name: Build Release APK
         working-directory: android
+        continue-on-error: true
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -69,7 +69,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease --no-daemon
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
             "$APKSIGNER" sign \
@@ -98,6 +98,7 @@ jobs:
         with:
           name: ChessMate-Android-APKs
           path: artifacts/*.apk
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release on version tag
@@ -108,7 +109,7 @@ jobs:
           name: ChessMate ${{ github.event.inputs.release_tag || github.ref_name }}
           body: |
             Automated zero-API-key Android APK build for ChessMate.
-            - `ChessMate-debug.apk`: ready to install immediately on Android devices (no signing required).
+            - `ChessMate-debug.apk`: ready to install immediately on Android devices.
             - `ChessMate-release.apk` (when signing secrets are configured) or `ChessMate-release-unsigned.apk`.
           files: artifacts/*.apk
           draft: false

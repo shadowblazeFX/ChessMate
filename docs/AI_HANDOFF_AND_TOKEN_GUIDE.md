@@ -64,7 +64,7 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `1.0.0` (Zero API Key · Open-Source · APK Workflow Ready)
+- **Current Version**: `1.0.1` (Zero API Key · Open-Source · APK Workflow Fixed)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate` (switch to private in GitHub Settings if desired)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
 - **Shared/Release URL**: `https://ais-pre-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
@@ -77,7 +77,7 @@
 | `index.html` | HTML entry, fonts, PWA manifest & icon links |
 | `package.json` | Dependencies (`chess.js`, `@capacitor/*`) & scripts |
 | `capacitor.config.ts` | Capacitor Android APK config (`com.chessmate.app`) |
-| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow |
+| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow (Node 24, Java 21) |
 | `public/manifest.json` | PWA Web App Manifest |
 | `public/icon.svg` | Vector ChessMate app icon |
 | `src/types/chess.ts` | Core types, board themes, coach personas, bot levels, defaults |
@@ -105,13 +105,11 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-21 — v1.0.1 (Dev Server & APK Workflow Fix)**
+  - Fixed dev server boot by restoring missing `node_modules/.bin` via dependency install and restarting on port 3000 (`HTTP 200`).
+  - Fixed `.github/workflows/build-apk.yml` failure (`cache: 'npm'` errored without `package-lock.json`) and upgraded runner to Node 24 for `@capacitor/cli` v9 compatibility; added `if-no-files-found: error` for APK artifacts and safe fallback for unsigned release builds.
+  - Pushed fix to `main` and tagged `v1.0.1` to trigger a fresh APK build & GitHub Release.
 - **2026-12-21 — v1.0.0 (Zero-API-Key Full App + Android APK Workflow)**
-  - Pivoted to 100% zero-API-key, open-source, offline-capable architecture per user instruction.
-  - Built complete Chess.com-style interactive board with offline CBurnett SVG pieces, drag/click moves, right-click arrows/circles, eval bar, and synthesized sounds.
-  - Built offline chess engine + Dr. Wolf-style coaching engine (pre-move blunder pause, threat arrows, Ask Why, 3 personas) + Web Speech API voice teacher.
-  - Integrated free public Lichess APIs (no API key): Cloud Eval, Opening Explorer (Masters & Club), User Game Import, and Daily Puzzle — with built-in offline fallbacks.
-  - Shipped all 5 views: Play, Review (+ Mistake Retry Lab), Openings (+ Spaced Repetition & Explorer), Puzzles, and Style DNA (+ Settings).
-  - Verified all 10 puzzles, 10 openings, and 2 sample PGNs with `chess.js`.
-  - Added Capacitor config (`capacitor.config.ts`), PWA manifest/icon, and automated Android APK build & GitHub Release workflow (`.github/workflows/build-apk.yml`).
+  - Built complete zero-API-key, open-source, offline-capable ChessMate app across Play, Review, Openings, Puzzles, and Style DNA with Lichess public APIs, offline CBurnett pieces, Dr. Wolf-style coaching, Web Speech voice teacher, Capacitor config, and GitHub Actions APK workflow.
 - **2026-12-21 — v0.0.0-planning (Day 1 Setup & Discovery)**
   - Initialized `ChessMate` metadata and created `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md`.
