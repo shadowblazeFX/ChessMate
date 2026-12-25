@@ -1,0 +1,50 @@
+name: Auto-Deploy Firebase Hosting & Rules
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy-firebase:
+    name: Deploy to chessmate-d6d99
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHESSMATE }}
+
+    steps:
+      - name: Check Firebase secret configured
+        id: check_secret
+        run: |
+          if [ -n "$FIREBASE_SA_JSON" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping auto-deploy: add FIREBASE_SERVICE_ACCOUNT_CHESSMATE in GitHub Repo Secrets."
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secret.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        if: steps.check_secret.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        if: steps.check_secret.outputs.ready == 'true'
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build web app
+        if: steps.check_secret.outputs.ready == 'true'
+        run: npm run build
+
+      - name: Deploy Firebase Hosting, Firestore & Realtime DB Rules
+        if: steps.check_secret.outputs.ready == 'true'
+        run: |
+          printf '%s' "$FIREBASE_SA_JSON" > /tmp/firebase-sa.json
+          GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json npx --yes firebase-tools deploy --only hosting,firestore:rules,database --project chessmate-d6d99 --non-interactive
+          rm -f /tmp/firebase-sa.json

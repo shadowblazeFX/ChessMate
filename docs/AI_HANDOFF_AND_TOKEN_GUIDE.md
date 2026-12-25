@@ -82,6 +82,7 @@
 | `public/splash.svg` / `screenshots/README.md` | Play Store splash placeholder & screenshot folder |
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
 | `.github/workflows/deploy.yml` | GitHub Pages backup web deployment workflow |
+| `.github/workflows/deploy-firebase.yml` | Auto-deploy Firebase Hosting, Firestore & RTDB rules via GitHub Secret |
 | `src/components/CoachAvatar.tsx` | Original animated SVG coach avatars (Wolf, GM, Friendly, Robot) with live moods |
 | `src/views/HomeView.tsx` | Dr. Wolf-style Home screen with centerpiece coach, speech bubble, Play/Train buttons & mode cards |
 | `src/views/PlayView.tsx` | Play vs Bot, Train With Coach (pause-every-move verdicts), live clocks, Draw/Takeback/Resign |
