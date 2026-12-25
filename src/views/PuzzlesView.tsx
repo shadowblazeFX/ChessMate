@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { ArrowRight, Flame, Lightbulb, RefreshCw } from 'lucide-react';
+import { ArrowRight, Flame, Lightbulb, RefreshCw, Zap } from 'lucide-react';
 import type {
   BoardArrow,
   ChessPuzzle,
@@ -41,6 +41,25 @@ export function PuzzlesView({
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [arrows, setArrows] = useState<BoardArrow[]>([]);
   const [status, setStatus] = useState<'solving' | 'solved' | 'failed'>('solving');
+  const [rushActive, setRushActive] = useState(false);
+  const [rushScore, setRushScore] = useState(0);
+  const [rushStrikes, setRushStrikes] = useState(0);
+  const [rushSec, setRushSec] = useState(180);
+  const [rushBest, setRushBest] = useState(0);
+
+  useEffect(() => {
+    if (!rushActive) return;
+    const t = window.setInterval(() => {
+      setRushSec((s) => {
+        if (s <= 1) {
+          setRushActive(false);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [rushActive]);
 
   const [coachMsg, setCoachMsg] = useState<CoachMessage>({
     id: 'puz-start',
@@ -100,6 +119,20 @@ export function PuzzlesView({
     if (attempt.san !== expected) {
       playChessSound('error', settings.soundEnabled);
       setStatus('failed');
+      if (rushActive) {
+        const nextStrikes = rushStrikes + 1;
+        setRushStrikes(nextStrikes);
+        if (nextStrikes >= 3) {
+          setRushActive(false);
+          setRushBest((b) => Math.max(b, rushScore));
+        } else {
+          window.setTimeout(() => {
+            const ni = (index + 1) % puzzles.length;
+            setIndex(ni);
+            loadPuzzle(puzzles[ni]);
+          }, 420);
+        }
+      }
       const prevTheme = stats.themeStats[activePuzzle.theme] ?? { solved: 0, failed: 0 };
       onUpdateStats({
         ...stats,
@@ -114,7 +147,7 @@ export function PuzzlesView({
       const text = `${attempt.san} isn’t the sharpest try. Look for a forcing move that attacks immediately.`;
       setCoachMsg({
         id: `puz-miss-${Date.now()}`,
-        title: 'Not quite — try again',
+        title: rushActive ? `Strike ${rushStrikes + 1}/3` : 'Not quite — try again',
         text,
         tone: 'warning',
         timestamp: Date.now(),
@@ -155,11 +188,21 @@ export function PuzzlesView({
         timestamp: Date.now(),
       });
       speakCoachText(activePuzzle.explanation, {
-        enabled: settings.voiceEnabled && settings.autoSpeak,
+        enabled: settings.voiceEnabled && settings.autoSpeak && !rushActive,
         persona: settings.coachPersona,
         voiceName: settings.voiceName,
         rateMultiplier: settings.speechRate,
       });
+      if (rushActive) {
+        const nextScore = rushScore + 1;
+        setRushScore(nextScore);
+        setRushBest((b) => Math.max(b, nextScore));
+        window.setTimeout(() => {
+          const ni = (index + 1) % puzzles.length;
+          setIndex(ni);
+          loadPuzzle(puzzles[ni]);
+        }, 480);
+      }
       return true;
     }
 
@@ -208,8 +251,54 @@ export function PuzzlesView({
     loadPuzzle(puzzles[nextIdx]);
   };
 
+  const startRush = () => {
+    setRushActive(true);
+    setRushScore(0);
+    setRushStrikes(0);
+    setRushSec(180);
+    setIndex(0);
+    loadPuzzle(puzzles[0]);
+  };
+
+  const rushClock = `${Math.floor(rushSec / 60)}:${String(rushSec % 60).padStart(2, '0')}`;
+
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4">
+      <div className="rounded-lg bg-[#242429] border border-white/8 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#f7c631]">
+            <Zap className="w-4 h-4" />
+            Puzzle Rush (3 min · 3 strikes)
+          </span>
+          <span className="font-mono-tabular text-[#d4d4dc]">
+            Score {rushScore} · Best {rushBest} · Strikes {rushStrikes}/3
+          </span>
+        </div>
+        {rushActive ? (
+          <div className="flex items-center gap-2">
+            <span className="font-mono-tabular text-sm font-bold text-white bg-[#18181b] px-2.5 py-1 rounded">
+              {rushClock}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRushActive(false)}
+              className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/18 text-xs text-white cursor-pointer"
+            >
+              Stop Rush
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={startRush}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#f7c631] hover:bg-[#fbd14b] text-[#141712] text-xs font-bold cursor-pointer"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Start Puzzle Rush
+          </button>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
           <div className="flex items-center justify-between text-xs text-[#b4b4bd]">
@@ -231,6 +320,7 @@ export function PuzzlesView({
             fen={fen}
             orientation={orientation}
             themeId={settings.boardTheme}
+            pieceSetId={settings.pieceSet}
             interactive={status !== 'solved'}
             allowedColor={orientation}
             lastMove={lastMove}
@@ -243,6 +333,8 @@ export function PuzzlesView({
         <div className="flex flex-col gap-4 w-full">
           <CoachPanel
             personaId={settings.coachPersona}
+            avatarId={settings.coachAvatar}
+            personalityId={settings.coachPersonality}
             message={coachMsg}
             voiceEnabled={settings.voiceEnabled}
             onToggleVoice={() => onUpdateSettings({ voiceEnabled: !settings.voiceEnabled })}

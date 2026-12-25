@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#161618"/>
+  <circle cx="540" cy="860" r="180" fill="#242429" stroke="#81b64c" stroke-width="10"/>
+  <text x="540" y="905" font-family="system-ui,sans-serif" font-size="140" font-weight="800" fill="#81b64c" text-anchor="middle">♞</text>
+  <text x="540" y="1140" font-family="system-ui,sans-serif" font-size="92" font-weight="700" fill="#f4f4f1" text-anchor="middle">ChessMate</text>
+  <text x="540" y="1220" font-family="system-ui,sans-serif" font-size="38" fill="#9d9fa9" text-anchor="middle">Play · Learn · Review Offline</text>
+</svg>

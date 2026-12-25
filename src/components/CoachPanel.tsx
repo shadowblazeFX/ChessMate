@@ -7,6 +7,7 @@ import type {
 } from '../types/chess';
 import { COACH_AVATARS, COACH_PERSONAS, COACH_PERSONALITIES } from '../types/chess';
 import { CLASSIFICATION_META } from '../engine/coachEngine';
+import { CoachAvatar, type CoachMood } from './CoachAvatar';
 
 interface CoachPanelProps {
   personaId: CoachPersonaId;
@@ -55,27 +56,21 @@ export function CoachPanel({
       ? 'border-[#81b64c]/45'
       : 'border-white/10';
 
-  const avatarAccent =
-    thinking
-      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 animate-pulse'
-      : message.tone === 'critical'
-      ? 'bg-red-500/20 border-red-400/60 text-red-200'
-      : message.tone === 'warning'
-      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-      : message.tone === 'positive'
-      ? 'bg-[#81b64c]/25 border-[#81b64c]/60 text-[#e4f7cf]'
-      : 'bg-[#303239] border-white/10 text-[#d6f0ba]';
+  const mood: CoachMood = thinking
+    ? 'thinking'
+    : message.tone === 'critical'
+    ? 'shocked'
+    : message.tone === 'warning'
+    ? 'warning'
+    : message.tone === 'positive'
+    ? 'happy'
+    : 'idle';
 
   return (
     <div className={`rounded-lg bg-[#242429] border ${toneBorder} p-4 transition-colors`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div
-            className={`w-10 h-10 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 transition-all ${avatarAccent}`}
-            title={`${avatar.name} · ${personality.name}`}
-          >
-            {avatar.badge}
-          </div>
+          <CoachAvatar avatarId={avatarId} mood={mood} size={46} />
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#f4f4f1] truncate">
               <span>{persona.name}</span>

@@ -45,6 +45,14 @@ interface PlayViewProps {
   onGameSaved: (game: SavedGame) => void;
   onSendToReview: (game: SavedGame) => void;
   newGameSignal: number;
+  initialTrainMode?: boolean;
+}
+
+function formatGameClock(sec: number): string {
+  const s = Math.max(0, sec);
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
 }
 
 interface PendingWarning {
@@ -61,6 +69,7 @@ export function PlayView({
   onGameSaved,
   onSendToReview,
   newGameSignal,
+  initialTrainMode = false,
 }: PlayViewProps) {
   const chessRef = useRef(new Chess());
   const botTimerRef = useRef<number | null>(null);
@@ -80,6 +89,9 @@ export function PlayView({
   const [pendingWarning, setPendingWarning] = useState<PendingWarning | null>(null);
   const [lastSavedGame, setLastSavedGame] = useState<SavedGame | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [trainMode, setTrainMode] = useState(initialTrainMode);
+  const [whiteSec, setWhiteSec] = useState(600);
+  const [blackSec, setBlackSec] = useState(600);
 
   const [coachMsg, setCoachMsg] = useState<CoachMessage>({
     id: 'welcome',
@@ -126,6 +138,8 @@ export function PlayView({
     setLastSavedGame(null);
     setBotThinking(false);
     setSetupOpen(false);
+    setWhiteSec(600);
+    setBlackSec(600);
     setCoachMsg({
       id: `start-${Date.now()}`,
       title: 'New game started',
@@ -154,6 +168,27 @@ export function PlayView({
   }, []);
 
   const gameOver = chessRef.current.isGameOver() || resignedBy !== null || drawAgreed;
+
+  // Live chess clock timer ticking during active play
+  useEffect(() => {
+    if (gameOver || pendingWarning || history.length === 0) return;
+    const id = window.setInterval(() => {
+      if (chessRef.current.turn() === 'w') {
+        setWhiteSec((s) => Math.max(0, s - 1));
+      } else {
+        setBlackSec((s) => Math.max(0, s - 1));
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [gameOver, pendingWarning, history.length]);
+
+  useEffect(() => {
+    if (initialTrainMode) {
+      setTrainMode(true);
+      onUpdateSettings({ coachInterrupts: true, interruptEveryMove: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTrainMode]);
 
   const finalizeGameIfNeeded = (resigned?: PieceColor | null) => {
     const chess = chessRef.current;
@@ -284,10 +319,10 @@ export function PlayView({
         ? Math.max(0, evalBefore - evalAfter)
         : Math.max(0, evalAfter - evalBefore);
 
-    // Dr. Wolf-style pre-move gentle warning if player hangs material / blunders
-    const pauseThreshold = settings.interruptEveryMove ? 65 : 155;
+    // Dr. Wolf-style pre-move gentle warning / Train With Coach pause
+    const pauseThreshold = trainMode || settings.interruptEveryMove ? 35 : 155;
     if (
-      settings.coachInterrupts &&
+      (trainMode || settings.coachInterrupts) &&
       !skipInterrupt &&
       mode === 'bot' &&
       candidate.color === playerColor &&
@@ -304,19 +339,24 @@ export function PlayView({
         settings.coachPersona,
       );
       if (warning) {
+        const customText =
+          cpLoss >= 150
+            ? `Wait! That weakens your position — opponent can punish it! Try ${bestBefore.bestMoveSan} instead.`
+            : `Good idea, but ${bestBefore.bestMoveSan} was stronger here. Want to take it back?`;
+        const adjusted: CoachMessage = { ...warning, text: customText };
         setPendingWarning({
           from,
           to,
           promotion,
           fenBefore,
-          warningMessage: warning,
+          warningMessage: adjusted,
         });
-        setCoachMsg(warning);
-        if (settings.showThreatArrows && warning.arrows) {
-          setArrows(warning.arrows);
+        setCoachMsg(adjusted);
+        if (settings.showThreatArrows && adjusted.arrows) {
+          setArrows(adjusted.arrows);
         }
         playChessSound('error', settings.soundEnabled);
-        speak(warning.text);
+        speak(customText);
         return false;
       }
     }
@@ -341,10 +381,14 @@ export function PlayView({
       settings.coachPersona,
     );
 
+    const bestPraise =
+      cls === 'best' || cls === 'great' || cls === 'brilliant'
+        ? `Perfect! That's exactly what I would play! ${explained.text}`
+        : explained.text;
     const nextMsg: CoachMessage = {
       id: `mv-${Date.now()}`,
-      title: explained.title,
-      text: explained.text,
+      title: cls === 'best' || cls === 'great' || cls === 'brilliant' ? 'Perfect Move!' : explained.title,
+      text: trainMode ? bestPraise : explained.text,
       tone:
         cls === 'blunder'
           ? 'critical'
@@ -489,6 +533,15 @@ export function PlayView({
               )}
             </div>
           </div>
+        </div>
+        <div
+          className={`px-2.5 py-1 rounded-md font-mono-tabular text-xs font-semibold shrink-0 border ${
+            isTurn
+              ? 'bg-[#f4f4f1] text-[#141712] border-[#f4f4f1]'
+              : 'bg-[#242429] text-[#b4b4bd] border-white/10'
+          }`}
+        >
+          {formatGameClock(side === 'w' ? whiteSec : blackSec)}
         </div>
       </div>
     );

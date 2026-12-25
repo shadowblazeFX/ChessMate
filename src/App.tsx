@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BookOpen,
-  ClipboardCheck,
   Dna,
   GraduationCap,
+  Home,
   Microscope,
   Swords,
   Users,
@@ -47,6 +47,7 @@ import {
 } from './services/firebaseService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingModal } from './components/OnboardingModal';
+import { HomeView } from './views/HomeView';
 import { PlayView } from './views/PlayView';
 import { OnlineView } from './views/OnlineView';
 import { LessonsView } from './views/LessonsView';
@@ -57,6 +58,7 @@ import { ProfileView } from './views/ProfileView';
 import { LegalView } from './views/LegalView';
 
 const DESKTOP_NAV: Array<{ id: NavTab; label: string }> = [
+  { id: 'home', label: 'Home' },
   { id: 'play', label: 'Play' },
   { id: 'online', label: 'Online' },
   { id: 'lessons', label: 'Lessons' },
@@ -67,15 +69,16 @@ const DESKTOP_NAV: Array<{ id: NavTab; label: string }> = [
 ];
 
 const MOBILE_NAV: Array<{ id: NavTab; label: string; icon: typeof Swords }> = [
+  { id: 'home', label: 'Home', icon: Home },
   { id: 'play', label: 'Play', icon: Swords },
   { id: 'online', label: 'Online', icon: Users },
   { id: 'lessons', label: 'Lessons', icon: GraduationCap },
-  { id: 'review', label: 'Review', icon: ClipboardCheck },
   { id: 'dna', label: 'More', icon: Dna },
 ];
 
 function ChessMateShell() {
-  const [activeTab, setActiveTab] = useState<NavTab>('play');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [startInTrainMode, setStartInTrainMode] = useState(false);
   const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
   const [savedGames, setSavedGames] = useState<SavedGame[]>(() => loadGames());
   const [customOpenings, setCustomOpenings] = useState<OpeningLine[]>(() => loadCustomOpenings());
@@ -195,10 +198,10 @@ function ChessMateShell() {
       <header className="sticky top-0 z-30 border-b border-white/8 bg-[#161618]/95 backdrop-blur">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <a
-            href="#play"
+            href="#home"
             onClick={(e) => {
               e.preventDefault();
-              setActiveTab('play');
+              setActiveTab('home');
             }}
             className="text-lg font-bold tracking-tight text-[#f4f4f1] whitespace-nowrap shrink-0"
           >
@@ -240,6 +243,20 @@ function ChessMateShell() {
 
       {/* Main Content */}
       <main className="flex-1 pb-20 md:pb-8">
+        {activeTab === 'home' && (
+          <HomeView
+            settings={settings}
+            onboarding={onboarding}
+            gamesCount={savedGames.length}
+            completedLessonsCount={completedLessons.length}
+            onStartPlay={(m) => {
+              setStartInTrainMode(m === 'train');
+              setActiveTab('play');
+            }}
+            onNavigate={setActiveTab}
+            onUpdateSettings={handleUpdateSettings}
+          />
+        )}
         {activeTab === 'play' && (
           <PlayView
             settings={settings}
@@ -247,6 +264,7 @@ function ChessMateShell() {
             onGameSaved={handleSaveGame}
             onSendToReview={handleSendToReview}
             newGameSignal={newGameSignal}
+            initialTrainMode={startInTrainMode}
           />
         )}
         {activeTab === 'online' && (
