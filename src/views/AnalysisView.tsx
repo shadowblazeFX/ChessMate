@@ -129,7 +129,7 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
   };
 
   const arrows: BoardArrow[] = engineLine?.bestMoveUci
-    ? [{ from: engineLine.bestMoveUci.slice(0, 2), to: engineLine.bestMoveUci.slice(2, 4), color: '#81b64c' }]
+    ? [{ from: engineLine.bestMoveUci.slice(0, 2), to: engineLine.bestMoveUci.slice(2, 4), color: '#629924' }]
     : [];
 
   return (
@@ -137,12 +137,12 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
           <div className="flex items-center justify-between">
-            <h1 className="text-lg font-bold text-[#f4f4f1]">Free Analysis Board</h1>
+            <h1 className="text-lg font-bold text-[#eae8e4]">Free Analysis Board</h1>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setOrientation((o) => (o === 'w' ? 'b' : 'w'))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#242429] hover:bg-[#303038] text-xs text-[#e4e4e7] border border-white/8 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#262421] hover:bg-[#303038] text-xs text-[#eae8e4] border border-white/8 cursor-pointer"
               >
                 <FlipVertical2 className="w-3.5 h-3.5" />
                 Flip
@@ -154,7 +154,7 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
                   setMovesSan([]);
                   setCursor(0);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#242429] hover:bg-[#303038] text-xs text-[#e4e4e7] border border-white/8 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#262421] hover:bg-[#303038] text-xs text-[#eae8e4] border border-white/8 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset
@@ -182,19 +182,19 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
               type="button"
               onClick={() => setCursor((c) => Math.max(0, c - 1))}
               disabled={cursor === 0}
-              className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-md bg-[#242429] hover:bg-[#2f2f38] disabled:opacity-40 text-xs text-white cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-md bg-[#262421] hover:bg-[#2f2f38] disabled:opacity-40 text-xs text-white cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
               Back
             </button>
-            <span className="font-mono-tabular text-xs text-[#9d9fa9] px-2">
+            <span className="font-mono-tabular text-xs text-[#9b9995] px-2">
               {cursor}/{movesSan.length}
             </span>
             <button
               type="button"
               onClick={() => setCursor((c) => Math.min(movesSan.length, c + 1))}
               disabled={cursor >= movesSan.length}
-              className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-md bg-[#242429] hover:bg-[#2f2f38] disabled:opacity-40 text-xs text-white cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-md bg-[#262421] hover:bg-[#2f2f38] disabled:opacity-40 text-xs text-white cursor-pointer"
             >
               Forward
               <ChevronRight className="w-4 h-4" />
@@ -204,34 +204,34 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
 
         <div className="flex flex-col gap-4 w-full">
           {/* Engine Line Card */}
-          <div className="rounded-lg bg-[#242429] border border-white/10 p-4 space-y-2.5">
+          <div className="rounded-lg bg-[#262421] border border-white/10 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f4f4f1]">
-                <Sparkles className="w-3.5 h-3.5 text-[#81b64c]" />
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#eae8e4]">
+                <Sparkles className="w-3.5 h-3.5 text-[#629924]" />
                 Engine Line {engineLine?.source === 'lichess' ? '(Lichess Cloud)' : '(Offline)'}
               </div>
-              <span className="font-mono-tabular text-sm font-bold text-[#81b64c]">
+              <span className="font-mono-tabular text-sm font-bold text-[#629924]">
                 {formatEvalLabel(engineLine?.scoreCp ?? currentState.evalCp)}
               </span>
             </div>
             {engineLine ? (
               <div className="space-y-1.5">
-                <div className="text-xs text-[#e4e4e7]">
-                  Best move: <span className="font-mono-tabular font-semibold text-[#81b64c]">{engineLine.bestMoveSan}</span>
-                  <span className="text-[#8e909b] ml-2">depth {engineLine.depth}</span>
+                <div className="text-xs text-[#eae8e4]">
+                  Best move: <span className="font-mono-tabular font-semibold text-[#629924]">{engineLine.bestMoveSan}</span>
+                  <span className="text-[#8c8a87] ml-2">depth {engineLine.depth}</span>
                 </div>
-                <div className="font-mono-tabular text-[11px] text-[#b4b4bd] bg-[#18181b] rounded p-2.5 break-words">
+                <div className="font-mono-tabular text-[11px] text-[#bababa] bg-[#161512] rounded p-2.5 break-words">
                   {engineLine.pvSan.join(' ') || engineLine.bestMoveSan}
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-[#8e909b]">{analyzing ? 'Calculating…' : 'No legal moves.'}</p>
+              <p className="text-xs text-[#8c8a87]">{analyzing ? 'Calculating…' : 'No legal moves.'}</p>
             )}
           </div>
 
           {/* Export FEN / PGN */}
-          <div className="rounded-lg bg-[#242429] border border-white/10 p-4 space-y-2.5">
-            <h2 className="text-xs font-semibold text-[#f4f4f1]">Export Position</h2>
+          <div className="rounded-lg bg-[#262421] border border-white/10 p-4 space-y-2.5">
+            <h2 className="text-xs font-semibold text-[#eae8e4]">Export Position</h2>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -253,20 +253,20 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
           </div>
 
           {/* Import FEN / PGN */}
-          <div className="rounded-lg bg-[#242429] border border-white/10 p-4 space-y-3">
-            <h2 className="text-xs font-semibold text-[#f4f4f1]">Import FEN / PGN</h2>
+          <div className="rounded-lg bg-[#262421] border border-white/10 p-4 space-y-3">
+            <h2 className="text-xs font-semibold text-[#eae8e4]">Import FEN / PGN</h2>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={fenInput}
                 onChange={(e) => setFenInput(e.target.value)}
                 placeholder="Paste FEN position…"
-                className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-[#18181b] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#81b64c]"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-[#161512] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#629924]"
               />
               <button
                 type="button"
                 onClick={handleLoadFen}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Load
@@ -279,7 +279,7 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
                 value={pgnInput}
                 onChange={(e) => setPgnInput(e.target.value)}
                 placeholder="Paste PGN moves…"
-                className="w-full px-2.5 py-2 rounded bg-[#18181b] border border-white/10 text-xs font-mono-tabular text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#81b64c]"
+                className="w-full px-2.5 py-2 rounded bg-[#161512] border border-white/10 text-xs font-mono-tabular text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#629924]"
               />
               <button
                 type="button"
@@ -293,9 +293,9 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
           </div>
 
           {/* Moves List */}
-          <div className="rounded-lg bg-[#242429] border border-white/10 p-3 max-h-[180px] overflow-y-auto chess-scroll">
+          <div className="rounded-lg bg-[#262421] border border-white/10 p-3 max-h-[180px] overflow-y-auto chess-scroll">
             {movesSan.length === 0 ? (
-              <p className="text-xs text-[#7f808a] text-center py-4">Play any moves freely to analyze variations.</p>
+              <p className="text-xs text-[#7a7875] text-center py-4">Play any moves freely to analyze variations.</p>
             ) : (
               <div className="flex flex-wrap gap-1 font-mono-tabular text-xs">
                 {movesSan.map((san, idx) => (
@@ -304,7 +304,7 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
                     type="button"
                     onClick={() => setCursor(idx + 1)}
                     className={`px-1.5 py-0.5 rounded cursor-pointer ${
-                      cursor === idx + 1 ? 'bg-[#81b64c] text-[#141712] font-semibold' : 'text-[#d4d4dc] hover:bg-white/10'
+                      cursor === idx + 1 ? 'bg-[#629924] text-white font-semibold' : 'text-[#d8d6d2] hover:bg-white/10'
                     }`}
                   >
                     {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}

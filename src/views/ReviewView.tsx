@@ -359,7 +359,7 @@ export function ReviewView({
       list.push({
         from: currentAnalyzed.bestMoveUci.slice(0, 2),
         to: currentAnalyzed.bestMoveUci.slice(2, 4),
-        color: '#81b64c',
+        color: '#629924',
       });
     }
     return list;
@@ -428,7 +428,7 @@ export function ReviewView({
         text,
         tone: 'positive',
         classification: 'best',
-        arrows: [{ from, to, color: '#81b64c' }],
+        arrows: [{ from, to, color: '#629924' }],
         timestamp: Date.now(),
       });
       speakCoachText(text, {
@@ -539,12 +539,12 @@ export function ReviewView({
 
           {/* Stepper & Auto-Play Bar */}
           {analysis.length > 0 && !retryMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2 border border-white/8">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#262421] rounded-lg px-3 py-2 border border-white/8">
               <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => { setAutoPlay(false); setCurrentPly(0); }}
-                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d8d6d2] cursor-pointer"
                   aria-label="First position"
                 >
                   <ChevronsLeft className="w-4 h-4" />
@@ -552,7 +552,7 @@ export function ReviewView({
                 <button
                   type="button"
                   onClick={() => { setAutoPlay(false); setCurrentPly((p) => Math.max(0, p - 1)); }}
-                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d8d6d2] cursor-pointer"
                   aria-label="Previous move"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -560,7 +560,7 @@ export function ReviewView({
                 <button
                   type="button"
                   onClick={() => setAutoPlay((a) => !a)}
-                  className="w-8 h-8 rounded bg-white/8 hover:bg-white/14 flex items-center justify-center text-[#81b64c] cursor-pointer"
+                  className="w-8 h-8 rounded bg-white/8 hover:bg-white/14 flex items-center justify-center text-[#629924] cursor-pointer"
                   aria-label={autoPlay ? 'Pause review' : 'Auto-play review'}
                 >
                   {autoPlay ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -568,7 +568,7 @@ export function ReviewView({
                 <button
                   type="button"
                   onClick={() => { setAutoPlay(false); setCurrentPly((p) => Math.min(analysis.length, p + 1)); }}
-                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d8d6d2] cursor-pointer"
                   aria-label="Next move"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -576,7 +576,7 @@ export function ReviewView({
                 <button
                   type="button"
                   onClick={() => { setAutoPlay(false); setCurrentPly(analysis.length); }}
-                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d8d6d2] cursor-pointer"
                   aria-label="Last move"
                 >
                   <ChevronsRight className="w-4 h-4" />
@@ -603,7 +603,7 @@ export function ReviewView({
                       setRetryIndex(0);
                       setRetryFeedback(null);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Target className="w-3.5 h-3.5" />
                     Retry {mistakeItems.length}
@@ -615,8 +615,8 @@ export function ReviewView({
 
           {/* Retry Lab Controls */}
           {retryMode && activeRetry && (
-            <div className="flex items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2.5 border border-[#81b64c]/35">
-              <div className="text-xs text-[#d4d4dc] font-mono-tabular">
+            <div className="flex items-center justify-between gap-2 bg-[#262421] rounded-lg px-3 py-2.5 border border-[#629924]/35">
+              <div className="text-xs text-[#d8d6d2] font-mono-tabular">
                 Mistake {retryIndex + 1}/{mistakeItems.length} · Solved {retrySolved.length}
               </div>
               <div className="flex items-center gap-1.5">
@@ -632,7 +632,7 @@ export function ReviewView({
                         {
                           from: activeRetry.bestMoveUci.slice(0, 2),
                           to: activeRetry.bestMoveUci.slice(2, 4),
-                          color: '#81b64c',
+                          color: '#629924',
                         },
                       ],
                       timestamp: Date.now(),
@@ -648,7 +648,7 @@ export function ReviewView({
                     setRetryIndex((i) => (i + 1) % mistakeItems.length);
                     setRetryFeedback(null);
                   }}
-                  className="px-2.5 py-1.5 rounded bg-[#81b64c] hover:bg-[#92c85c] text-xs font-semibold text-[#141712] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded bg-[#629924] hover:bg-[#71ab2c] text-xs font-semibold text-white cursor-pointer"
                 >
                   Next
                 </button>
@@ -658,7 +658,7 @@ export function ReviewView({
                     setRetryMode(false);
                     setRetryFeedback(null);
                   }}
-                  className="px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-[#c4c4cc] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-[#cfcdc9] cursor-pointer"
                 >
                   Exit
                 </button>
@@ -668,8 +668,8 @@ export function ReviewView({
 
           {/* Eval Graph */}
           {analysis.length > 1 && (
-            <div className="rounded-lg bg-[#242429] border border-white/8 p-3">
-              <div className="flex items-center justify-between text-xs text-[#9d9fa9] mb-2">
+            <div className="rounded-lg bg-[#262421] border border-white/8 p-3">
+              <div className="flex items-center justify-between text-xs text-[#9b9995] mb-2">
                 <span>Evaluation Graph (click any point)</span>
                 <span className="font-mono-tabular">
                   {analyzing ? `Analyzing ${progress}%…` : `Ply ${currentPly} / ${analysis.length}`}
@@ -678,7 +678,7 @@ export function ReviewView({
               <svg
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
-                className="w-full h-24 rounded bg-[#18181b] cursor-pointer"
+                className="w-full h-24 rounded bg-[#161512] cursor-pointer"
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ratio = (e.clientX - rect.left) / rect.width;
@@ -696,7 +696,7 @@ export function ReviewView({
                 <polyline
                   points={evalGraphPoints}
                   fill="none"
-                  stroke="#81b64c"
+                  stroke="#629924"
                   strokeWidth="1.6"
                 />
                 {currentPly > 0 && analysis.length > 1 && (
@@ -733,22 +733,22 @@ export function ReviewView({
 
           {/* Chess.com-Style White vs Black Game Review Report */}
           {activeGame && analysis.length > 0 && (
-            <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-4">
+            <div className="rounded-lg bg-[#262421] border border-white/8 p-4 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#f4f4f1] truncate">Game Review</div>
-                  <div className="text-[11px] text-[#8e909b] truncate">
+                  <div className="text-sm font-semibold text-[#eae8e4] truncate">Game Review</div>
+                  <div className="text-[11px] text-[#8c8a87] truncate">
                     {activeGame.openingName} · {activeGame.result}
                   </div>
                 </div>
                 {analyzing && (
-                  <span className="font-mono-tabular text-xs text-[#81b64c]">{progress}%</span>
+                  <span className="font-mono-tabular text-xs text-[#629924]">{progress}%</span>
                 )}
               </div>
 
               {/* Side-by-Side Accuracy & Game Rating */}
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
-                <div className="rounded-md bg-[#f4f4f1] text-[#18181b] py-2.5 px-2">
+                <div className="rounded-md bg-[#eae8e4] text-[#161512] py-2.5 px-2">
                   <div className="text-[11px] font-medium truncate">{activeGame.whiteName}</div>
                   <div className="font-mono-tabular text-xl font-bold leading-tight">
                     {activeGame.accuracyWhite ?? '—'}%
@@ -758,14 +758,14 @@ export function ReviewView({
                   </div>
                 </div>
 
-                <span className="text-[11px] text-[#7f808a] font-medium">vs</span>
+                <span className="text-[11px] text-[#7a7875] font-medium">vs</span>
 
-                <div className="rounded-md bg-[#18181b] border border-white/12 text-[#f4f4f1] py-2.5 px-2">
-                  <div className="text-[11px] font-medium text-[#c4c4cc] truncate">{activeGame.blackName}</div>
+                <div className="rounded-md bg-[#161512] border border-white/12 text-[#eae8e4] py-2.5 px-2">
+                  <div className="text-[11px] font-medium text-[#cfcdc9] truncate">{activeGame.blackName}</div>
                   <div className="font-mono-tabular text-xl font-bold leading-tight">
                     {activeGame.accuracyBlack ?? '—'}%
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-[#8e909b]">
+                  <div className="font-mono-tabular text-[10px] text-[#8c8a87]">
                     Est. {activeGame.ratingBlack ?? '—'}
                   </div>
                 </div>
@@ -779,10 +779,10 @@ export function ReviewView({
                   { label: 'Endgame', data: phaseSummary.endgame },
                 ].map((ph) => (
                   <div key={ph.label} className="rounded bg-[#1b1b20] py-1.5 px-1">
-                    <div className="text-[10px] text-[#8e909b]">{ph.label}</div>
+                    <div className="text-[10px] text-[#8c8a87]">{ph.label}</div>
                     <div
                       className="text-[11px] font-semibold"
-                      style={{ color: ph.data?.color ?? '#7f808a' }}
+                      style={{ color: ph.data?.color ?? '#7a7875' }}
                     >
                       {ph.data?.label ?? '—'}
                     </div>
@@ -804,10 +804,10 @@ export function ReviewView({
                       key={cls}
                       className="grid grid-cols-[44px_1fr_44px] items-center py-0.5 px-1 rounded hover:bg-white/4"
                     >
-                      <span className="font-mono-tabular font-semibold text-left text-[#f4f4f1]">
+                      <span className="font-mono-tabular font-semibold text-left text-[#eae8e4]">
                         {wc}
                       </span>
-                      <span className="flex items-center justify-center gap-1.5 text-[11px] text-[#c4c4cc]">
+                      <span className="flex items-center justify-center gap-1.5 text-[11px] text-[#cfcdc9]">
                         <span
                           className="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-bold text-white shrink-0"
                           style={{ backgroundColor: meta.color }}
@@ -816,7 +816,7 @@ export function ReviewView({
                         </span>
                         {meta.label}
                       </span>
-                      <span className="font-mono-tabular font-semibold text-right text-[#d4d4dc]">
+                      <span className="font-mono-tabular font-semibold text-right text-[#d8d6d2]">
                         {bc}
                       </span>
                     </div>
@@ -828,8 +828,8 @@ export function ReviewView({
 
           {/* Move-by-Move Breakdown */}
           {analysis.length > 0 && (
-            <div className="rounded-lg bg-[#242429] border border-white/8 overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#e4e4e7]">
+            <div className="rounded-lg bg-[#262421] border border-white/8 overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#eae8e4]">
                 Move-by-Move Breakdown
               </div>
               <div className="max-h-[190px] overflow-y-auto chess-scroll p-1.5 space-y-0.5">
@@ -846,11 +846,11 @@ export function ReviewView({
                         setCurrentPly(m.ply);
                       }}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
-                        active ? 'bg-white/12 text-white' : 'hover:bg-white/6 text-[#d4d4dc]'
+                        active ? 'bg-white/12 text-white' : 'hover:bg-white/6 text-[#d8d6d2]'
                       }`}
                     >
                       <span className="font-mono-tabular">
-                        <span className="text-[#7f808a] mr-1.5">
+                        <span className="text-[#7a7875] mr-1.5">
                           {m.moveNumber}.{m.color === 'b' ? '..' : ''}
                         </span>
                         {m.san}
@@ -866,8 +866,8 @@ export function ReviewView({
           )}
 
           {/* Lichess Import */}
-          <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
-            <div className="text-xs font-semibold text-[#f4f4f1]">Import from Lichess (no API key)</div>
+          <div className="rounded-lg bg-[#262421] border border-white/8 p-4 space-y-2.5">
+            <div className="text-xs font-semibold text-[#eae8e4]">Import from Lichess (no API key)</div>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -875,13 +875,13 @@ export function ReviewView({
                 onChange={(e) => setLichessUser(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleFetchLichess()}
                 placeholder="Lichess username (e.g. DrNykterstein)"
-                className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#18181b] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#81b64c]"
+                className="flex-1 min-w-0 px-3 py-2 rounded-md bg-[#161512] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#629924]"
               />
               <button
                 type="button"
                 onClick={handleFetchLichess}
                 disabled={lichessLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] disabled:opacity-60 text-[#141712] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#629924] hover:bg-[#71ab2c] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 {lichessLoading ? 'Loading…' : 'Fetch'}
@@ -898,11 +898,11 @@ export function ReviewView({
                     onClick={() => runAnalysis(g)}
                     className="w-full text-left px-2.5 py-2 rounded bg-[#1a1a1f] hover:bg-[#2a2a33] transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between text-xs text-[#f4f4f1]">
+                    <div className="flex items-center justify-between text-xs text-[#eae8e4]">
                       <span className="truncate">{g.whiteName} vs {g.blackName}</span>
-                      <span className="font-mono-tabular text-[#8e909b] ml-2 shrink-0">{g.result}</span>
+                      <span className="font-mono-tabular text-[#8c8a87] ml-2 shrink-0">{g.result}</span>
                     </div>
-                    <div className="text-[11px] text-[#8e909b] truncate">{g.openingName} · {g.date}</div>
+                    <div className="text-[11px] text-[#8c8a87] truncate">{g.openingName} · {g.date}</div>
                   </button>
                 ))}
               </div>
@@ -910,13 +910,13 @@ export function ReviewView({
           </div>
 
           {/* PGN Paste */}
-          <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
+          <div className="rounded-lg bg-[#262421] border border-white/8 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#f4f4f1]">Paste PGN to Review</span>
+              <span className="text-xs font-semibold text-[#eae8e4]">Paste PGN to Review</span>
               <button
                 type="button"
                 onClick={() => setPgnInput(SAMPLE_REVIEW_GAMES[1].pgn)}
-                className="text-[11px] text-[#81b64c] hover:underline cursor-pointer"
+                className="text-[11px] text-[#629924] hover:underline cursor-pointer"
               >
                 Load Opera Game
               </button>
@@ -925,14 +925,14 @@ export function ReviewView({
               value={pgnInput}
               onChange={(e) => setPgnInput(e.target.value)}
               rows={3}
-              className="w-full px-3 py-2 rounded-md bg-[#18181b] border border-white/10 font-mono-tabular text-[11px] text-[#e4e4e7] focus:outline-none focus:border-[#81b64c]"
+              className="w-full px-3 py-2 rounded-md bg-[#161512] border border-white/10 font-mono-tabular text-[11px] text-[#eae8e4] focus:outline-none focus:border-[#629924]"
               placeholder="1. e4 e5 2. Nf3 Nc6 ..."
             />
             <button
               type="button"
               onClick={handleAnalyzePgn}
               disabled={analyzing}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] disabled:opacity-60 text-[#141712] text-xs font-semibold cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#629924] hover:bg-[#71ab2c] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
               {analyzing ? `Analyzing ${progress}%…` : 'Start Game Review'}
@@ -940,16 +940,16 @@ export function ReviewView({
 
             {savedGames.length > 0 && (
               <div className="pt-2 border-t border-white/8 space-y-1">
-                <div className="text-[11px] text-[#8e909b] mb-1">Recent Saved Games</div>
+                <div className="text-[11px] text-[#8c8a87] mb-1">Recent Saved Games</div>
                 {savedGames.slice(0, 4).map((g) => (
                   <button
                     key={g.id}
                     type="button"
                     onClick={() => runAnalysis(g)}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-[#1b1b20] hover:bg-[#2a2a33] text-xs text-[#d4d4dc] cursor-pointer"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-[#1b1b20] hover:bg-[#2a2a33] text-xs text-[#d8d6d2] cursor-pointer"
                   >
                     <span className="truncate">{g.whiteName} vs {g.blackName}</span>
-                    <span className="font-mono-tabular text-[11px] text-[#8e909b] shrink-0 ml-2">
+                    <span className="font-mono-tabular text-[11px] text-[#8c8a87] shrink-0 ml-2">
                       {g.playerColor === 'w' ? g.accuracyWhite ?? '' : g.accuracyBlack ?? ''}{g.analysis ? '%' : ''}
                     </span>
                   </button>

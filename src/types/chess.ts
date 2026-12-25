@@ -376,7 +376,7 @@ export const BOT_LEVELS: BotLevel[] = [
 ];
 
 export const DEFAULT_SETTINGS: UserSettings = {
-  boardTheme: 'classic',
+  boardTheme: 'walnut',
   pieceSet: 'classic',
   soundEnabled: true,
   voiceEnabled: true,

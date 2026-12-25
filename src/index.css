@@ -1,19 +1,24 @@
 @import "tailwindcss";
+@import "chessground/assets/chessground.base.css";
+@import "chessground/assets/chessground.brown.css";
+@import "chessground/assets/chessground.cburnett.css";
 
 :root {
-  --bg-canvas: #121514;
-  --bg-surface: #1b201e;
-  --bg-elevated: #242a27;
+  --bg-canvas: #161512;
+  --bg-surface: #262421;
+  --bg-elevated: #302e2c;
+  --bg-input: #1f1d1a;
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #f6f6f2;
-  --text-secondary: #b7beb9;
-  --text-muted: #7f8983;
-  --accent: #81b64c;
-  --accent-bright: #95cb5e;
-  --accent-edge: #56832d;
-  --gold: #f5c542;
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #eae8e4;
+  --text-secondary: #bababa;
+  --text-muted: #8c8a87;
+  --accent: #629924;
+  --accent-hover: #71ab2c;
+  --lichess-blue: #3692e7;
+  --lichess-amber: #bf811d;
+  --lichess-red: #c33;
+  --font-display: "Noto Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -21,10 +26,8 @@
   html,
   body {
     background-color: var(--bg-canvas);
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(129, 182, 76, 0.11), transparent 60%),
-      radial-gradient(ellipse 55% 40% at 92% 90%, rgba(54, 117, 156, 0.08), transparent 60%);
-    background-attachment: fixed;
+    background-image: linear-gradient(180deg, #272521 0%, #161512 220px, #161512 100%);
+    background-repeat: no-repeat;
     color: var(--text-primary);
     font-family: var(--font-display);
     -webkit-font-smoothing: antialiased;
@@ -50,65 +53,138 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile 3D Chess.com-style primary button */
-.btn-chess-primary {
-  background: linear-gradient(180deg, #8ec456 0%, #76ab41 100%);
-  color: #10160b;
-  border-bottom: 3px solid #4e7a25;
-  box-shadow: 0 10px 24px rgba(129, 182, 76, 0.24);
-  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+/* Authentic flat Lichess surfaces & controls */
+.lichess-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
-.btn-chess-primary:hover {
-  filter: brightness(1.06);
-  box-shadow: 0 12px 28px rgba(129, 182, 76, 0.34);
+.btn-chess-primary,
+.btn-lichess-primary {
+  background-color: #629924;
+  color: #ffffff;
+  border: 1px solid #4e7c1c;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.btn-chess-primary:active {
-  transform: translateY(1.5px);
-  border-bottom-width: 1.5px;
+.btn-chess-primary:hover,
+.btn-lichess-primary:hover {
+  background-color: #71ab2c;
 }
 
-.btn-chess-secondary {
-  background: linear-gradient(180deg, #2b322e 0%, #222825 100%);
-  color: #f4f5f2;
+.btn-chess-secondary,
+.btn-lichess-secondary {
+  background-color: #302e2c;
+  color: #eae8e4;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-bottom: 3px solid #151917;
-  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.btn-chess-secondary:hover {
+.btn-chess-secondary:hover,
+.btn-lichess-secondary:hover {
+  background-color: #3a3734;
   border-color: rgba(255, 255, 255, 0.2);
-  background: linear-gradient(180deg, #343c37 0%, #29302c 100%);
-}
-
-.btn-chess-secondary:active {
-  transform: translateY(1.5px);
-  border-bottom-width: 1.5px;
 }
 
 .surface-card {
-  background: linear-gradient(180deg, rgba(32, 38, 35, 0.92) 0%, rgba(23, 27, 25, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
-@keyframes coachFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+/* Clean Lichess Chessground container overrides */
+.chessmate-cg .cg-wrap {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.48);
 }
 
-.coach-float {
-  animation: coachFloat 3.6s ease-in-out infinite;
+.chessmate-cg coords {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.92;
+}
+
+.chessmate-cg coords.ranks {
+  top: 2px;
+  left: 3px;
+  height: 100%;
+  flex-flow: column-reverse;
+}
+
+.chessmate-cg coords.ranks.black {
+  flex-flow: column;
+}
+
+.chessmate-cg coords.ranks coord {
+  transform: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.chessmate-cg coords.files {
+  bottom: 2px;
+  left: 0;
+  width: 100%;
+  height: 13px;
+  text-transform: lowercase;
+}
+
+.chessmate-cg coords.files coord {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+
+.chessmate-cg cg-board square.last-move {
+  background-color: rgba(155, 199, 0, 0.41);
+}
+
+.chessmate-cg cg-board square.selected {
+  background-color: rgba(20, 85, 30, 0.5);
+}
+
+.chessmate-cg cg-board square.move-dest {
+  background: radial-gradient(rgba(20, 85, 30, 0.5) 19%, rgba(0, 0, 0, 0) 21%);
+}
+
+.chessmate-cg cg-board square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 78%, rgba(20, 85, 0, 0.36) 80%);
+}
+
+.chessmate-cg cg-board square.move-dest:hover {
+  background: rgba(20, 85, 30, 0.32);
+}
+
+/* Piece set filter scoping */
+.chessmate-cg[data-piece-filter="active"] cg-board piece {
+  filter: var(--cm-piece-filter, none);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-up {
+    animation: none;
+  }
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .fade-up {
-  animation: fadeSlideUp 280ms ease-out both;
+  animation: fadeSlideUp 180ms ease-out both;
 }
 
 /* Smooth slim scrollbars for move lists & side panels */
@@ -123,7 +199,7 @@
 
 .chess-scroll::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.14);
-  border-radius: 9999px;
+  border-radius: 3px;
 }
 
 .chess-scroll::-webkit-scrollbar-thumb:hover {

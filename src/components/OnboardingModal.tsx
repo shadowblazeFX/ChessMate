@@ -89,16 +89,16 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-xl bg-[#202025] border border-white/12 p-6 shadow-2xl space-y-5">
         <div className="flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#81b64c]">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#629924]">
             <Sparkles className="w-4 h-4" />
             Personalize Your ChessMate Coach
           </div>
-          <span className="font-mono-tabular text-xs text-[#8e909b]">Step {step} / 3</span>
+          <span className="font-mono-tabular text-xs text-[#8c8a87]">Step {step} / 3</span>
         </div>
 
         {step === 1 && (
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-[#f4f4f1]">What describes your level best?</h2>
+            <h2 className="text-xl font-bold text-[#eae8e4]">What describes your level best?</h2>
             <div className="space-y-2">
               {LEVELS.map((l) => (
                 <button
@@ -107,12 +107,12 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
                   onClick={() => setPlayerLevel(l.id)}
                   className={`w-full text-left px-4 py-3 rounded-lg border transition-colors cursor-pointer ${
                     playerLevel === l.id
-                      ? 'bg-[#81b64c]/18 border-[#81b64c] text-white'
-                      : 'bg-[#17171b] border-white/8 text-[#d4d4dc] hover:border-white/20'
+                      ? 'bg-[#629924]/18 border-[#629924] text-white'
+                      : 'bg-[#17171b] border-white/8 text-[#d8d6d2] hover:border-white/20'
                   }`}
                 >
                   <div className="text-sm font-semibold">{l.label}</div>
-                  <div className="text-xs text-[#9d9fa9]">{l.sub}</div>
+                  <div className="text-xs text-[#9b9995]">{l.sub}</div>
                 </button>
               ))}
             </div>
@@ -121,7 +121,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
 
         {step === 2 && (
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-[#f4f4f1]">What is your main goal?</h2>
+            <h2 className="text-xl font-bold text-[#eae8e4]">What is your main goal?</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {GOALS.map((g) => (
                 <button
@@ -130,12 +130,12 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
                   onClick={() => setGoal(g.id)}
                   className={`text-left px-4 py-3.5 rounded-lg border transition-colors cursor-pointer ${
                     goal === g.id
-                      ? 'bg-[#81b64c]/18 border-[#81b64c] text-white'
-                      : 'bg-[#17171b] border-white/8 text-[#d4d4dc] hover:border-white/20'
+                      ? 'bg-[#629924]/18 border-[#629924] text-white'
+                      : 'bg-[#17171b] border-white/8 text-[#d8d6d2] hover:border-white/20'
                   }`}
                 >
                   <div className="text-sm font-semibold">{g.label}</div>
-                  <div className="mt-0.5 text-xs text-[#9d9fa9]">{g.sub}</div>
+                  <div className="mt-0.5 text-xs text-[#9b9995]">{g.sub}</div>
                 </button>
               ))}
             </div>
@@ -144,7 +144,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
 
         {step === 3 && (
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-[#f4f4f1]">Which playstyle fits you?</h2>
+            <h2 className="text-xl font-bold text-[#eae8e4]">Which playstyle fits you?</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {STYLES.map((s) => (
                 <button
@@ -153,12 +153,12 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
                   onClick={() => setPlaystyle(s.id)}
                   className={`text-left px-4 py-3.5 rounded-lg border transition-colors cursor-pointer ${
                     playstyle === s.id
-                      ? 'bg-[#81b64c]/18 border-[#81b64c] text-white'
-                      : 'bg-[#17171b] border-white/8 text-[#d4d4dc] hover:border-white/20'
+                      ? 'bg-[#629924]/18 border-[#629924] text-white'
+                      : 'bg-[#17171b] border-white/8 text-[#d8d6d2] hover:border-white/20'
                   }`}
                 >
                   <div className="text-sm font-semibold">{s.label}</div>
-                  <div className="mt-0.5 text-xs text-[#9d9fa9]">{s.sub}</div>
+                  <div className="mt-0.5 text-xs text-[#9b9995]">{s.sub}</div>
                 </button>
               ))}
             </div>
@@ -170,7 +170,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
             <button
               type="button"
               onClick={() => setStep((s) => (s - 1) as 1 | 2)}
-              className="px-4 py-2 rounded-md bg-white/8 hover:bg-white/14 text-xs text-[#e4e4e7] cursor-pointer"
+              className="px-4 py-2 rounded-md bg-white/8 hover:bg-white/14 text-xs text-[#eae8e4] cursor-pointer"
             >
               Back
             </button>
@@ -178,7 +178,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
             <button
               type="button"
               onClick={finish}
-              className="text-xs text-[#8e909b] hover:text-white cursor-pointer"
+              className="text-xs text-[#8c8a87] hover:text-white cursor-pointer"
             >
               Skip for now
             </button>
@@ -188,7 +188,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
             <button
               type="button"
               onClick={() => setStep((s) => (s + 1) as 2 | 3)}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer"
             >
               Continue
               <ArrowRight className="w-3.5 h-3.5" />
@@ -197,7 +197,7 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps) {
             <button
               type="button"
               onClick={finish}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer"
             >
               Start Playing
               <ArrowRight className="w-3.5 h-3.5" />

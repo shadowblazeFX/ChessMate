@@ -5,7 +5,7 @@ import type {
   CoachPersonaId,
   CoachPersonalityId,
 } from '../types/chess';
-import { COACH_AVATARS, COACH_PERSONAS, COACH_PERSONALITIES } from '../types/chess';
+import { COACH_PERSONAS, COACH_PERSONALITIES } from '../types/chess';
 import { CLASSIFICATION_META } from '../engine/coachEngine';
 import { CoachAvatar, type CoachMood } from './CoachAvatar';
 
@@ -41,7 +41,6 @@ export function CoachPanel({
   pendingWarning = false,
 }: CoachPanelProps) {
   const persona = COACH_PERSONAS[personaId];
-  const avatar = COACH_AVATARS[avatarId];
   const personality = COACH_PERSONALITIES[personalityId];
   const classMeta = message.classification
     ? CLASSIFICATION_META[message.classification]
@@ -49,12 +48,12 @@ export function CoachPanel({
 
   const toneBorder =
     message.tone === 'critical'
-      ? 'border-red-400/45'
+      ? 'border-[#c33]/60'
       : message.tone === 'warning'
-      ? 'border-amber-400/45'
+      ? 'border-[#bf811d]/60'
       : message.tone === 'positive'
-      ? 'border-[#81b64c]/45'
-      : 'border-white/10';
+      ? 'border-[#629924]/60'
+      : 'border-white/8';
 
   const mood: CoachMood = thinking
     ? 'thinking'
@@ -67,16 +66,16 @@ export function CoachPanel({
     : 'idle';
 
   return (
-    <div className={`rounded-lg bg-[#242429] border ${toneBorder} p-4 transition-colors`}>
+    <div className={`rounded bg-[#262421] border ${toneBorder} p-4 transition-colors`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <CoachAvatar avatarId={avatarId} mood={mood} size={46} />
+          <CoachAvatar avatarId={avatarId} mood={mood} size={48} />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#f4f4f1] truncate">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-[#eae8e4] truncate">
               <span>{persona.name}</span>
-              <span className="text-xs font-normal text-[#8e909b]">{personality.name}</span>
+              <span className="text-[#8c8a87] font-normal">· {personality.name}</span>
             </div>
-            <p className="text-xs text-[#9d9fa9] truncate">
+            <p className="text-xs text-[#bababa] truncate">
               {thinking ? 'Thinking through the position…' : message.title}
             </p>
           </div>
@@ -86,7 +85,7 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onReplayVoice}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[#b4b4bd] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded flex items-center justify-center text-[#bababa] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
             title="Speak coach message"
             aria-label="Speak coach message"
           >
@@ -95,16 +94,16 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onToggleVoice}
-            className="w-8 h-8 rounded-md flex items-center justify-center text-[#b4b4bd] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded flex items-center justify-center text-[#bababa] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
             title={voiceEnabled ? 'Mute voice coach' : 'Enable voice coach'}
             aria-label={voiceEnabled ? 'Mute voice coach' : 'Enable voice coach'}
           >
-            {voiceEnabled ? <Volume2 className="w-4 h-4 text-[#81b64c]" /> : <VolumeX className="w-4 h-4 text-[#8e909b]" />}
+            {voiceEnabled ? <Volume2 className="w-4 h-4 text-[#629924]" /> : <VolumeX className="w-4 h-4 text-[#8c8a87]" />}
           </button>
         </div>
       </div>
 
-      <p className="mt-3 text-sm leading-relaxed text-[#e6e6eb]">
+      <p className="mt-3 text-sm leading-relaxed text-[#eae8e4]">
         {classMeta && (
           <span
             className="font-mono-tabular font-semibold mr-2"
@@ -121,7 +120,7 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onTryAgain}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded btn-lichess-primary text-xs font-semibold whitespace-nowrap cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Try Again
@@ -129,7 +128,7 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onPlayAnyway}
-            className="flex-1 px-3 py-2 rounded-md bg-white/8 hover:bg-white/14 text-[#e4e4e7] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 px-3 py-2 rounded btn-lichess-secondary text-xs font-medium whitespace-nowrap cursor-pointer"
           >
             Play Anyway
           </button>
@@ -141,9 +140,9 @@ export function CoachPanel({
               <button
                 type="button"
                 onClick={onHint}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-white/7 hover:bg-white/12 text-[#e4e4e7] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded btn-lichess-secondary text-xs font-medium whitespace-nowrap cursor-pointer"
               >
-                <Lightbulb className="w-3.5 h-3.5 text-[#f7c631]" />
+                <Lightbulb className="w-3.5 h-3.5 text-[#bf811d]" />
                 Hint
               </button>
             )}
@@ -151,9 +150,9 @@ export function CoachPanel({
               <button
                 type="button"
                 onClick={onAskWhy}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-white/7 hover:bg-white/12 text-[#e4e4e7] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded btn-lichess-secondary text-xs font-medium whitespace-nowrap cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-[#81b64c]" />
+                <HelpCircle className="w-3.5 h-3.5 text-[#3692e7]" />
                 Ask Why
               </button>
             )}

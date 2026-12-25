@@ -423,7 +423,7 @@ export function PlayView({
     const arrow: BoardArrow = {
       from: line.bestMoveUci.slice(0, 2),
       to: line.bestMoveUci.slice(2, 4),
-      color: '#81b64c',
+      color: '#629924',
     };
     setArrows([arrow]);
     const text = `Take a look at ${line.bestMoveSan}. It keeps your pieces active and improves your position${line.source === 'lichess' ? ' (verified by Lichess Cloud Eval)' : ''}.`;
@@ -510,14 +510,14 @@ export function PlayView({
     return (
       <div className="flex items-center justify-between gap-2 py-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-md bg-[#2a2a31] border border-white/10 flex items-center justify-center shrink-0 text-xs font-semibold text-[#e4e4e7]">
+          <div className="w-8 h-8 rounded-md bg-[#302e2c] border border-white/10 flex items-center justify-center shrink-0 text-xs font-semibold text-[#eae8e4]">
             {isBotSide ? activeBot.name[0] : side === 'w' ? 'W' : 'B'}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[#f4f4f1] truncate">{label}</span>
+              <span className="text-sm font-semibold text-[#eae8e4] truncate">{label}</span>
               {isTurn && (
-                <span className="text-xs text-[#81b64c] font-medium whitespace-nowrap">
+                <span className="text-xs text-[#629924] font-medium whitespace-nowrap">
                   {isBotSide && botThinking ? 'Thinking…' : 'To move'}
                 </span>
               )}
@@ -529,7 +529,7 @@ export function PlayView({
                 </div>
               ))}
               {adv > 0 && (
-                <span className="ml-1 font-mono-tabular text-[11px] text-[#b4b4bd]">+{adv}</span>
+                <span className="ml-1 font-mono-tabular text-[11px] text-[#bababa]">+{adv}</span>
               )}
             </div>
           </div>
@@ -537,8 +537,8 @@ export function PlayView({
         <div
           className={`px-2.5 py-1 rounded-md font-mono-tabular text-xs font-semibold shrink-0 border ${
             isTurn
-              ? 'bg-[#f4f4f1] text-[#141712] border-[#f4f4f1]'
-              : 'bg-[#242429] text-[#b4b4bd] border-white/10'
+              ? 'bg-[#eae8e4] text-[#141712] border-[#eae8e4]'
+              : 'bg-[#262421] text-[#bababa] border-white/10'
           }`}
         >
           {formatGameClock(side === 'w' ? whiteSec : blackSec)}
@@ -579,24 +579,24 @@ export function PlayView({
         <div className="flex flex-col gap-4 w-full">
           {/* Quick Setup Drawer */}
           {setupOpen ? (
-            <div className="rounded-lg bg-[#242429] border border-white/10 p-4 space-y-4">
+            <div className="rounded-lg bg-[#262421] border border-white/10 p-4 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[#f4f4f1]">New Game Setup</h2>
+                <h2 className="text-sm font-semibold text-[#eae8e4]">New Game Setup</h2>
                 <button
                   type="button"
                   onClick={() => setSetupOpen(false)}
-                  className="text-xs text-[#9d9fa9] hover:text-white cursor-pointer"
+                  className="text-xs text-[#9b9995] hover:text-white cursor-pointer"
                 >
                   Close
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 p-1 bg-[#18181b] rounded-md">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-[#161512] rounded-md">
                 <button
                   type="button"
                   onClick={() => setMode('bot')}
                   className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded cursor-pointer transition-colors ${
-                    mode === 'bot' ? 'bg-[#2f2f37] text-white' : 'text-[#9d9fa9] hover:text-white'
+                    mode === 'bot' ? 'bg-[#363330] text-white' : 'text-[#9b9995] hover:text-white'
                   }`}
                 >
                   <Bot className="w-3.5 h-3.5" />
@@ -606,7 +606,7 @@ export function PlayView({
                   type="button"
                   onClick={() => setMode('local')}
                   className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded cursor-pointer transition-colors ${
-                    mode === 'local' ? 'bg-[#2f2f37] text-white' : 'text-[#9d9fa9] hover:text-white'
+                    mode === 'local' ? 'bg-[#363330] text-white' : 'text-[#9b9995] hover:text-white'
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -616,7 +616,7 @@ export function PlayView({
 
               {mode === 'bot' && (
                 <div className="space-y-2">
-                  <label className="text-xs text-[#b4b4bd]">Opponent Strength</label>
+                  <label className="text-xs text-[#bababa]">Opponent Strength</label>
                   <div className="grid grid-cols-1 gap-1.5">
                     {BOT_LEVELS.map((lvl) => (
                       <button
@@ -625,12 +625,12 @@ export function PlayView({
                         onClick={() => setBotLevelId(lvl.id)}
                         className={`flex items-center justify-between px-3 py-2 rounded-md border text-left transition-colors cursor-pointer ${
                           botLevelId === lvl.id
-                            ? 'bg-[#81b64c]/15 border-[#81b64c]/50 text-white'
-                            : 'bg-[#1c1c20] border-white/6 text-[#c4c4cc] hover:border-white/15'
+                            ? 'bg-[#629924]/15 border-[#629924]/50 text-white'
+                            : 'bg-[#1f1d1a] border-white/6 text-[#cfcdc9] hover:border-white/15'
                         }`}
                       >
                         <span className="text-xs font-medium">{lvl.name}</span>
-                        <span className="font-mono-tabular text-xs text-[#9d9fa9]">{lvl.rating}</span>
+                        <span className="font-mono-tabular text-xs text-[#9b9995]">{lvl.rating}</span>
                       </button>
                     ))}
                   </div>
@@ -638,7 +638,7 @@ export function PlayView({
               )}
 
               <div className="space-y-2">
-                <label className="text-xs text-[#b4b4bd]">Play as</label>
+                <label className="text-xs text-[#bababa]">Play as</label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
                     { id: 'w' as const, label: 'White' },
@@ -653,7 +653,7 @@ export function PlayView({
                           opt.id === 'r' ? (Math.random() > 0.5 ? 'w' : 'b') : opt.id;
                         resetGame({ color: c, nextMode: mode, nextBot: botLevelId });
                       }}
-                      className="py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold transition-colors cursor-pointer"
+                      className="py-2 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
                       {opt.label}
                     </button>
@@ -701,8 +701,8 @@ export function PlayView({
 
           {/* Game Completed Actions */}
           {gameOver && (
-            <div className="rounded-lg bg-[#242429] border border-[#81b64c]/35 p-4 flex flex-col gap-2.5">
-              <div className="text-sm font-semibold text-[#f4f4f1]">
+            <div className="rounded-lg bg-[#262421] border border-[#629924]/35 p-4 flex flex-col gap-2.5">
+              <div className="text-sm font-semibold text-[#eae8e4]">
                 {drawAgreed
                   ? 'Game drawn by agreement'
                   : resignedBy
@@ -716,7 +716,7 @@ export function PlayView({
                   <button
                     type="button"
                     onClick={() => onSendToReview(lastSavedGame)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
                     Review Game
@@ -740,7 +740,7 @@ export function PlayView({
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#262421] hover:bg-[#33312e] disabled:opacity-40 text-[10px] text-[#d8d6d2] transition-colors cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
               Takeback
@@ -748,7 +748,7 @@ export function PlayView({
             <button
               type="button"
               onClick={() => setOrientation((o) => (o === 'w' ? 'b' : 'w'))}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#262421] hover:bg-[#33312e] text-[10px] text-[#d8d6d2] transition-colors cursor-pointer"
             >
               <FlipVertical2 className="w-4 h-4" />
               Flip
@@ -756,7 +756,7 @@ export function PlayView({
             <button
               type="button"
               onClick={() => setSetupOpen((s) => !s)}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#262421] hover:bg-[#33312e] text-[10px] text-[#d8d6d2] transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               Setup
@@ -790,7 +790,7 @@ export function PlayView({
                 });
               }}
               disabled={gameOver || history.length === 0}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#262421] hover:bg-[#33312e] disabled:opacity-40 text-[10px] text-[#d8d6d2] transition-colors cursor-pointer"
             >
               <Handshake className="w-4 h-4" />
               Draw
@@ -803,7 +803,7 @@ export function PlayView({
                 finalizeGameIfNeeded(mode === 'bot' ? playerColor : chessRef.current.turn());
               }}
               disabled={gameOver || history.length === 0}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-red-500/20 disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#262421] hover:bg-red-500/20 disabled:opacity-40 text-[10px] text-[#d8d6d2] transition-colors cursor-pointer"
             >
               <Flag className="w-4 h-4" />
               Resign
@@ -811,38 +811,38 @@ export function PlayView({
           </div>
 
           {/* Train With Coach toggles */}
-          <div className="rounded-md bg-[#212126] border border-white/6 px-3 py-2 space-y-2 text-xs text-[#c4c4cc]">
+          <div className="rounded-md bg-[#22201d] border border-white/6 px-3 py-2 space-y-2 text-xs text-[#cfcdc9]">
             <label className="flex items-center justify-between cursor-pointer">
               <span>Pause before mistakes (Coach mode)</span>
               <input
                 type="checkbox"
                 checked={settings.coachInterrupts}
                 onChange={(e) => onUpdateSettings({ coachInterrupts: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
             {settings.coachInterrupts && (
-              <label className="flex items-center justify-between cursor-pointer text-[11px] text-[#9d9fa9]">
+              <label className="flex items-center justify-between cursor-pointer text-[11px] text-[#9b9995]">
                 <span>Interrupt every imperfect move</span>
                 <input
                   type="checkbox"
                   checked={settings.interruptEveryMove}
                   onChange={(e) => onUpdateSettings({ interruptEveryMove: e.target.checked })}
-                  className="accent-[#81b64c] w-3.5 h-3.5"
+                  className="accent-[#629924] w-3.5 h-3.5"
                 />
               </label>
             )}
           </div>
 
           {/* Move List */}
-          <div className="rounded-lg bg-[#242429] border border-white/8 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-white/8 flex items-center justify-between text-xs text-[#9d9fa9]">
-              <span className="font-medium text-[#e4e4e7]">Moves</span>
+          <div className="rounded-lg bg-[#262421] border border-white/8 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-white/8 flex items-center justify-between text-xs text-[#9b9995]">
+              <span className="font-medium text-[#eae8e4]">Moves</span>
               <span className="font-mono-tabular">{history.length} plies</span>
             </div>
             <div className="max-h-[220px] overflow-y-auto chess-scroll p-2">
               {moveRows.length === 0 ? (
-                <p className="text-xs text-[#7f808a] text-center py-6">
+                <p className="text-xs text-[#7a7875] text-center py-6">
                   Make your first move on the board.
                 </p>
               ) : (
@@ -852,9 +852,9 @@ export function PlayView({
                       key={row.num}
                       className="grid grid-cols-[32px_1fr_1fr] items-center px-2 py-1 rounded hover:bg-white/5"
                     >
-                      <span className="text-[#7f808a]">{row.num}.</span>
-                      <span className="text-[#f4f4f1]">{row.white?.san ?? ''}</span>
-                      <span className="text-[#d4d4dc]">{row.black?.san ?? ''}</span>
+                      <span className="text-[#7a7875]">{row.num}.</span>
+                      <span className="text-[#eae8e4]">{row.white?.san ?? ''}</span>
+                      <span className="text-[#d8d6d2]">{row.black?.san ?? ''}</span>
                     </div>
                   ))}
                 </div>

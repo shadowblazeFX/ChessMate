@@ -191,27 +191,25 @@ function ChessMateShell() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col text-[#f6f6f2]">
+    <div className="min-h-screen flex flex-col text-[#eae8e4]">
       {showOnboarding && <OnboardingModal onComplete={handleCompleteOnboarding} />}
 
-      {/* Polished 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#121514]/88 backdrop-blur-md">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
+      {/* Authentic Lichess 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#161512]/95 backdrop-blur-sm">
+        <div className="max-w-[1260px] mx-auto px-4 sm:px-6 h-[54px] flex items-center justify-between gap-6">
           <a
             href="#home"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('home');
             }}
-            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#f6f6f2] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 text-[17px] font-bold tracking-tight text-[#eae8e4] hover:text-white whitespace-nowrap shrink-0"
           >
-            <span className="w-8 h-8 rounded-lg bg-[#81b64c]/18 border border-[#81b64c]/40 flex items-center justify-center text-[#8ec456] text-base">
-              ♞
-            </span>
+            <span className="text-[#eae8e4] text-xl leading-none" aria-hidden="true">♞</span>
             ChessMate
           </a>
 
-          <nav className="hidden md:flex items-center gap-1 text-sm font-medium">
+          <nav className="hidden md:flex items-center h-full gap-1 text-[13px] font-medium">
             {DESKTOP_NAV.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -219,10 +217,10 @@ function ChessMateShell() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  className={`h-full px-3 inline-flex items-center border-b-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#81b64c]/16 text-[#f6f6f2] font-semibold'
-                      : 'text-[#9da8a1] hover:text-[#f6f6f2] hover:bg-white/6'
+                      ? 'border-[#629924] text-white'
+                      : 'border-transparent text-[#bababa] hover:text-white hover:border-white/25'
                   }`}
                 >
                   {item.label}
@@ -237,7 +235,7 @@ function ChessMateShell() {
               setActiveTab('play');
               setNewGameSignal((n) => n + 1);
             }}
-            className="btn-chess-primary px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="btn-lichess-primary px-3.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             New Game
           </button>
@@ -311,17 +309,17 @@ function ChessMateShell() {
               <button
                 type="button"
                 onClick={() => setActiveTab('openings')}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-[#242429] border border-white/8 text-xs text-white cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-[#262421] border border-white/8 text-xs text-white cursor-pointer"
               >
-                <BookOpen className="w-3.5 h-3.5 text-[#81b64c]" />
+                <BookOpen className="w-3.5 h-3.5 text-[#629924]" />
                 Openings
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('analysis')}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-[#242429] border border-white/8 text-xs text-white cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-[#262421] border border-white/8 text-xs text-white cursor-pointer"
               >
-                <Microscope className="w-3.5 h-3.5 text-[#81b64c]" />
+                <Microscope className="w-3.5 h-3.5 text-[#629924]" />
                 Analysis
               </button>
             </div>
@@ -339,21 +337,21 @@ function ChessMateShell() {
       </main>
 
       {/* Subtle Footer for Legal & Info */}
-      <footer className="hidden md:flex items-center justify-between max-w-[1200px] w-full mx-auto px-6 py-4 border-t border-white/8 text-[11px] text-[#7f8983]">
+      <footer className="hidden md:flex items-center justify-between max-w-[1260px] w-full mx-auto px-6 py-4 border-t border-white/8 text-[11px] text-[#8c8a87]">
         <span>
-          ChessMate v4.0 · Open Source (MIT) · Offline-First{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
+          ChessMate v5.0 · Powered by Lichess Chessground (GPL/MIT) · Offline-First{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
         </span>
         <button
           type="button"
           onClick={() => setActiveTab('legal')}
-          className="hover:text-[#f6f6f2] cursor-pointer"
+          className="hover:text-[#eae8e4] cursor-pointer"
         >
           Privacy Policy · Terms · Delete Account
         </button>
       </footer>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#121514]/94 backdrop-blur-md px-1 pb-[env(safe-area-inset-bottom)]">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#161512]/96 backdrop-blur-sm px-1 pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-5">
           {MOBILE_NAV.map((item) => {
             const Icon = item.icon;
@@ -366,7 +364,7 @@ function ChessMateShell() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[10px] font-medium whitespace-nowrap cursor-pointer ${
-                  active ? 'text-[#81b64c]' : 'text-[#8e909b]'
+                  active ? 'text-[#629924]' : 'text-[#8c8a87]'
                 }`}
               >
                 <Icon className="w-4 h-4" />

@@ -64,7 +64,7 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `4.0.0` (Warm-Slate Emerald Redesign + Split-Stage Live Home Board + Upgraded Animated Coach Avatars + Tactile 3D Buttons)
+- **Current Version**: `5.0.0` (Official Lichess Chessground Board + Authentic Lichess Dark Theme + 3-Column Lobby + Studio Editorial Coach Portraits)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate`
 - **Firebase Project**: `chessmate-d6d99` (Firestore DB: `ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`, rules deployed via `/firestore.rules`)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
@@ -83,9 +83,10 @@
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
 | `.github/workflows/deploy.yml` | GitHub Pages backup web deployment workflow |
 | `.github/workflows/deploy-firebase.yml` | Auto-deploy Firebase Hosting, Firestore & RTDB rules via GitHub Secret |
-| `src/index.css` | Warm-slate emerald ambient theme (`#121514`), 3D tactile buttons, glass surface cards, coach float animations |
-| `src/components/CoachAvatar.tsx` | Handcrafted animated SVG coach avatars (Wolf, GM, Friendly, Robot) with studio lighting & live moods |
-| `src/views/HomeView.tsx` | Split-stage Home hero with live interactive preview chessboard, animated Coach, speech bubble & 6-card mode grid |
+| `src/index.css` | Authentic Lichess dark palette (`#161512`/`#262421`/`#629924`) + official `chessground` CSS imports |
+| `src/components/ChessBoard.tsx` | Official open-source Lichess `chessground` v9.2.1 wrapper (CBurnett pieces, animations, arrows, 20 themes, eval bar, badges) |
+| `src/components/CoachAvatar.tsx` | Studio editorial portraits (`src/assets/images/coach_*.jpg`) with subtle mood rings & monogram fallback |
+| `src/views/HomeView.tsx` | Authentic Lichess 3-column lobby (mode menu, live Chessground preview board, 3×3 Quick Pairing grid) |
 | `src/views/PlayView.tsx` | Play vs Bot, Train With Coach (pause-every-move verdicts), live clocks, Draw/Takeback/Resign |
 | `src/views/PuzzlesView.tsx` | Lichess Daily Puzzle + Offline Bank + 3-min/3-strike Puzzle Rush |
 | `src/views/OnlineView.tsx` | Firebase Auth (Google/Guest/+91 Phone OTP), invite rooms, clocks, chat, leaderboard |
@@ -95,7 +96,7 @@
 | `src/views/AnalysisView.tsx` | Free offline + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
 | `src/views/ProfileView.tsx` | Playstyle DNA, 20 board themes, 10 piece sets, coach voice/avatar/personality settings |
 | `src/views/LegalView.tsx` | Privacy Policy, Terms of Service, and Play Store mandatory Delete Account |
-| `src/App.tsx` | ErrorBoundary, OnboardingModal, 3-zone top bar, emerald knight badge, mobile bottom nav & `v4.0` footer |
+| `src/App.tsx` | ErrorBoundary, OnboardingModal, 54px Lichess top bar with underline tabs, mobile bottom nav & `v5.0` footer |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | Locked rules + auto-updated handoff & token guide |
 
 ---
@@ -103,6 +104,12 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-25 — v5.0.0 (Official Lichess Chessground Rebuild + Authentic Lichess Dark Theme + Studio Coach Portraits)**
+  - Installed the official open-source Lichess **`chessground`** (`v9.2.1`) package and rebuilt `src/components/ChessBoard.tsx` on top of it (silky piece animations, real CBurnett pieces, built-in right-click arrows/circles, all 20 custom board themes, 10 piece sets, eval bar, promotion picker, and move badges).
+  - Replaced cartoon SVG avatars in `src/components/CoachAvatar.tsx` with 4 generated studio editorial portraits (`coach_wolf`, `coach_gm`, `coach_friendly`, `coach_robot`) with subtle mood rings.
+  - Rebuilt `src/views/HomeView.tsx` as an authentic Lichess 3-column lobby (left mode list, center live Chessground board + compact Coach strip, right 3×3 Quick Pairing grid + Coach portrait/tone selectors).
+  - Unified all 10 views + `src/App.tsx` + `src/index.css` + `index.html` to authentic Lichess warm charcoal (`#161512`/`#262421`/`#302e2c`), olive green (`#629924`) with crisp white text, and `Noto Sans` + `JetBrains Mono`.
+  - Defaulted `boardTheme` to `walnut` (classic Lichess brown board). Verified `compile_applet` + `lint_applet` pass cleanly.
 - **2026-12-25 — v4.0.0 (Warm-Slate Emerald Redesign + Split-Stage Live Home Board + Upgraded Coach Avatars)**
   - Redesigned global styling in `src/index.css` and `index.html` with warm-slate emerald studio depth (`#121514`), 3D tactile Chess.com-style beveled buttons, glass gradient cards, and smooth floating/fade animations.
   - Upgraded `src/components/CoachAvatar.tsx` SVGs with studio rim lighting, expressive eyebrow tilts, wardrobe details, and idle float motion.

@@ -63,12 +63,12 @@ export function ProfileView({
   return (
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Archetype Hero Summary */}
-      <section className="rounded-lg bg-[#242429] border border-white/8 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <section className="rounded-lg bg-[#262421] border border-white/8 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-1.5 max-w-xl">
-          <div className="text-xs text-[#8e909b]">Your Playstyle DNA</div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#f4f4f1]">{dna.archetype}</h1>
-          <p className="text-sm text-[#c4c4cc] leading-relaxed">{dna.archetypeSummary}</p>
-          <div className="pt-2 text-xs font-mono-tabular text-[#9d9fa9]">
+          <div className="text-xs text-[#8c8a87]">Your Playstyle DNA</div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#eae8e4]">{dna.archetype}</h1>
+          <p className="text-sm text-[#cfcdc9] leading-relaxed">{dna.archetypeSummary}</p>
+          <div className="pt-2 text-xs font-mono-tabular text-[#9b9995]">
             {dna.gamesAnalyzed} games analyzed · {dna.movesAnalyzed} moves tracked · Avg accuracy {dna.averageAccuracy > 0 ? `${dna.averageAccuracy}%` : '—'}
           </div>
         </div>
@@ -77,12 +77,12 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => onNavigate(dna.recommendedAction.tab)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
             {dna.recommendedAction.label}
             <ArrowRight className="w-4 h-4" />
           </button>
-          <p className="mt-2 text-xs text-[#8e909b] max-w-[260px]">
+          <p className="mt-2 text-xs text-[#8c8a87] max-w-[260px]">
             {dna.recommendedAction.reason}
           </p>
         </div>
@@ -90,18 +90,18 @@ export function ProfileView({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Dimensions */}
-        <section className="rounded-lg bg-[#242429] border border-white/8 p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-[#f4f4f1]">Style Dimensions</h2>
+        <section className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-[#eae8e4]">Style Dimensions</h2>
           <div className="space-y-3.5">
             {dimRows.map((d) => (
               <div key={d.label} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#d4d4dc]">{d.label}</span>
-                  <span className="font-mono-tabular text-[#f4f4f1]">{d.value}</span>
+                  <span className="text-[#d8d6d2]">{d.label}</span>
+                  <span className="font-mono-tabular text-[#eae8e4]">{d.value}</span>
                 </div>
                 <div className="h-2 rounded-full bg-[#161618] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#81b64c] transition-all duration-300"
+                    className="h-full rounded-full bg-[#629924] transition-all duration-300"
                     style={{ width: `${d.value}%` }}
                   />
                 </div>
@@ -111,10 +111,10 @@ export function ProfileView({
         </section>
 
         {/* Blind Spots */}
-        <section className="rounded-lg bg-[#242429] border border-white/8 p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-[#f4f4f1]">Recurring Blind Spots</h2>
+        <section className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-[#eae8e4]">Recurring Blind Spots</h2>
           {dna.blindSpots.length === 0 ? (
-            <p className="text-xs text-[#8e909b] leading-relaxed">
+            <p className="text-xs text-[#8c8a87] leading-relaxed">
               No mistake patterns recorded yet. Review a game or play against the coach bot to automatically uncover your biggest rating leaks.
             </p>
           ) : (
@@ -122,10 +122,10 @@ export function ProfileView({
               {dna.blindSpots.map((b) => (
                 <div key={b.motif} className="pb-3 border-b border-white/6 last:border-0 last:pb-0">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[#f4f4f1]">{b.motif}</span>
+                    <span className="font-medium text-[#eae8e4]">{b.motif}</span>
                     <span className="font-mono-tabular text-[#e6912c]">{b.count}x</span>
                   </div>
-                  <p className="mt-1 text-xs text-[#9d9fa9]">{b.advice}</p>
+                  <p className="mt-1 text-xs text-[#9b9995]">{b.advice}</p>
                 </div>
               ))}
             </div>
@@ -135,9 +135,9 @@ export function ProfileView({
 
       {/* Coach Voice & Board Settings */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <section className="rounded-lg bg-[#242429] border border-white/8 p-5 space-y-4">
+        <section className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#f4f4f1]">Voice Teacher (Zero API Key)</h2>
+            <h2 className="text-sm font-semibold text-[#eae8e4]">Voice Teacher (Zero API Key)</h2>
             <button
               type="button"
               onClick={() =>
@@ -153,13 +153,13 @@ export function ProfileView({
               }
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
             >
-              <Volume2 className="w-3.5 h-3.5 text-[#81b64c]" />
+              <Volume2 className="w-3.5 h-3.5 text-[#629924]" />
               Test Voice
             </button>
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs text-[#9d9fa9]">Coach Persona</label>
+            <label className="text-xs text-[#9b9995]">Coach Persona</label>
             <div className="grid grid-cols-3 gap-1.5">
               {(Object.keys(COACH_PERSONAS) as CoachPersonaId[]).map((pid) => {
                 const p = COACH_PERSONAS[pid];
@@ -170,8 +170,8 @@ export function ProfileView({
                     onClick={() => onUpdateSettings({ coachPersona: pid })}
                     className={`px-2 py-2 rounded-md border text-xs transition-colors cursor-pointer ${
                       settings.coachPersona === pid
-                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
-                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd] hover:text-white'
+                        ? 'bg-[#629924]/18 border-[#629924]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#bababa] hover:text-white'
                     }`}
                   >
                     {p.name}
@@ -182,7 +182,7 @@ export function ProfileView({
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs text-[#9d9fa9]">Coach Avatar</label>
+            <label className="text-xs text-[#9b9995]">Coach Avatar</label>
             <div className="grid grid-cols-4 gap-1.5">
               {(Object.keys(COACH_AVATARS) as CoachAvatarId[]).map((aid) => {
                 const av = COACH_AVATARS[aid];
@@ -193,8 +193,8 @@ export function ProfileView({
                     onClick={() => onUpdateSettings({ coachAvatar: aid })}
                     className={`px-2 py-2 rounded-md border text-[11px] transition-colors cursor-pointer ${
                       settings.coachAvatar === aid
-                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
-                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd] hover:text-white'
+                        ? 'bg-[#629924]/18 border-[#629924]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#bababa] hover:text-white'
                     }`}
                   >
                     {av.badge} · {av.name.split(' ')[0]}
@@ -205,7 +205,7 @@ export function ProfileView({
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs text-[#9d9fa9]">Coach Personality</label>
+            <label className="text-xs text-[#9b9995]">Coach Personality</label>
             <div className="grid grid-cols-3 gap-1.5">
               {(Object.keys(COACH_PERSONALITIES) as CoachPersonalityId[]).map((pid) => {
                 const pers = COACH_PERSONALITIES[pid];
@@ -216,8 +216,8 @@ export function ProfileView({
                     onClick={() => onUpdateSettings({ coachPersonality: pid })}
                     className={`px-2 py-2 rounded-md border text-xs transition-colors cursor-pointer ${
                       settings.coachPersonality === pid
-                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
-                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd] hover:text-white'
+                        ? 'bg-[#629924]/18 border-[#629924]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#bababa] hover:text-white'
                     }`}
                   >
                     {pers.name}
@@ -228,11 +228,11 @@ export function ProfileView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs text-[#9d9fa9]">System / Browser Voice</label>
+            <label className="text-xs text-[#9b9995]">System / Browser Voice</label>
             <select
               value={settings.voiceName}
               onChange={(e) => onUpdateSettings({ voiceName: e.target.value })}
-              className="w-full px-3 py-2 rounded-md bg-[#18181b] border border-white/10 text-xs text-white focus:outline-none focus:border-[#81b64c]"
+              className="w-full px-3 py-2 rounded-md bg-[#161512] border border-white/10 text-xs text-white focus:outline-none focus:border-[#629924]"
             >
               <option value="">Auto (Best available English voice)</option>
               {voices.map((v) => (
@@ -244,7 +244,7 @@ export function ProfileView({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex justify-between text-xs text-[#9d9fa9]">
+            <div className="flex justify-between text-xs text-[#9b9995]">
               <span>Speech Speed</span>
               <span className="font-mono-tabular">{settings.speechRate.toFixed(2)}x</span>
             </div>
@@ -255,18 +255,18 @@ export function ProfileView({
               step="0.05"
               value={settings.speechRate}
               onChange={(e) => onUpdateSettings({ speechRate: Number(e.target.value) })}
-              className="w-full accent-[#81b64c]"
+              className="w-full accent-[#629924]"
             />
           </div>
 
-          <div className="space-y-2 pt-1 text-xs text-[#d4d4dc]">
+          <div className="space-y-2 pt-1 text-xs text-[#d8d6d2]">
             <label className="flex items-center justify-between cursor-pointer">
               <span>Auto-read coach feedback</span>
               <input
                 type="checkbox"
                 checked={settings.autoSpeak}
                 onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
             <label className="flex items-center justify-between cursor-pointer">
@@ -275,21 +275,21 @@ export function ProfileView({
                 type="checkbox"
                 checked={settings.soundEnabled}
                 onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
           </div>
         </section>
 
         {/* Board Themes (20+) & Piece Sets (10+) */}
-        <section className="rounded-lg bg-[#242429] border border-white/8 p-5 space-y-4">
+        <section className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#f4f4f1]">Board Themes (20)</h2>
+            <h2 className="text-sm font-semibold text-[#eae8e4]">Board Themes (20)</h2>
             {onRerunOnboarding && (
               <button
                 type="button"
                 onClick={onRerunOnboarding}
-                className="text-[11px] text-[#81b64c] hover:underline cursor-pointer"
+                className="text-[11px] text-[#629924] hover:underline cursor-pointer"
               >
                 Edit Level & Goal
               </button>
@@ -306,8 +306,8 @@ export function ProfileView({
                   onClick={() => onUpdateSettings({ boardTheme: tid })}
                   className={`flex items-center gap-2 p-2 rounded-md border text-left transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#81b64c]/15 border-[#81b64c]/60 text-white'
-                      : 'bg-[#1a1a1f] border-white/8 text-[#c4c4cc] hover:border-white/20'
+                      ? 'bg-[#629924]/15 border-[#629924]/60 text-white'
+                      : 'bg-[#1a1a1f] border-white/8 text-[#cfcdc9] hover:border-white/20'
                   }`}
                 >
                   <div className="grid grid-cols-2 grid-rows-2 w-6 h-6 rounded overflow-hidden shrink-0">
@@ -323,7 +323,7 @@ export function ProfileView({
           </div>
 
           <div className="space-y-2 pt-2 border-t border-white/8">
-            <label className="text-xs text-[#9d9fa9]">Piece Sets (10)</label>
+            <label className="text-xs text-[#9b9995]">Piece Sets (10)</label>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
               {(Object.keys(PIECE_SETS) as PieceSetId[]).map((pid) => {
                 const ps = PIECE_SETS[pid];
@@ -334,8 +334,8 @@ export function ProfileView({
                     onClick={() => onUpdateSettings({ pieceSet: pid })}
                     className={`px-2 py-1.5 rounded border text-[11px] cursor-pointer truncate ${
                       settings.pieceSet === pid
-                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
-                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd]'
+                        ? 'bg-[#629924]/18 border-[#629924]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#bababa]'
                     }`}
                   >
                     {ps.name}
@@ -345,14 +345,14 @@ export function ProfileView({
             </div>
           </div>
 
-          <div className="space-y-2 pt-2 text-xs text-[#d4d4dc]">
+          <div className="space-y-2 pt-2 text-xs text-[#d8d6d2]">
             <label className="flex items-center justify-between cursor-pointer">
               <span>Show evaluation bar</span>
               <input
                 type="checkbox"
                 checked={settings.showEvalBar}
                 onChange={(e) => onUpdateSettings({ showEvalBar: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
             <label className="flex items-center justify-between cursor-pointer">
@@ -361,7 +361,7 @@ export function ProfileView({
                 type="checkbox"
                 checked={settings.showCoordinates}
                 onChange={(e) => onUpdateSettings({ showCoordinates: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
             <label className="flex items-center justify-between cursor-pointer">
@@ -370,7 +370,7 @@ export function ProfileView({
                 type="checkbox"
                 checked={settings.showThreatArrows}
                 onChange={(e) => onUpdateSettings({ showThreatArrows: e.target.checked })}
-                className="accent-[#81b64c] w-4 h-4"
+                className="accent-[#629924] w-4 h-4"
               />
             </label>
           </div>
@@ -378,14 +378,14 @@ export function ProfileView({
       </div>
 
       {/* Android APK Release Workflow Info */}
-      <section className="rounded-lg bg-[#242429] border border-white/8 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="rounded-lg bg-[#262421] border border-white/8 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#f4f4f1]">
-            <Smartphone className="w-4 h-4 text-[#81b64c]" />
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#eae8e4]">
+            <Smartphone className="w-4 h-4 text-[#629924]" />
             Android APK Release Workflow
           </div>
-          <p className="text-xs text-[#b4b4bd] max-w-2xl leading-relaxed">
-            ChessMate ships with a zero-API-key Capacitor + GitHub Actions workflow (<span className="font-mono-tabular text-[#e4e4e7]">.github/workflows/build-apk.yml</span>). Every push to <span className="font-mono-tabular">main</span> builds a downloadable APK artifact; pushing a tag like <span className="font-mono-tabular">v1.0.0</span> automatically publishes a GitHub Release with the APK attached.
+          <p className="text-xs text-[#bababa] max-w-2xl leading-relaxed">
+            ChessMate ships with a zero-API-key Capacitor + GitHub Actions workflow (<span className="font-mono-tabular text-[#eae8e4]">.github/workflows/build-apk.yml</span>). Every push to <span className="font-mono-tabular">main</span> builds a downloadable APK artifact; pushing a tag like <span className="font-mono-tabular">v1.0.0</span> automatically publishes a GitHub Release with the APK attached.
           </p>
         </div>
 
@@ -402,12 +402,12 @@ export function ProfileView({
 
       {/* Local Data Reset & Legal */}
       <section className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/8">
-        <div className="flex items-center gap-4 text-xs text-[#7f808a]">
+        <div className="flex items-center gap-4 text-xs text-[#7a7875]">
           <span>Connected to Firebase project chessmate-d6d99 · Offline-first.</span>
           <button
             type="button"
             onClick={() => onNavigate('legal')}
-            className="text-[#81b64c] hover:underline cursor-pointer whitespace-nowrap"
+            className="text-[#629924] hover:underline cursor-pointer whitespace-nowrap"
           >
             Privacy, Terms & Delete Account
           </button>
@@ -416,7 +416,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 text-xs text-[#9d9fa9] hover:text-red-400 cursor-pointer shrink-0 ml-4"
+            className="inline-flex items-center gap-1.5 text-xs text-[#9b9995] hover:text-red-400 cursor-pointer shrink-0 ml-4"
           >
             <Trash2 className="w-3.5 h-3.5" />
             Reset local data
@@ -436,7 +436,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() => setConfirmReset(false)}
-              className="px-3 py-1.5 rounded bg-white/8 text-[#c4c4cc] text-xs cursor-pointer"
+              className="px-3 py-1.5 rounded bg-white/8 text-[#cfcdc9] text-xs cursor-pointer"
             >
               Cancel
             </button>
