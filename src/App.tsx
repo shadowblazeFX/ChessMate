@@ -191,24 +191,27 @@ function ChessMateShell() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#161618] text-[#f4f4f1]">
+    <div className="min-h-screen flex flex-col text-[#f6f6f2]">
       {showOnboarding && <OnboardingModal onComplete={handleCompleteOnboarding} />}
 
-      {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#161618]/95 backdrop-blur">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      {/* Polished 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#121514]/88 backdrop-blur-md">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
           <a
             href="#home"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('home');
             }}
-            className="text-lg font-bold tracking-tight text-[#f4f4f1] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#f6f6f2] whitespace-nowrap shrink-0"
           >
+            <span className="w-8 h-8 rounded-lg bg-[#81b64c]/18 border border-[#81b64c]/40 flex items-center justify-center text-[#8ec456] text-base">
+              ♞
+            </span>
             ChessMate
           </a>
 
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-1 text-sm font-medium">
             {DESKTOP_NAV.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -216,10 +219,10 @@ function ChessMateShell() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
+                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                     active
-                      ? 'text-[#f4f4f1] border-[#81b64c]'
-                      : 'text-[#9d9fa9] border-transparent hover:text-[#f4f4f1]'
+                      ? 'bg-[#81b64c]/16 text-[#f6f6f2] font-semibold'
+                      : 'text-[#9da8a1] hover:text-[#f6f6f2] hover:bg-white/6'
                   }`}
                 >
                   {item.label}
@@ -234,7 +237,7 @@ function ChessMateShell() {
               setActiveTab('play');
               setNewGameSignal((n) => n + 1);
             }}
-            className="px-4 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="btn-chess-primary px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
             New Game
           </button>
@@ -336,21 +339,21 @@ function ChessMateShell() {
       </main>
 
       {/* Subtle Footer for Legal & Info */}
-      <footer className="hidden md:flex items-center justify-between max-w-[1200px] w-full mx-auto px-6 py-4 border-t border-white/6 text-[11px] text-[#7f808a]">
+      <footer className="hidden md:flex items-center justify-between max-w-[1200px] w-full mx-auto px-6 py-4 border-t border-white/8 text-[11px] text-[#7f8983]">
         <span>
-          ChessMate v3.0 · Open Source (MIT) · Offline-First{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
+          ChessMate v4.0 · Open Source (MIT) · Offline-First{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
         </span>
         <button
           type="button"
           onClick={() => setActiveTab('legal')}
-          className="hover:text-[#e4e4e7] cursor-pointer"
+          className="hover:text-[#f6f6f2] cursor-pointer"
         >
           Privacy Policy · Terms · Delete Account
         </button>
       </footer>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#18181b]/95 backdrop-blur px-1 pb-[env(safe-area-inset-bottom)]">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#121514]/94 backdrop-blur-md px-1 pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-5">
           {MOBILE_NAV.map((item) => {
             const Icon = item.icon;

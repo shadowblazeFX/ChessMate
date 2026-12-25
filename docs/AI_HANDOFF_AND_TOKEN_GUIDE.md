@@ -64,7 +64,7 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `3.1.0` (Dr. Wolf Home Centerpiece + Animated Coach Avatars + Pause-Every-Move Train Mode + Puzzle Rush + Firebase `chessmate-d6d99`)
+- **Current Version**: `4.0.0` (Warm-Slate Emerald Redesign + Split-Stage Live Home Board + Upgraded Animated Coach Avatars + Tactile 3D Buttons)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate`
 - **Firebase Project**: `chessmate-d6d99` (Firestore DB: `ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`, rules deployed via `/firestore.rules`)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
@@ -83,8 +83,9 @@
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
 | `.github/workflows/deploy.yml` | GitHub Pages backup web deployment workflow |
 | `.github/workflows/deploy-firebase.yml` | Auto-deploy Firebase Hosting, Firestore & RTDB rules via GitHub Secret |
-| `src/components/CoachAvatar.tsx` | Original animated SVG coach avatars (Wolf, GM, Friendly, Robot) with live moods |
-| `src/views/HomeView.tsx` | Dr. Wolf-style Home screen with centerpiece coach, speech bubble, Play/Train buttons & mode cards |
+| `src/index.css` | Warm-slate emerald ambient theme (`#121514`), 3D tactile buttons, glass surface cards, coach float animations |
+| `src/components/CoachAvatar.tsx` | Handcrafted animated SVG coach avatars (Wolf, GM, Friendly, Robot) with studio lighting & live moods |
+| `src/views/HomeView.tsx` | Split-stage Home hero with live interactive preview chessboard, animated Coach, speech bubble & 6-card mode grid |
 | `src/views/PlayView.tsx` | Play vs Bot, Train With Coach (pause-every-move verdicts), live clocks, Draw/Takeback/Resign |
 | `src/views/PuzzlesView.tsx` | Lichess Daily Puzzle + Offline Bank + 3-min/3-strike Puzzle Rush |
 | `src/views/OnlineView.tsx` | Firebase Auth (Google/Guest/+91 Phone OTP), invite rooms, clocks, chat, leaderboard |
@@ -94,7 +95,7 @@
 | `src/views/AnalysisView.tsx` | Free offline + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
 | `src/views/ProfileView.tsx` | Playstyle DNA, 20 board themes, 10 piece sets, coach voice/avatar/personality settings |
 | `src/views/LegalView.tsx` | Privacy Policy, Terms of Service, and Play Store mandatory Delete Account |
-| `src/App.tsx` | ErrorBoundary, OnboardingModal, Home landing screen, Firebase Auth sync, responsive nav |
+| `src/App.tsx` | ErrorBoundary, OnboardingModal, 3-zone top bar, emerald knight badge, mobile bottom nav & `v4.0` footer |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | Locked rules + auto-updated handoff & token guide |
 
 ---
@@ -102,6 +103,11 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-25 — v4.0.0 (Warm-Slate Emerald Redesign + Split-Stage Live Home Board + Upgraded Coach Avatars)**
+  - Redesigned global styling in `src/index.css` and `index.html` with warm-slate emerald studio depth (`#121514`), 3D tactile Chess.com-style beveled buttons, glass gradient cards, and smooth floating/fade animations.
+  - Upgraded `src/components/CoachAvatar.tsx` SVGs with studio rim lighting, expressive eyebrow tilts, wardrobe details, and idle float motion.
+  - Rebuilt `src/views/HomeView.tsx` into a split-stage flagship hero featuring a live playable preview chessboard (eval bar, `e2→e4` hint arrow, instant Coach reaction on move) plus a clean 6-card mode grid; polished `src/App.tsx` 3-zone header, knight badge, mobile bottom nav, and `v4.0` footer.
+  - Verified `compile_applet` and `lint_applet` (`tsc --noEmit`) pass cleanly; pushed `v4.0.0` tag to trigger APK/AAB build and GitHub Pages backup.
 - **2026-12-25 — v3.1.0 (Dr. Wolf Home Centerpiece, Animated Avatars, Pause-Every-Move Train Mode & Puzzle Rush)**
   - Created original reactive SVG `CoachAvatar.tsx` (Wolf, GM, Friendly, Robot) with animated happy/shocked/warning/thinking moods wired into `CoachPanel` and the new `HomeView.tsx` landing screen with speech bubble, voice ON/OFF, avatar/tone switchers, Big `Train With Coach` & `Play a Game` buttons, and 8 mode cards.
   - Upgraded `PlayView.tsx` with true live chess clocks and Train With Coach pause-after-every-imperfect-move spoken verdicts (`"Perfect! That's exactly what I would play!"` / `"Good idea, but [Best Move] was stronger..."` / `"Wait! That weakens your position..."`).
