@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account record including onboarding preferences and optional contact PII. Owner-only read/write/delete.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phoneNumber": { "type": "string", "maxLength": 24 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "playerLevel": { "type": "string", "enum": ["abs_beginner", "beginner", "intermediate", "advanced", "expert"] },
+        "goal": { "type": "string", "enum": ["fun", "improve", "openings", "master"] },
+        "playstyle": { "type": "string", "enum": ["aggressive", "solid", "tactical", "unknown"] },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII profile shown in leaderboard and online matches.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "archetype": { "type": "string", "maxLength": 64 },
+        "playstyle": { "type": "string", "enum": ["aggressive", "solid", "tactical", "unknown"] },
+        "ratingRapid": { "type": "number" },
+        "ratingBlitz": { "type": "number" },
+        "ratingBullet": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "draws": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "ratingRapid", "ratingBlitz", "ratingBullet", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Compact ranking record for leaderboard queries.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rating": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "draws": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "rating", "wins", "losses", "draws", "updatedAt"]
+    },
+    "SavedGameDoc": {
+      "title": "SavedGameDoc",
+      "description": "Cost-optimized final game record storing only PGN, result, opening, and final accuracy (no per-move engine eval arrays).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 40 },
+        "whiteName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "blackName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "playerColor": { "type": "string", "enum": ["w", "b"] },
+        "result": { "type": "string", "enum": ["1-0", "0-1", "1/2-1/2", "*"] },
+        "pgn": { "type": "string", "maxLength": 12000 },
+        "openingName": { "type": "string", "maxLength": 120 },
+        "movesCount": { "type": "number" },
+        "source": { "type": "string", "enum": ["chessmate", "lichess", "pgn", "online"] },
+        "accuracyWhite": { "type": "number" },
+        "accuracyBlack": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "gameId", "whiteName", "blackName", "playerColor", "result", "pgn", "openingName", "movesCount", "source", "createdAt"]
+    },
+    "PuzzlesProgressDoc": {
+      "title": "PuzzlesProgressDoc",
+      "description": "Compact puzzle rating and streak progress per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "estimatedRating": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "bestStreak": { "type": "number" },
+        "solvedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "estimatedRating", "currentStreak", "bestStreak", "solvedCount", "failedCount", "updatedAt"]
+    },
+    "OpeningRepertoireDoc": {
+      "title": "OpeningRepertoireDoc",
+      "description": "Personalized or custom opening repertoire line owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "openingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "eco": { "type": "string", "maxLength": 16 },
+        "color": { "type": "string", "enum": ["w", "b"] },
+        "moves": { "type": "array" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "openingId", "name", "eco", "color", "moves", "updatedAt"]
+    },
+    "FriendDoc": {
+      "title": "FriendDoc",
+      "description": "Owner-scoped friend link or pending challenge note.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "friendUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "friendName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "friendUid", "friendName", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account and onboarding preferences (strictly owner-only)."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII player profiles for opponents and leaderboards."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Top player ratings sorted for public leaderboard display."
+    },
+    "/savedGames/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGameDoc" },
+      "description": "Final saved PGN games owned by a user (owner-scoped list queries)."
+    },
+    "/puzzlesProgress/{userId}": {
+      "schema": { "$ref": "#/entities/PuzzlesProgressDoc" },
+      "description": "User puzzle rating and streak progress."
+    },
+    "/openingRepertoire/{openingId}": {
+      "schema": { "$ref": "#/entities/OpeningRepertoireDoc" },
+      "description": "User opening repertoire lines (owner-scoped list queries)."
+    },
+    "/friends/{friendshipId}": {
+      "schema": { "$ref": "#/entities/FriendDoc" },
+      "description": "Owner-scoped friend links."
+    }
+  }
+}

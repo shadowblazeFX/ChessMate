@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Users,
   Bot,
+  Handshake,
 } from 'lucide-react';
 import {
   BOT_LEVELS,
@@ -75,6 +76,7 @@ export function PlayView({
   const [arrows, setArrows] = useState<BoardArrow[]>([]);
   const [botThinking, setBotThinking] = useState(false);
   const [resignedBy, setResignedBy] = useState<PieceColor | null>(null);
+  const [drawAgreed, setDrawAgreed] = useState(false);
   const [pendingWarning, setPendingWarning] = useState<PendingWarning | null>(null);
   const [lastSavedGame, setLastSavedGame] = useState<SavedGame | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -119,6 +121,7 @@ export function PlayView({
     setEvalCp(0);
     setArrows([]);
     setResignedBy(null);
+    setDrawAgreed(false);
     setPendingWarning(null);
     setLastSavedGame(null);
     setBotThinking(false);
@@ -150,7 +153,7 @@ export function PlayView({
     };
   }, []);
 
-  const gameOver = chessRef.current.isGameOver() || resignedBy !== null;
+  const gameOver = chessRef.current.isGameOver() || resignedBy !== null || drawAgreed;
 
   const finalizeGameIfNeeded = (resigned?: PieceColor | null) => {
     const chess = chessRef.current;
@@ -282,6 +285,7 @@ export function PlayView({
         : Math.max(0, evalAfter - evalBefore);
 
     // Dr. Wolf-style pre-move gentle warning if player hangs material / blunders
+    const pauseThreshold = settings.interruptEveryMove ? 65 : 155;
     if (
       settings.coachInterrupts &&
       !skipInterrupt &&
@@ -289,7 +293,7 @@ export function PlayView({
       candidate.color === playerColor &&
       bestBefore &&
       bestBefore.bestMoveUci !== moveToUci(candidate) &&
-      cpLoss >= 155
+      cpLoss >= pauseThreshold
     ) {
       const warning = buildPreMoveWarning(
         fenBefore,
@@ -500,6 +504,7 @@ export function PlayView({
             fen={fen}
             orientation={orientation}
             themeId={settings.boardTheme}
+            pieceSetId={settings.pieceSet}
             interactive={!gameOver && !botThinking && !pendingWarning}
             allowedColor={mode === 'bot' ? playerColor : 'both'}
             lastMove={lastMoveObj ? { from: lastMoveObj.from, to: lastMoveObj.to } : null}
@@ -606,6 +611,9 @@ export function PlayView({
           ) : (
             <CoachPanel
               personaId={settings.coachPersona}
+              avatarId={settings.coachAvatar}
+              personalityId={settings.coachPersonality}
+              thinking={botThinking}
               message={coachMsg}
               voiceEnabled={settings.voiceEnabled}
               onToggleVoice={() => onUpdateSettings({ voiceEnabled: !settings.voiceEnabled })}
@@ -642,7 +650,9 @@ export function PlayView({
           {gameOver && (
             <div className="rounded-lg bg-[#242429] border border-[#81b64c]/35 p-4 flex flex-col gap-2.5">
               <div className="text-sm font-semibold text-[#f4f4f1]">
-                {resignedBy
+                {drawAgreed
+                  ? 'Game drawn by agreement'
+                  : resignedBy
                   ? `${resignedBy === 'w' ? 'Black' : 'White'} wins by resignation`
                   : chessRef.current.isCheckmate()
                   ? `${chessRef.current.turn() === 'w' ? 'Black' : 'White'} wins by checkmate`
@@ -672,20 +682,20 @@ export function PlayView({
           )}
 
           {/* Compact Action Strip */}
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-5 gap-1.5">
             <button
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] disabled:opacity-40 text-[11px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
-              Undo
+              Takeback
             </button>
             <button
               type="button"
               onClick={() => setOrientation((o) => (o === 'w' ? 'b' : 'w'))}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[11px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
             >
               <FlipVertical2 className="w-4 h-4" />
               Flip
@@ -693,10 +703,44 @@ export function PlayView({
             <button
               type="button"
               onClick={() => setSetupOpen((s) => !s)}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[11px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               Setup
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (gameOver || history.length === 0) return;
+                setDrawAgreed(true);
+                savedOnceRef.current = true;
+                const saved: SavedGame = {
+                  id: `cm-${Date.now()}`,
+                  date: new Date().toLocaleDateString(),
+                  whiteName: mode === 'bot' ? (playerColor === 'w' ? 'You' : activeBot.name) : 'White',
+                  blackName: mode === 'bot' ? (playerColor === 'b' ? 'You' : activeBot.name) : 'Black',
+                  playerColor,
+                  result: '1/2-1/2',
+                  pgn: chessRef.current.pgn(),
+                  openingName: 'Drawn Game',
+                  movesCount: chessRef.current.history().length,
+                  source: 'chessmate',
+                };
+                setLastSavedGame(saved);
+                onGameSaved(saved);
+                setCoachMsg({
+                  id: `draw-${Date.now()}`,
+                  title: 'Draw Agreed',
+                  text: 'Respectable draw! Open Review Game anytime to see where you could push for more.',
+                  tone: 'neutral',
+                  timestamp: Date.now(),
+                });
+              }}
+              disabled={gameOver || history.length === 0}
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-[#2e2e36] disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
+            >
+              <Handshake className="w-4 h-4" />
+              Draw
             </button>
             <button
               type="button"
@@ -706,23 +750,36 @@ export function PlayView({
                 finalizeGameIfNeeded(mode === 'bot' ? playerColor : chessRef.current.turn());
               }}
               disabled={gameOver || history.length === 0}
-              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-red-500/20 disabled:opacity-40 text-[11px] text-[#d4d4dc] transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-md bg-[#242429] hover:bg-red-500/20 disabled:opacity-40 text-[10px] text-[#d4d4dc] transition-colors cursor-pointer"
             >
               <Flag className="w-4 h-4" />
               Resign
             </button>
           </div>
 
-          {/* Coach Interrupts toggle */}
-          <label className="flex items-center justify-between px-3 py-2 rounded-md bg-[#212126] border border-white/6 text-xs text-[#c4c4cc] cursor-pointer">
-            <span>Pause before mistakes (Dr. Wolf mode)</span>
-            <input
-              type="checkbox"
-              checked={settings.coachInterrupts}
-              onChange={(e) => onUpdateSettings({ coachInterrupts: e.target.checked })}
-              className="accent-[#81b64c] w-4 h-4"
-            />
-          </label>
+          {/* Train With Coach toggles */}
+          <div className="rounded-md bg-[#212126] border border-white/6 px-3 py-2 space-y-2 text-xs text-[#c4c4cc]">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span>Pause before mistakes (Coach mode)</span>
+              <input
+                type="checkbox"
+                checked={settings.coachInterrupts}
+                onChange={(e) => onUpdateSettings({ coachInterrupts: e.target.checked })}
+                className="accent-[#81b64c] w-4 h-4"
+              />
+            </label>
+            {settings.coachInterrupts && (
+              <label className="flex items-center justify-between cursor-pointer text-[11px] text-[#9d9fa9]">
+                <span>Interrupt every imperfect move</span>
+                <input
+                  type="checkbox"
+                  checked={settings.interruptEveryMove}
+                  onChange={(e) => onUpdateSettings({ interruptEveryMove: e.target.checked })}
+                  className="accent-[#81b64c] w-3.5 h-3.5"
+                />
+              </label>
+            )}
+          </div>
 
           {/* Move List */}
           <div className="rounded-lg bg-[#242429] border border-white/8 overflow-hidden">

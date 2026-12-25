@@ -8,10 +8,16 @@ import {
 } from 'lucide-react';
 import {
   BOARD_THEMES,
+  COACH_AVATARS,
   COACH_PERSONAS,
+  COACH_PERSONALITIES,
+  PIECE_SETS,
   type BoardThemeId,
+  type CoachAvatarId,
   type CoachPersonaId,
+  type CoachPersonalityId,
   type NavTab,
+  type PieceSetId,
   type PlaystyleDNA,
   type UserSettings,
 } from '../types/chess';
@@ -22,6 +28,7 @@ interface ProfileViewProps {
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onNavigate: (tab: NavTab) => void;
+  onRerunOnboarding?: () => void;
   onResetAllData: () => void;
 }
 
@@ -30,6 +37,7 @@ export function ProfileView({
   settings,
   onUpdateSettings,
   onNavigate,
+  onRerunOnboarding,
   onResetAllData,
 }: ProfileViewProps) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -173,6 +181,52 @@ export function ProfileView({
             </div>
           </div>
 
+          <div className="space-y-2">
+            <label className="text-xs text-[#9d9fa9]">Coach Avatar</label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(Object.keys(COACH_AVATARS) as CoachAvatarId[]).map((aid) => {
+                const av = COACH_AVATARS[aid];
+                return (
+                  <button
+                    key={aid}
+                    type="button"
+                    onClick={() => onUpdateSettings({ coachAvatar: aid })}
+                    className={`px-2 py-2 rounded-md border text-[11px] transition-colors cursor-pointer ${
+                      settings.coachAvatar === aid
+                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd] hover:text-white'
+                    }`}
+                  >
+                    {av.badge} · {av.name.split(' ')[0]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs text-[#9d9fa9]">Coach Personality</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(COACH_PERSONALITIES) as CoachPersonalityId[]).map((pid) => {
+                const pers = COACH_PERSONALITIES[pid];
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => onUpdateSettings({ coachPersonality: pid })}
+                    className={`px-2 py-2 rounded-md border text-xs transition-colors cursor-pointer ${
+                      settings.coachPersonality === pid
+                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd] hover:text-white'
+                    }`}
+                  >
+                    {pers.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-xs text-[#9d9fa9]">System / Browser Voice</label>
             <select
@@ -227,10 +281,21 @@ export function ProfileView({
           </div>
         </section>
 
-        {/* Board Themes & Display */}
+        {/* Board Themes (20+) & Piece Sets (10+) */}
         <section className="rounded-lg bg-[#242429] border border-white/8 p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-[#f4f4f1]">Board Appearance</h2>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#f4f4f1]">Board Themes (20)</h2>
+            {onRerunOnboarding && (
+              <button
+                type="button"
+                onClick={onRerunOnboarding}
+                className="text-[11px] text-[#81b64c] hover:underline cursor-pointer"
+              >
+                Edit Level & Goal
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[210px] overflow-y-auto chess-scroll pr-1">
             {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((tid) => {
               const t = BOARD_THEMES[tid];
               const active = settings.boardTheme === tid;
@@ -239,22 +304,45 @@ export function ProfileView({
                   key={tid}
                   type="button"
                   onClick={() => onUpdateSettings({ boardTheme: tid })}
-                  className={`flex items-center gap-3 p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                  className={`flex items-center gap-2 p-2 rounded-md border text-left transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#81b64c]/15 border-[#81b64c]/60 text-white'
                       : 'bg-[#1a1a1f] border-white/8 text-[#c4c4cc] hover:border-white/20'
                   }`}
                 >
-                  <div className="grid grid-cols-2 grid-rows-2 w-8 h-8 rounded overflow-hidden shrink-0">
+                  <div className="grid grid-cols-2 grid-rows-2 w-6 h-6 rounded overflow-hidden shrink-0">
                     <span style={{ backgroundColor: t.light }} />
                     <span style={{ backgroundColor: t.dark }} />
                     <span style={{ backgroundColor: t.dark }} />
                     <span style={{ backgroundColor: t.light }} />
                   </div>
-                  <span className="text-xs font-medium">{t.name}</span>
+                  <span className="text-[11px] font-medium truncate">{t.name}</span>
                 </button>
               );
             })}
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/8">
+            <label className="text-xs text-[#9d9fa9]">Piece Sets (10)</label>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              {(Object.keys(PIECE_SETS) as PieceSetId[]).map((pid) => {
+                const ps = PIECE_SETS[pid];
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => onUpdateSettings({ pieceSet: pid })}
+                    className={`px-2 py-1.5 rounded border text-[11px] cursor-pointer truncate ${
+                      settings.pieceSet === pid
+                        ? 'bg-[#81b64c]/18 border-[#81b64c]/60 text-white font-medium'
+                        : 'bg-[#1a1a1f] border-white/8 text-[#b4b4bd]'
+                    }`}
+                  >
+                    {ps.name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-2 pt-2 text-xs text-[#d4d4dc]">
@@ -312,11 +400,18 @@ export function ProfileView({
         </a>
       </section>
 
-      {/* Local Data Reset */}
-      <section className="flex items-center justify-between pt-2 border-t border-white/8">
-        <span className="text-xs text-[#7f808a]">
-          All games, openings, and voice settings are stored locally on your device. No account or API key required.
-        </span>
+      {/* Local Data Reset & Legal */}
+      <section className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/8">
+        <div className="flex items-center gap-4 text-xs text-[#7f808a]">
+          <span>Connected to Firebase project chessmate-d6d99 · Offline-first.</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('legal')}
+            className="text-[#81b64c] hover:underline cursor-pointer whitespace-nowrap"
+          >
+            Privacy, Terms & Delete Account
+          </button>
+        </div>
         {!confirmReset ? (
           <button
             type="button"

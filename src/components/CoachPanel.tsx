@@ -1,10 +1,18 @@
 import { Volume2, VolumeX, HelpCircle, RotateCcw, Lightbulb } from 'lucide-react';
-import type { CoachMessage, CoachPersonaId } from '../types/chess';
-import { COACH_PERSONAS } from '../types/chess';
+import type {
+  CoachAvatarId,
+  CoachMessage,
+  CoachPersonaId,
+  CoachPersonalityId,
+} from '../types/chess';
+import { COACH_AVATARS, COACH_PERSONAS, COACH_PERSONALITIES } from '../types/chess';
 import { CLASSIFICATION_META } from '../engine/coachEngine';
 
 interface CoachPanelProps {
   personaId: CoachPersonaId;
+  avatarId?: CoachAvatarId;
+  personalityId?: CoachPersonalityId;
+  thinking?: boolean;
   message: CoachMessage;
   voiceEnabled: boolean;
   onToggleVoice: () => void;
@@ -18,6 +26,9 @@ interface CoachPanelProps {
 
 export function CoachPanel({
   personaId,
+  avatarId = 'wolf',
+  personalityId = 'friendly',
+  thinking = false,
   message,
   voiceEnabled,
   onToggleVoice,
@@ -29,36 +40,50 @@ export function CoachPanel({
   pendingWarning = false,
 }: CoachPanelProps) {
   const persona = COACH_PERSONAS[personaId];
+  const avatar = COACH_AVATARS[avatarId];
+  const personality = COACH_PERSONALITIES[personalityId];
   const classMeta = message.classification
     ? CLASSIFICATION_META[message.classification]
     : null;
 
   const toneBorder =
     message.tone === 'critical'
-      ? 'border-red-400/35'
+      ? 'border-red-400/45'
       : message.tone === 'warning'
-      ? 'border-amber-400/35'
+      ? 'border-amber-400/45'
       : message.tone === 'positive'
-      ? 'border-[#81b64c]/40'
+      ? 'border-[#81b64c]/45'
       : 'border-white/10';
+
+  const avatarAccent =
+    thinking
+      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 animate-pulse'
+      : message.tone === 'critical'
+      ? 'bg-red-500/20 border-red-400/60 text-red-200'
+      : message.tone === 'warning'
+      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+      : message.tone === 'positive'
+      ? 'bg-[#81b64c]/25 border-[#81b64c]/60 text-[#e4f7cf]'
+      : 'bg-[#303239] border-white/10 text-[#d6f0ba]';
 
   return (
     <div className={`rounded-lg bg-[#242429] border ${toneBorder} p-4 transition-colors`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-[#303239] border border-white/10 flex items-center justify-center text-sm font-semibold text-[#d6f0ba] shrink-0">
-            {persona.name
-              .split(' ')
-              .map((w) => w[0])
-              .join('')
-              .slice(0, 2)}
+          <div
+            className={`w-10 h-10 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 transition-all ${avatarAccent}`}
+            title={`${avatar.name} · ${personality.name}`}
+          >
+            {avatar.badge}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#f4f4f1] truncate">
               <span>{persona.name}</span>
-              <span className="text-xs font-normal text-[#8e909b]">{persona.role}</span>
+              <span className="text-xs font-normal text-[#8e909b]">{personality.name}</span>
             </div>
-            <p className="text-xs text-[#9d9fa9] truncate">{message.title}</p>
+            <p className="text-xs text-[#9d9fa9] truncate">
+              {thinking ? 'Thinking through the position…' : message.title}
+            </p>
           </div>
         </div>
 

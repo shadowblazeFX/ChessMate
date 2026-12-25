@@ -64,50 +64,54 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `2.0.0` (Zero API Key · Dr. Wolf 18-Lesson Academy + Chess.com-Style Game Review)
-- **Repository**: `https://github.com/shadowblazeFX/ChessMate` (switch to private in GitHub Settings if desired)
+- **Current Version**: `3.0.0` (Offline-First + Firebase `chessmate-d6d99` Online Play + Play Store Ready)
+- **Repository**: `https://github.com/shadowblazeFX/ChessMate`
+- **Firebase Project**: `chessmate-d6d99` (Firestore DB: `ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`, rules deployed via `/firestore.rules`)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
 - **Shared/Release URL**: `https://ais-pre-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
-- **Android APK Release**: `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.0.2` (building `v2.0.0` via GitHub Actions tag push)
-- **APK Workflow**: `.github/workflows/build-apk.yml` (runs on push to `main`, `v*` tags, or manual dispatch)
+- **Android APK Release**: `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.0.2` (tag `v3.0.0` builds APK + Play Store AAB)
+- **APK/AAB Workflow**: `.github/workflows/build-apk.yml` (runs on push to `main`, `v*` tags, or manual dispatch)
 
 ### File Map
 | Path | Purpose |
 | --- | --- |
-| `metadata.json` | App identity (`ChessMate`) |
-| `index.html` | HTML entry, fonts, PWA manifest & icon links |
-| `package.json` | Dependencies (`chess.js`, `@capacitor/*`) & scripts |
-| `capacitor.config.ts` | Capacitor Android APK config (`com.chessmate.app`) |
-| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow (Node 24, Java 21, preinstalled Android SDK) |
-| `public/manifest.json` | PWA Web App Manifest |
-| `public/icon.svg` | Vector ChessMate app icon |
-| `src/types/chess.ts` | Core types (`NavTab`, `ChessLesson`, `MoveClassification`), board themes, coach personas, bot levels, defaults |
-| `src/engine/chessEngine.ts` | Zero-dependency alpha-beta + quiescence engine, opening book, eval & accuracy math |
-| `src/engine/coachEngine.ts` | 10-tier move classifications (`brilliant`→`blunder`), performance rating estimate, phase labels, Dr. Wolf coaching |
-| `src/services/lichessService.ts` | Zero-API-key Lichess APIs (Cloud Eval, Opening Explorer, User Games, Daily Puzzle) |
-| `src/services/voiceService.ts` | Web Speech API voice teacher with neural/natural voice ranking |
-| `src/services/soundService.ts` | Web Audio API synthesized chess sound effects |
-| `src/services/storageService.ts` | `localStorage` persistence (incl. `completedLessons`) & live Playstyle DNA computation |
-| `src/data/lessons.ts` | 18 verified Dr. Wolf-style interactive lessons (6 Opening, 6 Middlegame, 6 Endgame; 28 steps) |
-| `src/data/openings.ts` | 10 curated classic openings + sample PGN review games |
-| `src/data/puzzles.ts` | 10 verified offline tactical puzzles |
-| `src/components/ChessPieces.tsx` | Offline CBurnett-style SVG chess piece set |
-| `src/components/ChessBoard.tsx` | Interactive board (click/drag, arrows, circles, promo, eval bar, corner classification badges) |
-| `src/components/CoachPanel.tsx` | Coach card with voice replay/mute, hint, ask why, blunder pause actions |
-| `src/views/PlayView.tsx` | Play vs Adaptive Coach Bot (5 levels) or Local 2-Player with live on-board move badges |
-| `src/views/LessonsView.tsx` | Dr. Wolf Academy (Opening/Middlegame/Endgame lessons + embedded Tactics Puzzles sub-tab) |
-| `src/views/ReviewView.tsx` | Chess.com-style Game Review (accuracy/rating cards, phase breakdown, 10-tier table, auto-play, key moments, Retry Mistakes) |
-| `src/views/OpeningsView.tsx` | Spaced-repetition Opening Memory Trainer + live Lichess Explorer |
-| `src/views/PuzzlesView.tsx` | Live Lichess Daily Puzzle + offline tactical bank & streak tracker (embedded inside Lessons) |
-| `src/views/ProfileView.tsx` | Playstyle DNA dashboard, voice/board settings & APK workflow link |
-| `src/App.tsx` | 3-zone top bar (`Play`, `Lessons`, `Review`, `Openings`, `Style DNA`) + mobile APK bottom nav + root state |
-| `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This locked rules + auto-updated handoff & token guide |
+| `firebase-applet-config.json` | Auto-provisioned Firebase config for `chessmate-d6d99` |
+| `firebase-blueprint.json` | Intermediate data blueprint for all 7 Firestore collections |
+| `firestore.rules` | Hardened Eight-Pillars Firestore rules (deployed to `chessmate-d6d99`) |
+| `firebase/database.rules.json` | Realtime Database rules (`liveGames`, `matchmaking`, `presence`) |
+| `security_spec.md` | Data invariants & Dirty Dozen security test specs |
+| `README.md` / `LICENSE` / `CONTRIBUTING.md` | MIT open-source docs & Firebase console setup steps |
+| `.env.example` | Placeholder env vars (`NEXT_PUBLIC_SITE_URL`, `VITE_SITE_URL`, Firebase vars) |
+| `capacitor.config.ts` | Capacitor Android APK/AAB config (`com.chessmate.app`) |
+| `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
+| `src/lib/firebase.ts` | Firebase SDK init (explicit `firestoreDatabaseId`), `testConnection`, structured error handler |
+| `src/services/firebaseService.ts` | Auth (Google/Guest/Phone OTP +91), cost-saving Firestore sync, delete account, RTDB live rooms/chat |
+| `src/services/adMobService.ts` | No-ads-in-v1 AdMob-ready placeholder structure |
+| `src/types/chess.ts` | 20 board themes, 10 piece sets, coach avatars/personalities, onboarding types |
+| `src/components/ErrorBoundary.tsx` | React ErrorBoundary for runtime safety |
+| `src/components/OnboardingModal.tsx` | First-launch 3-step onboarding (Level / Goal / Playstyle) |
+| `src/components/ChessBoard.tsx` | Interactive board with 20 themes, 10 piece sets, arrows, eval bar, move badges |
+| `src/components/CoachPanel.tsx` | Reactive coach card (Wolf/GM/Friendly/Bot avatars, personalities, voice controls) |
+| `src/views/PlayView.tsx` | Play vs Bot / Train With Coach (interrupt every move), Draw/Takeback/Resign |
+| `src/views/OnlineView.tsx` | Firebase Auth, friend invite rooms, live timers, live chat, leaderboard |
+| `src/views/LessonsView.tsx` | 18 Dr. Wolf-style lessons + embedded Tactics Puzzles |
+| `src/views/ReviewView.tsx` | Chess.com-style Game Review (accuracy/ratings, phase breakdown, 10-tier badges, auto-play) |
+| `src/views/OpeningsView.tsx` | Personal Opening Generator (Aggressive/Safe/Surprise) + Lichess Explorer + Export PGN |
+| `src/views/AnalysisView.tsx` | Free offline + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
+| `src/views/ProfileView.tsx` | Playstyle DNA, 20 themes, 10 piece sets, coach voice/avatar/personality settings |
+| `src/views/LegalView.tsx` | Privacy Policy, Terms of Service, and Play Store mandatory Delete Account |
+| `src/App.tsx` | ErrorBoundary, OnboardingModal, Firebase Auth sync, responsive desktop/mobile nav |
+| `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | Locked rules + auto-updated handoff & token guide |
 
 ---
 
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-25 — v3.0.0 (Firebase `chessmate-d6d99` + Complete Play Store Ready Upgrade)**
+  - Connected and provisioned Firebase project `chessmate-d6d99` (`ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`), authored and deployed hardened `firestore.rules`, created `firebase-blueprint.json`, `firebase/database.rules.json`, `security_spec.md`, `LICENSE` (MIT), `README.md`, and `CONTRIBUTING.md`.
+  - Built Google/Guest/Phone OTP (`+91`) Auth, Realtime DB live games/chat/auto-cleanup, cost-saving Firestore PGN sync, Leaderboard, and mandatory Play Store Delete Account + Privacy/Terms pages.
+  - Added First-Launch Onboarding, 20 board themes, 10 piece sets, Coach avatars & personalities, Train With Coach (`Interrupt every imperfect move` + Draw button), Free Analysis Board (FEN/PGN import/export), Personal Opening Generator (Aggressive/Safe/Surprise + Export PGN), ErrorBoundary, AdMob-ready v1-off stub, and AAB bundle build in GitHub Actions.
 - **2026-12-25 — v2.0.0 (Dr. Wolf Lessons Academy + Chess.com-Style Game Review)**
   - Added 18 verified interactive Dr. Wolf-style lessons (`src/data/lessons.ts`, 28 steps across 6 Opening, 6 Middlegame, and 6 Endgame lessons) in `LessonsView.tsx` with spoken coaching, hint arrows, gentle nudges, automatic opponent replies, progress persistence, and embedded Tactics Puzzles sub-tab.
   - Upgraded `ReviewView.tsx` and `PlayView.tsx` with Chess.com-style circular on-board move classification badges (`brilliant` through `blunder`), White vs. Black accuracy & estimated rating cards, Opening/Middlegame/Endgame phase breakdown, full 10-tier comparison table, Key Moment jumper, and voice-narrated Auto-Play walkthrough.

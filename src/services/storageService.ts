@@ -1,4 +1,5 @@
 import type {
+  OnboardingProfile,
   OpeningLine,
   OpeningProgress,
   PlaystyleDNA,
@@ -15,6 +16,7 @@ const KEYS = {
   openingProgress: 'chessmate.openings.progress.v1',
   puzzleStats: 'chessmate.puzzles.stats.v1',
   completedLessons: 'chessmate.lessons.done.v1',
+  onboarding: 'chessmate.onboarding.v1',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -145,6 +147,14 @@ export function markLessonCompleted(lessonId: string): string[] {
   const updated = [...existing, lessonId];
   safeWrite(KEYS.completedLessons, updated);
   return updated;
+}
+
+export function loadOnboarding(): OnboardingProfile | null {
+  return safeRead<OnboardingProfile | null>(KEYS.onboarding, null);
+}
+
+export function saveOnboarding(profile: OnboardingProfile): void {
+  safeWrite(KEYS.onboarding, profile);
 }
 
 export function clearAllData(): void {

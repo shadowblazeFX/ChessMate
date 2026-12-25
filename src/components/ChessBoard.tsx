@@ -5,9 +5,10 @@ import type {
   BoardTheme,
   MoveClassification,
   PieceColor,
+  PieceSetId,
   PieceType,
 } from '../types/chess';
-import { BOARD_THEMES } from '../types/chess';
+import { BOARD_THEMES, PIECE_SETS } from '../types/chess';
 import { evalToWhiteBarPercent, formatEvalLabel } from '../engine/chessEngine';
 import { CLASSIFICATION_META } from '../engine/coachEngine';
 import { ChessPieceSvg } from './ChessPieces';
@@ -16,6 +17,7 @@ interface ChessBoardProps {
   fen: string;
   orientation?: PieceColor;
   themeId?: keyof typeof BOARD_THEMES;
+  pieceSetId?: PieceSetId;
   interactive?: boolean;
   allowedColor?: PieceColor | 'both';
   lastMove?: { from: string; to: string } | null;
@@ -43,6 +45,7 @@ export function ChessBoard({
   fen,
   orientation = 'w',
   themeId = 'classic',
+  pieceSetId = 'classic',
   interactive = true,
   allowedColor = 'both',
   lastMove = null,
@@ -55,6 +58,7 @@ export function ChessBoard({
   className = '',
 }: ChessBoardProps) {
   const theme: BoardTheme = BOARD_THEMES[themeId] ?? BOARD_THEMES.classic;
+  const pieceFilter = PIECE_SETS[pieceSetId]?.filterCss ?? 'none';
   const boardRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
@@ -323,6 +327,7 @@ export function ChessBoard({
                       className={`w-[88%] h-[88%] transition-transform duration-100 pointer-events-none ${
                         isBeingDragged ? 'opacity-25' : 'opacity-100'
                       }`}
+                      style={pieceFilter !== 'none' ? { filter: pieceFilter } : undefined}
                     >
                       <ChessPieceSvg
                         color={piece.color as PieceColor}

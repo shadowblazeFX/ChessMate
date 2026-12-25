@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { BookOpen, Lightbulb, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { BookOpen, Copy, Lightbulb, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type {
   BoardArrow,
   CoachMessage,
@@ -59,6 +59,8 @@ export function OpeningsView({
   const [completed, setCompleted] = useState(false);
   const [exploreMoves, setExploreMoves] = useState<string[]>([]);
   const [customName, setCustomName] = useState('');
+  const [genBanner, setGenBanner] = useState<string>('');
+  const [exportedPgn, setExportedPgn] = useState(false);
 
   const activeOpening = allOpenings.find((o) => o.id === selectedId) ?? allOpenings[0];
 
@@ -290,10 +292,71 @@ export function OpeningsView({
     startOpening(newOp, 'practice');
   };
 
+  const handleGenerateRepertoire = (style: 'aggressive' | 'safe' | 'surprise') => {
+    const matchName =
+      style === 'aggressive'
+        ? { w: 'Italian', b: 'Sicilian', text: 'Aggressive Repertoire: Italian Game + Sicilian Defense — fast piece activity and attacking chances.' }
+        : style === 'safe'
+        ? { w: 'London', b: 'Caro', text: 'Safe Repertoire: London System + Caro-Kann — rock-solid structure with minimal sharp theory.' }
+        : { w: 'Scotch', b: 'French', text: 'Surprise Weapon: Scotch Game + French Defense — practical setups that catch club players off guard.' };
+    setGenBanner(matchName.text);
+    const pick =
+      allOpenings.find((o) => o.name.toLowerCase().includes(matchName.w.toLowerCase())) ??
+      allOpenings.find((o) => o.color === 'w') ??
+      allOpenings[0];
+    startOpening(pick, 'practice');
+  };
+
+  const handleExportActivePgn = () => {
+    const c = new Chess();
+    for (const m of activeOpening.moves) {
+      try { c.move(m); } catch { break; }
+    }
+    navigator.clipboard?.writeText(c.pgn()).catch(() => {});
+    setExportedPgn(true);
+    window.setTimeout(() => setExportedPgn(false), 1400);
+  };
+
   const progress = progressMap[activeOpening.id];
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4">
+      {/* Personal Opening Generator */}
+      <div className="rounded-lg bg-[#242429] border border-white/8 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-0.5 min-w-0">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#81b64c]">
+            <Sparkles className="w-3.5 h-3.5" />
+            Personal Opening Generator
+          </div>
+          <p className="text-xs text-[#c4c4cc]">
+            {genBanner || 'Pick your style to auto-select a recommended White + Black repertoire tailored to your games.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleGenerateRepertoire('aggressive')}
+            className="px-3 py-1.5 rounded-md bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
+          >
+            Aggressive
+          </button>
+          <button
+            type="button"
+            onClick={() => handleGenerateRepertoire('safe')}
+            className="px-3 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer"
+          >
+            Safe
+          </button>
+          <button
+            type="button"
+            onClick={() => handleGenerateRepertoire('surprise')}
+            className="px-3 py-1.5 rounded-md bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
+          >
+            Surprise Weapon
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
         {/* Left: Board + Plans */}
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-4">
@@ -333,6 +396,7 @@ export function OpeningsView({
             fen={fen}
             orientation={mode === 'practice' ? activeOpening.color : 'w'}
             themeId={settings.boardTheme}
+            pieceSetId={settings.pieceSet}
             interactive={!completed}
             allowedColor={mode === 'practice' ? activeOpening.color : 'both'}
             lastMove={lastMove}
@@ -355,9 +419,19 @@ export function OpeningsView({
                 ))}
               </ul>
               {activeOpening.traps.length > 0 && (
-                <div className="pt-2 border-t border-white/8 text-xs text-[#b4b4bd]">
-                  <span className="text-[#f7c631] font-medium">Watch out: </span>
-                  {activeOpening.traps[0]}
+                <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2 text-xs text-[#b4b4bd]">
+                  <span>
+                    <span className="text-[#f7c631] font-medium">Watch out: </span>
+                    {activeOpening.traps[0]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleExportActivePgn}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/8 hover:bg-white/14 text-[11px] text-white shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {exportedPgn ? 'Copied' : 'Export PGN'}
+                  </button>
                 </div>
               )}
             </div>

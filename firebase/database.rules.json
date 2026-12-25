@@ -1,0 +1,32 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "liveGames": {
+      "$roomId": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('whiteUid').val() === auth.uid || data.child('blackUid').val() === auth.uid || !data.child('blackUid').exists() || data.child('blackUid').val() === '')",
+        "chat": {
+          "$msgId": {
+            ".validate": "newData.hasChildren(['uid', 'name', 'text', 'ts']) && newData.child('uid').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 280"
+          }
+        }
+      }
+    },
+    "matchmaking": {
+      "$timeControl": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.val() === null || (newData.hasChildren(['uid', 'name', 'rating', 'ts']) && newData.child('uid').val() === auth.uid)"
+        }
+      }
+    },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}

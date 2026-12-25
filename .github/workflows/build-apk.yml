@@ -87,7 +87,12 @@ jobs:
             rm -f release.keystore
           fi
 
-      - name: Collect APKs
+      - name: Build Play Store AAB (unsigned or signed)
+        working-directory: android
+        continue-on-error: true
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Collect APKs & AAB
         run: |
           mkdir -p artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/ChessMate-debug.apk
@@ -96,13 +101,16 @@ jobs:
           elif [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/ChessMate-release-unsigned.apk
           fi
+          if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
+            cp android/app/build/outputs/bundle/release/app-release.aab artifacts/ChessMate-release.aab
+          fi
           ls -lh artifacts/
 
-      - name: Upload APK Artifacts
+      - name: Upload APK/AAB Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ChessMate-Android-APKs
-          path: artifacts/*.apk
+          name: ChessMate-Android-Builds
+          path: artifacts/*
           if-no-files-found: error
           retention-days: 30
 
@@ -113,9 +121,9 @@ jobs:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           name: ChessMate ${{ github.event.inputs.release_tag || github.ref_name }}
           body: |
-            Automated zero-API-key Android APK build for ChessMate.
+            Automated Android APK & AAB build for ChessMate.
             - `ChessMate-debug.apk`: ready to install immediately on Android devices.
-            - `ChessMate-release.apk` (when signing secrets are configured) or `ChessMate-release-unsigned.apk`.
-          files: artifacts/*.apk
+            - `ChessMate-release.apk` / `ChessMate-release.aab`: Play Store release bundle.
+          files: artifacts/*
           draft: false
           prerelease: false
