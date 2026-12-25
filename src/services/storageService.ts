@@ -14,6 +14,7 @@ const KEYS = {
   openingsCustom: 'chessmate.openings.custom.v1',
   openingProgress: 'chessmate.openings.progress.v1',
   puzzleStats: 'chessmate.puzzles.stats.v1',
+  completedLessons: 'chessmate.lessons.done.v1',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -132,6 +133,18 @@ export function loadPuzzleStats(): PuzzleStats {
 
 export function savePuzzleStats(stats: PuzzleStats): void {
   safeWrite(KEYS.puzzleStats, stats);
+}
+
+export function loadCompletedLessons(): string[] {
+  return safeRead<string[]>(KEYS.completedLessons, []);
+}
+
+export function markLessonCompleted(lessonId: string): string[] {
+  const existing = loadCompletedLessons();
+  if (existing.includes(lessonId)) return existing;
+  const updated = [...existing, lessonId];
+  safeWrite(KEYS.completedLessons, updated);
+  return updated;
 }
 
 export function clearAllData(): void {
@@ -307,9 +320,9 @@ export function computePlaystyleDNA(
     };
   } else if (puzzleStats.solvedIds.length < 5) {
     recommendedAction = {
-      label: 'Solve Tactical Puzzles',
-      reason: 'Short daily tactics keep pattern recognition razor-sharp.',
-      tab: 'puzzles',
+      label: 'Open Interactive Lessons',
+      reason: 'Short guided opening, middlegame, and endgame lessons build lasting intuition.',
+      tab: 'lessons',
     };
   }
 

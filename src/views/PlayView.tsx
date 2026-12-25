@@ -503,6 +503,11 @@ export function PlayView({
             interactive={!gameOver && !botThinking && !pendingWarning}
             allowedColor={mode === 'bot' ? playerColor : 'both'}
             lastMove={lastMoveObj ? { from: lastMoveObj.from, to: lastMoveObj.to } : null}
+            moveBadge={
+              lastMoveObj && coachMsg.classification && coachMsg.moveSan === lastMoveObj.san
+                ? { square: lastMoveObj.to, classification: coachMsg.classification }
+                : null
+            }
             arrows={arrows}
             showCoordinates={settings.showCoordinates}
             showEvalBar={settings.showEvalBar}

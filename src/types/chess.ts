@@ -1,7 +1,7 @@
 export type PieceColor = 'w' | 'b';
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 
-export type NavTab = 'play' | 'review' | 'openings' | 'puzzles' | 'dna';
+export type NavTab = 'play' | 'lessons' | 'review' | 'openings' | 'dna';
 
 export type BoardThemeId = 'classic' | 'walnut' | 'slate' | 'tournament';
 
@@ -44,6 +44,7 @@ export type MoveClassification =
   | 'brilliant'
   | 'great'
   | 'best'
+  | 'excellent'
   | 'good'
   | 'book'
   | 'inaccuracy'
@@ -116,6 +117,8 @@ export interface SavedGame {
   source: 'chessmate' | 'lichess' | 'pgn';
   accuracyWhite?: number;
   accuracyBlack?: number;
+  ratingWhite?: number;
+  ratingBlack?: number;
   analysis?: AnalyzedMove[];
 }
 
@@ -139,6 +142,31 @@ export interface OpeningProgress {
   mastery: number; // 0-100
   nextReviewAt: number; // epoch ms
   lastPlayedAt: number;
+}
+
+export type LessonCategory = 'opening' | 'middlegame' | 'endgame';
+
+export interface LessonStep {
+  fen: string;
+  promptTitle: string;
+  coachPrompt: string;
+  expectedMoves: string[]; // accepted SAN replies (first is primary)
+  replyMove?: string; // optional opponent reply SAN after correct move
+  successText: string;
+  hintText: string;
+  arrows?: BoardArrow[];
+}
+
+export interface ChessLesson {
+  id: string;
+  category: LessonCategory;
+  title: string;
+  level: 'Beginner' | 'Club' | 'Intermediate';
+  duration: string;
+  summary: string;
+  takeaway: string;
+  orientation: PieceColor;
+  steps: LessonStep[];
 }
 
 export interface ChessPuzzle {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, ClipboardCheck, Dna, Puzzle, Swords } from 'lucide-react';
+import { BookOpen, ClipboardCheck, Dna, GraduationCap, Swords } from 'lucide-react';
 import type {
   NavTab,
   OpeningLine,
@@ -12,11 +12,13 @@ import {
   clearAllData,
   computePlaystyleDNA,
   deleteCustomOpening,
+  loadCompletedLessons,
   loadCustomOpenings,
   loadGames,
   loadOpeningProgress,
   loadPuzzleStats,
   loadSettings,
+  markLessonCompleted,
   recordOpeningRun,
   saveCustomOpening,
   savePuzzleStats,
@@ -27,14 +29,14 @@ import { DEFAULT_SETTINGS } from './types/chess';
 import { PlayView } from './views/PlayView';
 import { ReviewView } from './views/ReviewView';
 import { OpeningsView } from './views/OpeningsView';
-import { PuzzlesView } from './views/PuzzlesView';
+import { LessonsView } from './views/LessonsView';
 import { ProfileView } from './views/ProfileView';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Swords }> = [
   { id: 'play', label: 'Play', icon: Swords },
+  { id: 'lessons', label: 'Lessons', icon: GraduationCap },
   { id: 'review', label: 'Review', icon: ClipboardCheck },
   { id: 'openings', label: 'Openings', icon: BookOpen },
-  { id: 'puzzles', label: 'Puzzles', icon: Puzzle },
   { id: 'dna', label: 'Style DNA', icon: Dna },
 ];
 
@@ -47,6 +49,7 @@ export default function App() {
     loadOpeningProgress(),
   );
   const [puzzleStats, setPuzzleStats] = useState<PuzzleStats>(() => loadPuzzleStats());
+  const [completedLessons, setCompletedLessons] = useState<string[]>(() => loadCompletedLessons());
   const [pendingReviewGame, setPendingReviewGame] = useState<SavedGame | null>(null);
   const [newGameSignal, setNewGameSignal] = useState(0);
 
@@ -84,12 +87,17 @@ export default function App() {
     savePuzzleStats(next);
   };
 
+  const handleCompleteLesson = (lessonId: string) => {
+    setCompletedLessons(markLessonCompleted(lessonId));
+  };
+
   const handleResetAllData = () => {
     clearAllData();
     setSettings(DEFAULT_SETTINGS);
     setSavedGames([]);
     setCustomOpenings([]);
     setOpeningProgress({});
+    setCompletedLessons([]);
     setPuzzleStats({
       solvedIds: [],
       failedCount: 0,
@@ -186,11 +194,13 @@ export default function App() {
             onUpdateSettings={handleUpdateSettings}
           />
         )}
-        {activeTab === 'puzzles' && (
-          <PuzzlesView
+        {activeTab === 'lessons' && (
+          <LessonsView
             settings={settings}
-            stats={puzzleStats}
-            onUpdateStats={handleUpdatePuzzleStats}
+            completedLessons={completedLessons}
+            puzzleStats={puzzleStats}
+            onCompleteLesson={handleCompleteLesson}
+            onUpdatePuzzleStats={handleUpdatePuzzleStats}
             onUpdateSettings={handleUpdateSettings}
           />
         )}

@@ -31,28 +31,54 @@ export const CLASSIFICATION_META: Record<
   MoveClassification,
   { label: string; symbol: string; color: string; bg: string }
 > = {
-  brilliant: { label: 'Brilliant', symbol: '!!', color: '#26c2a3', bg: 'rgba(38,194,163,0.16)' },
-  great: { label: 'Great', symbol: '!', color: '#5b9bd5', bg: 'rgba(91,155,213,0.16)' },
-  best: { label: 'Best', symbol: '★', color: '#81b64c', bg: 'rgba(129,182,76,0.16)' },
-  good: { label: 'Good', symbol: '✓', color: '#97b57d', bg: 'rgba(151,181,125,0.14)' },
-  book: { label: 'Book', symbol: 'B', color: '#b5926b', bg: 'rgba(181,146,107,0.16)' },
-  inaccuracy: { label: 'Inaccuracy', symbol: '?!', color: '#f7c631', bg: 'rgba(247,198,49,0.15)' },
-  mistake: { label: 'Mistake', symbol: '?', color: '#e6912c', bg: 'rgba(230,145,44,0.16)' },
-  blunder: { label: 'Blunder', symbol: '??', color: '#e04f4b', bg: 'rgba(224,79,75,0.18)' },
-  missed_win: { label: 'Missed Win', symbol: '×', color: '#d97736', bg: 'rgba(217,119,54,0.16)' },
+  brilliant: { label: 'Brilliant', symbol: '!!', color: '#26c2a3', bg: 'rgba(38,194,163,0.18)' },
+  great: { label: 'Great', symbol: '!', color: '#5c8bb0', bg: 'rgba(92,139,176,0.18)' },
+  best: { label: 'Best', symbol: '★', color: '#81b64c', bg: 'rgba(129,182,76,0.18)' },
+  excellent: { label: 'Excellent', symbol: '✓', color: '#96bc4b', bg: 'rgba(150,188,75,0.16)' },
+  good: { label: 'Good', symbol: '○', color: '#97af8b', bg: 'rgba(151,175,139,0.14)' },
+  book: { label: 'Book', symbol: 'B', color: '#a88865', bg: 'rgba(168,136,101,0.18)' },
+  inaccuracy: { label: 'Inaccuracy', symbol: '?!', color: '#f7c631', bg: 'rgba(247,198,49,0.18)' },
+  mistake: { label: 'Mistake', symbol: '?', color: '#e6912c', bg: 'rgba(230,145,44,0.18)' },
+  missed_win: { label: 'Miss', symbol: '×', color: '#df6b35', bg: 'rgba(223,107,53,0.18)' },
+  blunder: { label: 'Blunder', symbol: '??', color: '#ca3431', bg: 'rgba(202,52,49,0.20)' },
 };
 
-export function classifyMove(cpLoss: number, evalBefore: number, evalAfter: number, moverColor: PieceColor, isBook = false): MoveClassification {
+export function classifyMove(
+  cpLoss: number,
+  evalBefore: number,
+  evalAfter: number,
+  moverColor: PieceColor,
+  isBook = false,
+  meta?: { isCapture?: boolean; isCheck?: boolean; isSacrifice?: boolean },
+): MoveClassification {
   if (isBook) return 'book';
   const beforeForMover = moverColor === 'w' ? evalBefore : -evalBefore;
   const afterForMover = moverColor === 'w' ? evalAfter : -evalAfter;
+  const swing = afterForMover - beforeForMover;
 
   if (beforeForMover > 320 && afterForMover < 80) return 'missed_win';
+  if (meta?.isSacrifice && cpLoss <= 30 && afterForMover >= -40) return 'brilliant';
+  if (cpLoss <= 12 && (swing >= 90 || (meta?.isCheck && afterForMover > 150))) return 'great';
   if (cpLoss <= 18) return 'best';
-  if (cpLoss <= 55) return 'good';
-  if (cpLoss <= 125) return 'inaccuracy';
-  if (cpLoss <= 260) return 'mistake';
+  if (cpLoss <= 40) return 'excellent';
+  if (cpLoss <= 70) return 'good';
+  if (cpLoss <= 135) return 'inaccuracy';
+  if (cpLoss <= 270) return 'mistake';
   return 'blunder';
+}
+
+export function estimatePerformanceRating(accuracy: number, movesCount: number): number {
+  const clampedAcc = Math.max(25, Math.min(99, accuracy || 50));
+  const raw = Math.round((450 + Math.pow(clampedAcc / 100, 1.85) * 2150) / 25) * 25;
+  if (movesCount < 10) return Math.min(1800, raw);
+  return Math.max(400, Math.min(2650, raw));
+}
+
+export function computePhaseLabel(avgCpLoss: number): { label: string; color: string } {
+  if (avgCpLoss <= 35) return { label: 'Strong', color: '#81b64c' };
+  if (avgCpLoss <= 80) return { label: 'Solid', color: '#96bc4b' };
+  if (avgCpLoss <= 145) return { label: 'Mixed', color: '#f7c631' };
+  return { label: 'Needs Work', color: '#e6912c' };
 }
 
 export function findHangingPieces(chess: Chess, color: PieceColor): Array<{ square: Square; piece: string; attacker: Square | null }> {

@@ -64,11 +64,11 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `1.0.2` (Zero API Key · Open-Source · Android APK Live)
+- **Current Version**: `2.0.0` (Zero API Key · Dr. Wolf 18-Lesson Academy + Chess.com-Style Game Review)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate` (switch to private in GitHub Settings if desired)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
 - **Shared/Release URL**: `https://ais-pre-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
-- **Android APK Release**: `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.0.2` (`ChessMate-debug.apk` 4.66 MB ready to install)
+- **Android APK Release**: `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.0.2` (building `v2.0.0` via GitHub Actions tag push)
 - **APK Workflow**: `.github/workflows/build-apk.yml` (runs on push to `main`, `v*` tags, or manual dispatch)
 
 ### File Map
@@ -81,24 +81,26 @@
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK build & release workflow (Node 24, Java 21, preinstalled Android SDK) |
 | `public/manifest.json` | PWA Web App Manifest |
 | `public/icon.svg` | Vector ChessMate app icon |
-| `src/types/chess.ts` | Core types, board themes, coach personas, bot levels, defaults |
+| `src/types/chess.ts` | Core types (`NavTab`, `ChessLesson`, `MoveClassification`), board themes, coach personas, bot levels, defaults |
 | `src/engine/chessEngine.ts` | Zero-dependency alpha-beta + quiescence engine, opening book, eval & accuracy math |
-| `src/engine/coachEngine.ts` | Dr. Wolf-style tactical motif detector, blunder pause, persona explanations |
+| `src/engine/coachEngine.ts` | 10-tier move classifications (`brilliant`→`blunder`), performance rating estimate, phase labels, Dr. Wolf coaching |
 | `src/services/lichessService.ts` | Zero-API-key Lichess APIs (Cloud Eval, Opening Explorer, User Games, Daily Puzzle) |
 | `src/services/voiceService.ts` | Web Speech API voice teacher with neural/natural voice ranking |
 | `src/services/soundService.ts` | Web Audio API synthesized chess sound effects |
-| `src/services/storageService.ts` | `localStorage` persistence & live Playstyle DNA computation |
+| `src/services/storageService.ts` | `localStorage` persistence (incl. `completedLessons`) & live Playstyle DNA computation |
+| `src/data/lessons.ts` | 18 verified Dr. Wolf-style interactive lessons (6 Opening, 6 Middlegame, 6 Endgame; 28 steps) |
 | `src/data/openings.ts` | 10 curated classic openings + sample PGN review games |
 | `src/data/puzzles.ts` | 10 verified offline tactical puzzles |
 | `src/components/ChessPieces.tsx` | Offline CBurnett-style SVG chess piece set |
-| `src/components/ChessBoard.tsx` | Interactive board (click/drag, arrows, circles, promo, eval bar) |
+| `src/components/ChessBoard.tsx` | Interactive board (click/drag, arrows, circles, promo, eval bar, corner classification badges) |
 | `src/components/CoachPanel.tsx` | Coach card with voice replay/mute, hint, ask why, blunder pause actions |
-| `src/views/PlayView.tsx` | Play vs Adaptive Coach Bot (5 levels) or Local 2-Player |
-| `src/views/ReviewView.tsx` | Free Game Review, SVG eval graph, Lichess import, PGN import & Retry Mistakes Lab |
+| `src/views/PlayView.tsx` | Play vs Adaptive Coach Bot (5 levels) or Local 2-Player with live on-board move badges |
+| `src/views/LessonsView.tsx` | Dr. Wolf Academy (Opening/Middlegame/Endgame lessons + embedded Tactics Puzzles sub-tab) |
+| `src/views/ReviewView.tsx` | Chess.com-style Game Review (accuracy/rating cards, phase breakdown, 10-tier table, auto-play, key moments, Retry Mistakes) |
 | `src/views/OpeningsView.tsx` | Spaced-repetition Opening Memory Trainer + live Lichess Explorer |
-| `src/views/PuzzlesView.tsx` | Live Lichess Daily Puzzle + offline tactical bank & streak tracker |
+| `src/views/PuzzlesView.tsx` | Live Lichess Daily Puzzle + offline tactical bank & streak tracker (embedded inside Lessons) |
 | `src/views/ProfileView.tsx` | Playstyle DNA dashboard, voice/board settings & APK workflow link |
-| `src/App.tsx` | 3-zone top bar + mobile APK bottom nav + root state wiring |
+| `src/App.tsx` | 3-zone top bar (`Play`, `Lessons`, `Review`, `Openings`, `Style DNA`) + mobile APK bottom nav + root state |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This locked rules + auto-updated handoff & token guide |
 
 ---
@@ -106,6 +108,10 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-25 — v2.0.0 (Dr. Wolf Lessons Academy + Chess.com-Style Game Review)**
+  - Added 18 verified interactive Dr. Wolf-style lessons (`src/data/lessons.ts`, 28 steps across 6 Opening, 6 Middlegame, and 6 Endgame lessons) in `LessonsView.tsx` with spoken coaching, hint arrows, gentle nudges, automatic opponent replies, progress persistence, and embedded Tactics Puzzles sub-tab.
+  - Upgraded `ReviewView.tsx` and `PlayView.tsx` with Chess.com-style circular on-board move classification badges (`brilliant` through `blunder`), White vs. Black accuracy & estimated rating cards, Opening/Middlegame/Endgame phase breakdown, full 10-tier comparison table, Key Moment jumper, and voice-narrated Auto-Play walkthrough.
+  - Updated `App.tsx` navigation to `Play · Lessons · Review · Openings · Style DNA`; verified 18 lessons / 28 steps (0 errors), `compile_applet`, and `tsc --noEmit`.
 - **2026-12-21 — v1.0.2 (First Live Android APK Release)**
   - Fixed Android SDK step by using `ubuntu-latest`'s preinstalled `ANDROID_HOME` directly instead of `android-actions/setup-android@v3`.
   - GitHub Actions run `50825256640` succeeded end-to-end and published `ChessMate-debug.apk` (4.66 MB) and `ChessMate-release-unsigned.apk` (1.17 MB) on GitHub Releases (`v1.0.2`).

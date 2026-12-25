@@ -3,11 +3,13 @@ import { Chess, Square } from 'chess.js';
 import type {
   BoardArrow,
   BoardTheme,
+  MoveClassification,
   PieceColor,
   PieceType,
 } from '../types/chess';
 import { BOARD_THEMES } from '../types/chess';
 import { evalToWhiteBarPercent, formatEvalLabel } from '../engine/chessEngine';
+import { CLASSIFICATION_META } from '../engine/coachEngine';
 import { ChessPieceSvg } from './ChessPieces';
 
 interface ChessBoardProps {
@@ -21,6 +23,7 @@ interface ChessBoardProps {
   showCoordinates?: boolean;
   showEvalBar?: boolean;
   evalCp?: number;
+  moveBadge?: { square: string; classification: MoveClassification } | null;
   onMove?: (move: { from: string; to: string; promotion?: string }) => boolean | void;
   className?: string;
 }
@@ -47,6 +50,7 @@ export function ChessBoard({
   showCoordinates = true,
   showEvalBar = false,
   evalCp = 0,
+  moveBadge = null,
   onMove,
   className = '',
 }: ChessBoardProps) {
@@ -333,6 +337,19 @@ export function ChessBoard({
                   {isLegal && isCaptureTarget && (
                     <div className="absolute inset-[5%] rounded-full border-[5px] sm:border-[6px] border-black/22 pointer-events-none" />
                   )}
+
+                  {moveBadge && moveBadge.square === sqName && (() => {
+                    const meta = CLASSIFICATION_META[moveBadge.classification];
+                    return (
+                      <div
+                        className="absolute -top-[4px] -right-[4px] z-20 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-bold text-white shadow-md border border-black/25 pointer-events-none"
+                        style={{ backgroundColor: meta.color }}
+                        title={meta.label}
+                      >
+                        {meta.symbol}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             }),

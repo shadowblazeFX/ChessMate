@@ -6,7 +6,9 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Download,
+  Pause,
   Play,
+  SkipForward,
   Target,
 } from 'lucide-react';
 import type {
@@ -28,11 +30,13 @@ import {
   buildMoveExplanation,
   CLASSIFICATION_META,
   classifyMove,
+  computePhaseLabel,
+  estimatePerformanceRating,
 } from '../engine/coachEngine';
 import { fetchLichessUserGames } from '../services/lichessService';
 import { SAMPLE_REVIEW_GAMES } from '../data/openings';
 import { playChessSound } from '../services/soundService';
-import { speakCoachText } from '../services/voiceService';
+import { speakCoachText, stopSpeaking } from '../services/voiceService';
 import { ChessBoard } from '../components/ChessBoard';
 import { CoachPanel } from '../components/CoachPanel';
 
@@ -46,6 +50,19 @@ interface ReviewViewProps {
 }
 
 const START_FEN = new Chess().fen();
+
+const REVIEW_ROWS: MoveClassification[] = [
+  'brilliant',
+  'great',
+  'best',
+  'excellent',
+  'good',
+  'book',
+  'inaccuracy',
+  'mistake',
+  'missed_win',
+  'blunder',
+];
 
 export function ReviewView({
   settings,
@@ -65,8 +82,9 @@ export function ReviewView({
   const [analysis, setAnalysis] = useState<AnalyzedMove[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [currentPly, setCurrentPly] = useState(0); // 0 = start position
+  const [currentPly, setCurrentPly] = useState(0);
   const [orientation, setOrientation] = useState<PieceColor>('w');
+  const [autoPlay, setAutoPlay] = useState(false);
 
   // Mistake Retry Lab state
   const [retryMode, setRetryMode] = useState(false);
@@ -88,8 +106,38 @@ export function ReviewView({
     );
   }, [analysis, activeGame]);
 
+  const keyMoments = useMemo(
+    () =>
+      analysis.filter(
+        (m) =>
+          m.classification === 'brilliant' ||
+          m.classification === 'great' ||
+          m.classification === 'blunder' ||
+          m.classification === 'mistake' ||
+          m.classification === 'missed_win',
+      ),
+    [analysis],
+  );
+
+  // Auto-play walkthrough like Chess.com Game Review
+  useEffect(() => {
+    if (!autoPlay || retryMode || analysis.length === 0) return;
+    const timer = window.setInterval(() => {
+      setCurrentPly((p) => {
+        if (p >= analysis.length) {
+          setAutoPlay(false);
+          return p;
+        }
+        return p + 1;
+      });
+    }, 1850);
+    return () => window.clearInterval(timer);
+  }, [autoPlay, retryMode, analysis.length]);
+
   const runAnalysis = async (game: SavedGame) => {
     cancelRef.current = false;
+    stopSpeaking();
+    setAutoPlay(false);
     setActiveGame(game);
     setOrientation(game.playerColor);
     setRetryMode(false);
@@ -130,7 +178,7 @@ export function ReviewView({
       if (cancelRef.current) break;
       const mv = verboseMoves[i];
       const fenBefore = replay.fen();
-      const beforeLine = analyzeLocalPosition(fenBefore, 2, 120);
+      const beforeLine = analyzeLocalPosition(fenBefore, 2, 115);
       const evalBefore = beforeLine?.scoreCp ?? evaluatePosition(replay);
       const bestMoveSan = beforeLine?.bestMoveSan ?? mv.san;
       const bestMoveUci = beforeLine?.bestMoveUci ?? `${mv.from}${mv.to}${mv.promotion ?? ''}`;
@@ -144,8 +192,20 @@ export function ReviewView({
           ? Math.max(0, evalBefore - evalAfter)
           : Math.max(0, evalAfter - evalBefore);
 
+      // Lightweight sacrifice check for Brilliant classification
+      const isSacrifice =
+        !applied.captured &&
+        (applied.piece === 'q' || applied.piece === 'r' || applied.piece === 'b' || applied.piece === 'n') &&
+        replay.attackers(applied.to, applied.color === 'w' ? 'b' : 'w').length >
+          replay.attackers(applied.to, applied.color).length;
+
       const isBook = i < 4;
-      const cls = classifyMove(cpLoss, evalBefore, evalAfter, applied.color, isBook);
+      const cls = classifyMove(cpLoss, evalBefore, evalAfter, applied.color, isBook, {
+        isCapture: Boolean(applied.captured),
+        isCheck: applied.san.includes('+'),
+        isSacrifice,
+      });
+
       const explained = buildMoveExplanation(
         fenBefore,
         applied,
@@ -181,19 +241,22 @@ export function ReviewView({
 
       setAnalysis([...results]);
       setProgress(Math.round(((i + 1) / verboseMoves.length) * 100));
-
-      // Yield to event loop so board & UI remain silky smooth
       await new Promise((r) => window.setTimeout(r, 8));
     }
 
     const avg = (arr: number[]) =>
       arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
 
+    const accW = avg(whiteAccList);
+    const accB = avg(blackAccList);
+
     const updatedGame: SavedGame = {
       ...game,
       movesCount: verboseMoves.length,
-      accuracyWhite: avg(whiteAccList),
-      accuracyBlack: avg(blackAccList),
+      accuracyWhite: accW,
+      accuracyBlack: accB,
+      ratingWhite: estimatePerformanceRating(accW, verboseMoves.length),
+      ratingBlack: estimatePerformanceRating(accB, verboseMoves.length),
       analysis: results,
     };
     setActiveGame(updatedGame);
@@ -287,6 +350,8 @@ export function ReviewView({
     const list: BoardArrow[] = [];
     if (
       currentAnalyzed.classification !== 'best' &&
+      currentAnalyzed.classification !== 'brilliant' &&
+      currentAnalyzed.classification !== 'great' &&
       currentAnalyzed.classification !== 'book' &&
       currentAnalyzed.bestMoveUci.length >= 4 &&
       currentAnalyzed.bestMoveUci !== currentAnalyzed.uci
@@ -306,7 +371,7 @@ export function ReviewView({
       return {
         id: `retry-prompt-${activeRetry.ply}`,
         title: `Retry Move ${activeRetry.moveNumber} (${activeRetry.color === 'w' ? 'White' : 'Black'})`,
-        text: `In the game you played ${activeRetry.san} (${CLASSIFICATION_META[activeRetry.classification].label}). Can you find a stronger move on the board?`,
+        text: `In the game you played ${activeRetry.san} (${CLASSIFICATION_META[activeRetry.classification].label}). Find a stronger move on the board.`,
         tone: 'warning',
         classification: activeRetry.classification,
         timestamp: Date.now(),
@@ -320,7 +385,9 @@ export function ReviewView({
         tone:
           currentAnalyzed.classification === 'blunder'
             ? 'critical'
-            : currentAnalyzed.classification === 'mistake' || currentAnalyzed.classification === 'inaccuracy'
+            : currentAnalyzed.classification === 'mistake' ||
+              currentAnalyzed.classification === 'inaccuracy' ||
+              currentAnalyzed.classification === 'missed_win'
             ? 'warning'
             : 'positive',
         classification: currentAnalyzed.classification,
@@ -329,8 +396,8 @@ export function ReviewView({
     }
     return {
       id: 'rev-idle',
-      title: 'Free Game Review',
-      text: 'Paste any PGN, import games from your Lichess username, or pick a saved game below for instant move-by-move coaching.',
+      title: 'Chess.com-Style Game Review',
+      text: 'Paste any PGN, import games from your Lichess username, or pick a saved game below for Accuracy %, Game Rating, phase breakdown, and Mistake Retry.',
       tone: 'neutral',
       timestamp: Date.now(),
     };
@@ -374,7 +441,7 @@ export function ReviewView({
     }
 
     playChessSound('error', settings.soundEnabled);
-    const text = `Close, but ${moved.san} still misses the main idea. Look around ${activeRetry.bestMoveUci.slice(0, 2)} → ${activeRetry.bestMoveUci.slice(2, 4)}.`;
+    const text = `Close, but ${moved.san} still misses the strongest idea. Check ${activeRetry.bestMoveUci.slice(0, 2)} → ${activeRetry.bestMoveUci.slice(2, 4)}.`;
     setRetryFeedback({
       id: `retry-no-${Date.now()}`,
       title: 'Try Again',
@@ -385,16 +452,49 @@ export function ReviewView({
     return false;
   };
 
-  // Classification counts
-  const counts = useMemo(() => {
-    const map: Partial<Record<MoveClassification, number>> = {};
-    const side = activeGame?.playerColor ?? 'w';
+  // Speak coach commentary when auto-playing
+  useEffect(() => {
+    if (!autoPlay || !currentAnalyzed) return;
+    speakCoachText(currentAnalyzed.explanation, {
+      enabled: settings.voiceEnabled,
+      persona: settings.coachPersona,
+      voiceName: settings.voiceName,
+      rateMultiplier: settings.speechRate,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPly, autoPlay]);
+
+  // White vs Black counts for Chess.com-style comparison table
+  const countsBoth = useMemo(() => {
+    const white: Partial<Record<MoveClassification, number>> = {};
+    const black: Partial<Record<MoveClassification, number>> = {};
     for (const m of analysis) {
-      if (m.color !== side) continue;
-      map[m.classification] = (map[m.classification] ?? 0) + 1;
+      if (m.color === 'w') white[m.classification] = (white[m.classification] ?? 0) + 1;
+      else black[m.classification] = (black[m.classification] ?? 0) + 1;
     }
-    return map;
+    return { white, black };
+  }, [analysis]);
+
+  // Phase summary (Opening / Middlegame / Endgame)
+  const phaseSummary = useMemo(() => {
+    const color = activeGame?.playerColor ?? 'w';
+    const own = analysis.filter((m) => m.color === color);
+    const calc = (items: AnalyzedMove[]) =>
+      items.length === 0 ? null : computePhaseLabel(items.reduce((s, m) => s + m.cpLoss, 0) / items.length);
+    return {
+      opening: calc(own.filter((m) => m.moveNumber <= 10)),
+      middlegame: calc(own.filter((m) => m.moveNumber > 10 && m.moveNumber <= 26)),
+      endgame: calc(own.filter((m) => m.moveNumber > 26)),
+    };
   }, [analysis, activeGame]);
+
+  const jumpNextKeyMoment = () => {
+    if (keyMoments.length === 0) return;
+    const next = keyMoments.find((m) => m.ply > currentPly) ?? keyMoments[0];
+    setRetryMode(false);
+    setAutoPlay(false);
+    setCurrentPly(next.ply);
+  };
 
   // SVG Eval graph path
   const evalGraphPoints = useMemo(() => {
@@ -411,8 +511,8 @@ export function ReviewView({
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
-        {/* Left: Board + Navigation + Eval Graph */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
+        {/* Left: Board + Review Controls + Eval Graph */}
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
           <ChessBoard
             fen={displayFen}
@@ -425,6 +525,11 @@ export function ReviewView({
                 ? { from: currentAnalyzed.from, to: currentAnalyzed.to }
                 : null
             }
+            moveBadge={
+              !activeRetry && currentAnalyzed
+                ? { square: currentAnalyzed.to, classification: currentAnalyzed.classification }
+                : null
+            }
             arrows={boardArrows}
             showCoordinates={settings.showCoordinates}
             showEvalBar={settings.showEvalBar}
@@ -432,60 +537,79 @@ export function ReviewView({
             onMove={activeRetry ? handleRetryMove : undefined}
           />
 
-          {/* Stepper Controls */}
+          {/* Stepper & Auto-Play Bar */}
           {analysis.length > 0 && !retryMode && (
-            <div className="flex items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2 border border-white/8">
-              <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#242429] rounded-lg px-3 py-2 border border-white/8">
+              <div className="flex items-center gap-0.5">
                 <button
                   type="button"
-                  onClick={() => setCurrentPly(0)}
-                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  onClick={() => { setAutoPlay(false); setCurrentPly(0); }}
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
                   aria-label="First position"
                 >
                   <ChevronsLeft className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  onClick={() => { setAutoPlay(false); setCurrentPly((p) => Math.max(0, p - 1)); }}
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
                   aria-label="Previous move"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCurrentPly((p) => Math.min(analysis.length, p + 1))}
-                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  onClick={() => setAutoPlay((a) => !a)}
+                  className="w-8 h-8 rounded bg-white/8 hover:bg-white/14 flex items-center justify-center text-[#81b64c] cursor-pointer"
+                  aria-label={autoPlay ? 'Pause review' : 'Auto-play review'}
+                >
+                  {autoPlay ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAutoPlay(false); setCurrentPly((p) => Math.min(analysis.length, p + 1)); }}
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
                   aria-label="Next move"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCurrentPly(analysis.length)}
-                  className="w-9 h-9 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
+                  onClick={() => { setAutoPlay(false); setCurrentPly(analysis.length); }}
+                  className="w-8 h-8 rounded hover:bg-white/10 flex items-center justify-center text-[#d4d4dc] cursor-pointer"
                   aria-label="Last move"
                 >
                   <ChevronsRight className="w-4 h-4" />
                 </button>
               </div>
-              <span className="font-mono-tabular text-xs text-[#b4b4bd]">
-                Ply {currentPly} / {analysis.length}
-              </span>
-              {mistakeItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRetryMode(true);
-                    setRetryIndex(0);
-                    setRetryFeedback(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer whitespace-nowrap"
-                >
-                  <Target className="w-3.5 h-3.5" />
-                  Retry {mistakeItems.length} Mistakes
-                </button>
-              )}
+
+              <div className="flex items-center gap-1.5">
+                {keyMoments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={jumpNextKeyMoment}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer whitespace-nowrap"
+                  >
+                    <SkipForward className="w-3.5 h-3.5 text-[#f7c631]" />
+                    Key Moment
+                  </button>
+                )}
+                {mistakeItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAutoPlay(false);
+                      setRetryMode(true);
+                      setRetryIndex(0);
+                      setRetryFeedback(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#81b64c] hover:bg-[#92c85c] text-[#141712] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    <Target className="w-3.5 h-3.5" />
+                    Retry {mistakeItems.length}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -516,7 +640,7 @@ export function ReviewView({
                   }}
                   className="px-2.5 py-1.5 rounded bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
                 >
-                  Show Solution
+                  Show Best
                 </button>
                 <button
                   type="button"
@@ -546,13 +670,9 @@ export function ReviewView({
           {analysis.length > 1 && (
             <div className="rounded-lg bg-[#242429] border border-white/8 p-3">
               <div className="flex items-center justify-between text-xs text-[#9d9fa9] mb-2">
-                <span>Evaluation Advantage</span>
+                <span>Evaluation Graph (click any point)</span>
                 <span className="font-mono-tabular">
-                  {activeGame?.accuracyWhite !== undefined
-                    ? `W ${activeGame.accuracyWhite}% · B ${activeGame.accuracyBlack}%`
-                    : analyzing
-                    ? `Analyzing ${progress}%…`
-                    : ''}
+                  {analyzing ? `Analyzing ${progress}%…` : `Ply ${currentPly} / ${analysis.length}`}
                 </span>
               </div>
               <svg
@@ -563,8 +683,9 @@ export function ReviewView({
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ratio = (e.clientX - rect.left) / rect.width;
                   const idx = Math.max(0, Math.min(analysis.length - 1, Math.round(ratio * (analysis.length - 1))));
-                  setCurrentPly(idx + 1);
+                  setAutoPlay(false);
                   setRetryMode(false);
+                  setCurrentPly(idx + 1);
                 }}
               >
                 <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.16)" strokeWidth="0.8" />
@@ -593,7 +714,7 @@ export function ReviewView({
           )}
         </div>
 
-        {/* Right: Coach + Import / Lichess / Saved Games */}
+        {/* Right: Coach + Chess.com Review Report + Import */}
         <div className="flex flex-col gap-4 w-full">
           <CoachPanel
             personaId={settings.coachPersona}
@@ -610,15 +731,13 @@ export function ReviewView({
             }
           />
 
-          {/* Summary Strip */}
+          {/* Chess.com-Style White vs Black Game Review Report */}
           {activeGame && analysis.length > 0 && (
-            <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#f4f4f1] truncate">
-                    {activeGame.whiteName} vs {activeGame.blackName}
-                  </div>
-                  <div className="text-xs text-[#8e909b]">
+                  <div className="text-sm font-semibold text-[#f4f4f1] truncate">Game Review</div>
+                  <div className="text-[11px] text-[#8e909b] truncate">
                     {activeGame.openingName} · {activeGame.result}
                   </div>
                 </div>
@@ -627,31 +746,93 @@ export function ReviewView({
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs pt-1 border-t border-white/8">
-                {(['best', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'] as MoveClassification[]).map(
-                  (cls) => {
-                    const meta = CLASSIFICATION_META[cls];
-                    return (
-                      <div key={cls} className="flex items-center justify-between">
-                        <span className="text-[#b4b4bd]">{meta.label}</span>
-                        <span className="font-mono-tabular font-semibold" style={{ color: meta.color }}>
-                          {counts[cls] ?? 0}
+              {/* Side-by-Side Accuracy & Game Rating */}
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+                <div className="rounded-md bg-[#f4f4f1] text-[#18181b] py-2.5 px-2">
+                  <div className="text-[11px] font-medium truncate">{activeGame.whiteName}</div>
+                  <div className="font-mono-tabular text-xl font-bold leading-tight">
+                    {activeGame.accuracyWhite ?? '—'}%
+                  </div>
+                  <div className="font-mono-tabular text-[10px] text-[#52525b]">
+                    Est. {activeGame.ratingWhite ?? '—'}
+                  </div>
+                </div>
+
+                <span className="text-[11px] text-[#7f808a] font-medium">vs</span>
+
+                <div className="rounded-md bg-[#18181b] border border-white/12 text-[#f4f4f1] py-2.5 px-2">
+                  <div className="text-[11px] font-medium text-[#c4c4cc] truncate">{activeGame.blackName}</div>
+                  <div className="font-mono-tabular text-xl font-bold leading-tight">
+                    {activeGame.accuracyBlack ?? '—'}%
+                  </div>
+                  <div className="font-mono-tabular text-[10px] text-[#8e909b]">
+                    Est. {activeGame.ratingBlack ?? '—'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Phase Breakdown */}
+              <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/8 text-center">
+                {[
+                  { label: 'Opening', data: phaseSummary.opening },
+                  { label: 'Middlegame', data: phaseSummary.middlegame },
+                  { label: 'Endgame', data: phaseSummary.endgame },
+                ].map((ph) => (
+                  <div key={ph.label} className="rounded bg-[#1b1b20] py-1.5 px-1">
+                    <div className="text-[10px] text-[#8e909b]">{ph.label}</div>
+                    <div
+                      className="text-[11px] font-semibold"
+                      style={{ color: ph.data?.color ?? '#7f808a' }}
+                    >
+                      {ph.data?.label ?? '—'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Full White vs Black Classification Table */}
+              <div className="space-y-1 pt-2 border-t border-white/8 text-xs">
+                {REVIEW_ROWS.map((cls) => {
+                  const meta = CLASSIFICATION_META[cls];
+                  const wc = countsBoth.white[cls] ?? 0;
+                  const bc = countsBoth.black[cls] ?? 0;
+                  if (wc === 0 && bc === 0 && (cls === 'brilliant' || cls === 'great' || cls === 'missed_win')) {
+                    return null;
+                  }
+                  return (
+                    <div
+                      key={cls}
+                      className="grid grid-cols-[44px_1fr_44px] items-center py-0.5 px-1 rounded hover:bg-white/4"
+                    >
+                      <span className="font-mono-tabular font-semibold text-left text-[#f4f4f1]">
+                        {wc}
+                      </span>
+                      <span className="flex items-center justify-center gap-1.5 text-[11px] text-[#c4c4cc]">
+                        <span
+                          className="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-bold text-white shrink-0"
+                          style={{ backgroundColor: meta.color }}
+                        >
+                          {meta.symbol}
                         </span>
-                      </div>
-                    );
-                  },
-                )}
+                        {meta.label}
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-right text-[#d4d4dc]">
+                        {bc}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Move list with classifications */}
+          {/* Move-by-Move Breakdown */}
           {analysis.length > 0 && (
             <div className="rounded-lg bg-[#242429] border border-white/8 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#e4e4e7]">
                 Move-by-Move Breakdown
               </div>
-              <div className="max-h-[210px] overflow-y-auto chess-scroll p-1.5 space-y-0.5">
+              <div className="max-h-[190px] overflow-y-auto chess-scroll p-1.5 space-y-0.5">
                 {analysis.map((m) => {
                   const meta = CLASSIFICATION_META[m.classification];
                   const active = currentPly === m.ply && !retryMode;
@@ -660,6 +841,7 @@ export function ReviewView({
                       key={m.ply}
                       type="button"
                       onClick={() => {
+                        setAutoPlay(false);
                         setRetryMode(false);
                         setCurrentPly(m.ply);
                       }}
@@ -683,7 +865,7 @@ export function ReviewView({
             </div>
           )}
 
-          {/* Lichess Username Import */}
+          {/* Lichess Import */}
           <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-[#f4f4f1]">Import from Lichess (no API key)</div>
             <div className="flex gap-2">
@@ -708,7 +890,7 @@ export function ReviewView({
             {lichessError && <p className="text-xs text-red-400">{lichessError}</p>}
 
             {lichessGames.length > 0 && (
-              <div className="max-h-[150px] overflow-y-auto chess-scroll space-y-1 pt-1">
+              <div className="max-h-[140px] overflow-y-auto chess-scroll space-y-1 pt-1">
                 {lichessGames.map((g) => (
                   <button
                     key={g.id}
@@ -727,7 +909,7 @@ export function ReviewView({
             )}
           </div>
 
-          {/* PGN Paste & Samples */}
+          {/* PGN Paste */}
           <div className="rounded-lg bg-[#242429] border border-white/8 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#f4f4f1]">Paste PGN to Review</span>
@@ -753,7 +935,7 @@ export function ReviewView({
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#81b64c] hover:bg-[#92c85c] disabled:opacity-60 text-[#141712] text-xs font-semibold cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              {analyzing ? `Analyzing ${progress}%…` : 'Review PGN'}
+              {analyzing ? `Analyzing ${progress}%…` : 'Start Game Review'}
             </button>
 
             {savedGames.length > 0 && (
