@@ -247,7 +247,7 @@ export function ChessBoard({
     <div className={`flex items-stretch gap-2 select-none ${className}`}>
       {showEvalBar && (
         <div
-          className="relative w-5 sm:w-6 rounded-[3px] overflow-hidden shrink-0 border border-white/10 bg-[#262421]"
+          className="relative w-5 sm:w-6 rounded-[3px] overflow-hidden shrink-0 border border-white/10 bg-[#161b23]"
           aria-label={`Position evaluation ${evalLabel}`}
         >
           <div
@@ -262,8 +262,8 @@ export function ChessBoard({
           <span
             className={`absolute left-0 right-0 text-center font-mono-tabular text-[9px] font-semibold leading-none ${
               whiteBarPct >= 50
-                ? 'bottom-1 text-[#161512]'
-                : 'top-1 text-[#eae8e4]'
+                ? 'bottom-1 text-[#0e1116]'
+                : 'top-1 text-[#f3f4f6]'
             }`}
           >
             {evalLabel}
@@ -304,7 +304,7 @@ export function ChessBoard({
         {/* Promotion Picker */}
         {promotionPending && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 rounded-[3px]">
-            <div className="flex items-center gap-2 rounded bg-[#262421] p-3 border border-white/15 shadow-2xl">
+            <div className="flex items-center gap-2 rounded bg-[#161b23] p-3 border border-white/15 shadow-2xl">
               {(['q', 'r', 'b', 'n'] as PieceType[]).map((pt) => (
                 <button
                   key={pt}
@@ -317,7 +317,7 @@ export function ChessBoard({
                     });
                     setPromotionPending(null);
                   }}
-                  className="w-14 h-14 rounded bg-[#302e2c] hover:bg-[#629924]/40 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-14 h-14 rounded bg-[#1e2430] hover:bg-[#16a34a]/40 flex items-center justify-center transition-colors cursor-pointer"
                   aria-label={`Promote to ${pt}`}
                 >
                   <ChessPieceSvg color={promotionPending.color} type={pt} className="w-12 h-12" />

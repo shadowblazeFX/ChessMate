@@ -52,7 +52,7 @@ export function CoachPanel({
       : message.tone === 'warning'
       ? 'border-[#bf811d]/60'
       : message.tone === 'positive'
-      ? 'border-[#629924]/60'
+      ? 'border-[#16a34a]/60'
       : 'border-white/8';
 
   const mood: CoachMood = thinking
@@ -66,16 +66,16 @@ export function CoachPanel({
     : 'idle';
 
   return (
-    <div className={`rounded bg-[#262421] border ${toneBorder} p-4 transition-colors`}>
+    <div className={`rounded bg-[#161b23] border ${toneBorder} p-4 transition-colors`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <CoachAvatar avatarId={avatarId} mood={mood} size={48} />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-[#eae8e4] truncate">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-[#f3f4f6] truncate">
               <span>{persona.name}</span>
-              <span className="text-[#8c8a87] font-normal">· {personality.name}</span>
+              <span className="text-[#7f8b9c] font-normal">· {personality.name}</span>
             </div>
-            <p className="text-xs text-[#bababa] truncate">
+            <p className="text-xs text-[#b6c0ce] truncate">
               {thinking ? 'Thinking through the position…' : message.title}
             </p>
           </div>
@@ -85,7 +85,7 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onReplayVoice}
-            className="w-8 h-8 rounded flex items-center justify-center text-[#bababa] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded flex items-center justify-center text-[#b6c0ce] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
             title="Speak coach message"
             aria-label="Speak coach message"
           >
@@ -94,16 +94,16 @@ export function CoachPanel({
           <button
             type="button"
             onClick={onToggleVoice}
-            className="w-8 h-8 rounded flex items-center justify-center text-[#bababa] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded flex items-center justify-center text-[#b6c0ce] hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
             title={voiceEnabled ? 'Mute voice coach' : 'Enable voice coach'}
             aria-label={voiceEnabled ? 'Mute voice coach' : 'Enable voice coach'}
           >
-            {voiceEnabled ? <Volume2 className="w-4 h-4 text-[#629924]" /> : <VolumeX className="w-4 h-4 text-[#8c8a87]" />}
+            {voiceEnabled ? <Volume2 className="w-4 h-4 text-[#16a34a]" /> : <VolumeX className="w-4 h-4 text-[#7f8b9c]" />}
           </button>
         </div>
       </div>
 
-      <p className="mt-3 text-sm leading-relaxed text-[#eae8e4]">
+      <p className="mt-3 text-sm leading-relaxed text-[#f3f4f6]">
         {classMeta && (
           <span
             className="font-mono-tabular font-semibold mr-2"

@@ -254,14 +254,14 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
   if (!user) {
     return (
       <div className="max-w-[780px] mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="rounded-xl bg-[#262421] border border-white/10 p-6 sm:p-8 space-y-5">
+        <div className="rounded-xl bg-[#161b23] border border-white/10 p-6 sm:p-8 space-y-5">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#629924]">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#16a34a]">
               <Users className="w-4 h-4" />
               Online Multiplayer · Firebase chessmate-d6d99
             </div>
-            <h1 className="text-2xl font-bold text-[#eae8e4]">Play Friends & Climb the Leaderboard</h1>
-            <p className="text-sm text-[#bababa] leading-relaxed">
+            <h1 className="text-2xl font-bold text-[#f3f4f6]">Play Friends & Climb the Leaderboard</h1>
+            <p className="text-sm text-[#b6c0ce] leading-relaxed">
               ChessMate stays 100% playable offline without login. Sign in only when you want live online games, cloud PGN saves, and leaderboard rankings.
             </p>
           </div>
@@ -270,7 +270,7 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#629924] hover:bg-[#71ab2c] text-white text-sm font-semibold cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-semibold cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
               Google Sign-In
@@ -294,7 +294,7 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
           </div>
 
           {showPhoneForm && (
-            <div className="rounded-lg bg-[#161512] border border-white/10 p-4 space-y-3">
+            <div className="rounded-lg bg-[#0e1116] border border-white/10 p-4 space-y-3">
               <div id="recaptcha-container" />
               {!confirmation ? (
                 <div className="flex gap-2">
@@ -303,12 +303,12 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
                     placeholder="+919876543210"
-                    className="flex-1 px-3 py-2 rounded bg-[#262421] border border-white/10 text-xs text-white"
+                    className="flex-1 px-3 py-2 rounded bg-[#161b23] border border-white/10 text-xs text-white"
                   />
                   <button
                     type="button"
                     onClick={handleSendOtp}
-                    className="px-4 py-2 rounded bg-[#629924] text-white text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded bg-[#16a34a] text-white text-xs font-semibold cursor-pointer"
                   >
                     Send OTP
                   </button>
@@ -320,12 +320,12 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="Enter 6-digit OTP"
-                    className="flex-1 px-3 py-2 rounded bg-[#262421] border border-white/10 text-xs text-white"
+                    className="flex-1 px-3 py-2 rounded bg-[#161b23] border border-white/10 text-xs text-white"
                   />
                   <button
                     type="button"
                     onClick={handleVerifyOtp}
-                    className="px-4 py-2 rounded bg-[#629924] text-white text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded bg-[#16a34a] text-white text-xs font-semibold cursor-pointer"
                   >
                     Verify
                   </button>
@@ -335,7 +335,7 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
           )}
 
           {errorMsg && <p className="text-xs text-amber-300 leading-relaxed">{errorMsg}</p>}
-          {statusMsg && <p className="text-xs text-[#629924]">{statusMsg}</p>}
+          {statusMsg && <p className="text-xs text-[#16a34a]">{statusMsg}</p>}
         </div>
       </div>
     );
@@ -343,15 +343,15 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#262421] border border-white/8 px-4 py-3">
-        <div className="text-xs text-[#eae8e4]">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#161b23] border border-white/8 px-4 py-3">
+        <div className="text-xs text-[#f3f4f6]">
           Signed in as <span className="font-semibold text-white">{user.displayName || (user.isAnonymous ? 'Guest Player' : user.phoneNumber || 'Player')}</span>
-          <span className="text-[#8c8a87] ml-2">· Connected to chessmate-d6d99</span>
+          <span className="text-[#7f8b9c] ml-2">· Connected to chessmate-d6d99</span>
         </div>
         <button
           type="button"
           onClick={() => signOutUser()}
-          className="inline-flex items-center gap-1.5 text-xs text-[#9b9995] hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs text-[#98a2b3] hover:text-white cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
           Sign out
@@ -360,11 +360,11 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
 
       {!room ? (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6">
-          <div className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-5">
-            <h1 className="text-lg font-bold text-[#eae8e4]">Create or Join a Live Match</h1>
+          <div className="rounded-lg bg-[#161b23] border border-white/8 p-5 space-y-5">
+            <h1 className="text-lg font-bold text-[#f3f4f6]">Create or Join a Live Match</h1>
 
             <div className="space-y-2">
-              <label className="text-xs text-[#9b9995]">Time Control (minutes)</label>
+              <label className="text-xs text-[#98a2b3]">Time Control (minutes)</label>
               <div className="grid grid-cols-4 gap-2">
                 {TIME_CONTROLS.map((tc) => (
                   <button
@@ -373,8 +373,8 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
                     onClick={() => setTimeControl(tc)}
                     className={`py-2.5 rounded-md border font-mono-tabular text-xs font-semibold cursor-pointer ${
                       timeControl === tc
-                        ? 'bg-[#629924]/20 border-[#629924] text-white'
-                        : 'bg-[#161512] border-white/8 text-[#bababa]'
+                        ? 'bg-[#16a34a]/20 border-[#16a34a] text-white'
+                        : 'bg-[#0e1116] border-white/8 text-[#b6c0ce]'
                     }`}
                   >
                     {tc} min
@@ -386,20 +386,20 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
             <button
               type="button"
               onClick={handleCreateRoom}
-              className="w-full py-3 rounded-lg bg-[#629924] hover:bg-[#71ab2c] text-white text-sm font-semibold cursor-pointer"
+              className="w-full py-3 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-semibold cursor-pointer"
             >
               Create Friend Invite Room
             </button>
 
             <div className="pt-3 border-t border-white/8 space-y-2">
-              <label className="text-xs text-[#9b9995]">Have an invite code?</label>
+              <label className="text-xs text-[#98a2b3]">Have an invite code?</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={inviteInput}
                   onChange={(e) => setInviteInput(e.target.value.toUpperCase())}
                   placeholder="Enter 6-letter code"
-                  className="flex-1 px-3 py-2 rounded bg-[#161512] border border-white/10 text-xs font-mono-tabular text-white"
+                  className="flex-1 px-3 py-2 rounded bg-[#0e1116] border border-white/10 text-xs font-mono-tabular text-white"
                 />
                 <button
                   type="button"
@@ -412,29 +412,29 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
             </div>
 
             {errorMsg && <p className="text-xs text-amber-300 leading-relaxed">{errorMsg}</p>}
-            {statusMsg && <p className="text-xs text-[#629924]">{statusMsg}</p>}
+            {statusMsg && <p className="text-xs text-[#16a34a]">{statusMsg}</p>}
           </div>
 
           {/* Leaderboard */}
-          <div className="rounded-lg bg-[#262421] border border-white/8 p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#eae8e4]">
+          <div className="rounded-lg bg-[#161b23] border border-white/8 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#f3f4f6]">
               <Trophy className="w-4 h-4 text-[#f7c631]" />
               Leaderboard
             </div>
             {leaderboard.length === 0 ? (
-              <p className="text-xs text-[#8c8a87]">No ranked players yet — play a game to appear here!</p>
+              <p className="text-xs text-[#7f8b9c]">No ranked players yet — play a game to appear here!</p>
             ) : (
               <div className="space-y-1.5 text-xs">
                 {leaderboard.map((row, idx) => (
                   <div
                     key={row.uid}
-                    className="flex items-center justify-between px-3 py-2 rounded bg-[#161512]"
+                    className="flex items-center justify-between px-3 py-2 rounded bg-[#0e1116]"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono-tabular text-[#8c8a87] w-5">#{idx + 1}</span>
-                      <span className="text-[#eae8e4] truncate">{row.displayName}</span>
+                      <span className="font-mono-tabular text-[#7f8b9c] w-5">#{idx + 1}</span>
+                      <span className="text-[#f3f4f6] truncate">{row.displayName}</span>
                     </div>
-                    <span className="font-mono-tabular font-semibold text-[#629924]">{row.rating}</span>
+                    <span className="font-mono-tabular font-semibold text-[#16a34a]">{row.rating}</span>
                   </div>
                 ))}
               </div>
@@ -445,10 +445,10 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
           <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-2">
             <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-semibold text-[#eae8e4]">
+              <span className="font-semibold text-[#f3f4f6]">
                 {myColor === 'b' ? room.whiteName : room.blackName || 'Waiting for opponent…'}
               </span>
-              <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#262421] text-[#eae8e4]">
+              <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#161b23] text-[#f3f4f6]">
                 {formatClock(myColor === 'b' ? room.whiteMs : room.blackMs)}
               </span>
             </div>
@@ -466,19 +466,19 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
             />
 
             <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-semibold text-[#eae8e4]">
+              <span className="font-semibold text-[#f3f4f6]">
                 {myColor === 'b' ? room.blackName : room.whiteName} (You)
               </span>
-              <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#262421] text-[#629924]">
+              <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#161b23] text-[#16a34a]">
                 {formatClock(myColor === 'b' ? room.blackMs : room.whiteMs)}
               </span>
             </div>
           </div>
 
           <div className="flex flex-col gap-4 w-full">
-            <div className="rounded-lg bg-[#262421] border border-white/10 p-4 space-y-3">
+            <div className="rounded-lg bg-[#161b23] border border-white/10 p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#9b9995]">Room Invite Code</span>
+                <span className="text-[#98a2b3]">Room Invite Code</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -486,14 +486,14 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
                     setCopiedCode(true);
                     window.setTimeout(() => setCopiedCode(false), 1200);
                   }}
-                  className="inline-flex items-center gap-1 font-mono-tabular font-bold text-[#629924] cursor-pointer"
+                  className="inline-flex items-center gap-1 font-mono-tabular font-bold text-[#16a34a] cursor-pointer"
                 >
                   {room.inviteCode}
                   <Copy className="w-3.5 h-3.5" />
                   {copiedCode ? 'Copied' : ''}
                 </button>
               </div>
-              <div className="text-xs text-[#eae8e4]">
+              <div className="text-xs text-[#f3f4f6]">
                 Status: <span className="font-semibold text-white capitalize">{room.status}</span>
                 {room.winner && ` · Winner: ${room.winner === 'draw' ? 'Draw' : room.winner === 'w' ? 'White' : 'Black'}`}
               </div>
@@ -522,16 +522,16 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
             </div>
 
             {/* Live Chat */}
-            <div className="rounded-lg bg-[#262421] border border-white/10 p-4 flex flex-col gap-3">
-              <h2 className="text-xs font-semibold text-[#eae8e4]">Live Game Chat</h2>
+            <div className="rounded-lg bg-[#161b23] border border-white/10 p-4 flex flex-col gap-3">
+              <h2 className="text-xs font-semibold text-[#f3f4f6]">Live Game Chat</h2>
               <div className="h-[180px] overflow-y-auto chess-scroll space-y-1.5 text-xs">
                 {chatMessages.length === 0 ? (
-                  <p className="text-[#7a7875] text-center py-8">Say good luck!</p>
+                  <p className="text-[#667085] text-center py-8">Say good luck!</p>
                 ) : (
                   chatMessages.map((m) => (
-                    <div key={m.id} className="bg-[#161512] rounded px-2.5 py-1.5">
-                      <span className="font-semibold text-[#629924] mr-1.5">{m.name}:</span>
-                      <span className="text-[#eae8e4]">{m.text}</span>
+                    <div key={m.id} className="bg-[#0e1116] rounded px-2.5 py-1.5">
+                      <span className="font-semibold text-[#16a34a] mr-1.5">{m.name}:</span>
+                      <span className="text-[#f3f4f6]">{m.text}</span>
                     </div>
                   ))
                 )}
@@ -543,12 +543,12 @@ export function OnlineView({ settings, user, onGameSaved }: OnlineViewProps) {
                   onChange={(e) => setChatText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
                   placeholder="Type a message…"
-                  className="flex-1 px-2.5 py-1.5 rounded bg-[#161512] border border-white/10 text-xs text-white"
+                  className="flex-1 px-2.5 py-1.5 rounded bg-[#0e1116] border border-white/10 text-xs text-white"
                 />
                 <button
                   type="button"
                   onClick={handleSendChat}
-                  className="px-3 py-1.5 rounded bg-[#629924] text-white cursor-pointer"
+                  className="px-3 py-1.5 rounded bg-[#16a34a] text-white cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>

@@ -234,13 +234,13 @@ export function PuzzlesView({
     const c = new Chess(chessRef.current.fen());
     const mv = c.move(expected);
     if (!mv) return;
-    setArrows([{ from: mv.from, to: mv.to, color: '#629924' }]);
+    setArrows([{ from: mv.from, to: mv.to, color: '#16a34a' }]);
     setCoachMsg({
       id: `puz-hint-${Date.now()}`,
       title: `Hint · Move from ${mv.from}`,
       text: `Try the piece on ${mv.from} toward ${mv.to}.`,
       tone: 'tip',
-      arrows: [{ from: mv.from, to: mv.to, color: '#629924' }],
+      arrows: [{ from: mv.from, to: mv.to, color: '#16a34a' }],
       timestamp: Date.now(),
     });
   };
@@ -264,19 +264,19 @@ export function PuzzlesView({
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4">
-      <div className="rounded-lg bg-[#262421] border border-white/8 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-lg bg-[#161b23] border border-white/8 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#f7c631]">
             <Zap className="w-4 h-4" />
             Puzzle Rush (3 min · 3 strikes)
           </span>
-          <span className="font-mono-tabular text-[#d8d6d2]">
+          <span className="font-mono-tabular text-[#e2e8f0]">
             Score {rushScore} · Best {rushBest} · Strikes {rushStrikes}/3
           </span>
         </div>
         {rushActive ? (
           <div className="flex items-center gap-2">
-            <span className="font-mono-tabular text-sm font-bold text-white bg-[#161512] px-2.5 py-1 rounded">
+            <span className="font-mono-tabular text-sm font-bold text-white bg-[#0e1116] px-2.5 py-1 rounded">
               {rushClock}
             </span>
             <button
@@ -301,9 +301,9 @@ export function PuzzlesView({
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
-          <div className="flex items-center justify-between text-xs text-[#bababa]">
+          <div className="flex items-center justify-between text-xs text-[#b6c0ce]">
             <div>
-              <span className="text-sm font-semibold text-[#eae8e4] mr-2">
+              <span className="text-sm font-semibold text-[#f3f4f6] mr-2">
                 {activePuzzle.title}
               </span>
               <span className="font-mono-tabular">
@@ -354,7 +354,7 @@ export function PuzzlesView({
               <button
                 type="button"
                 onClick={nextPuzzle}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold cursor-pointer"
               >
                 Next Puzzle
                 <ArrowRight className="w-4 h-4" />
@@ -364,7 +364,7 @@ export function PuzzlesView({
                 <button
                   type="button"
                   onClick={handleHint}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#262421] hover:bg-[#303039] border border-white/8 text-xs text-[#eae8e4] cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#161b23] hover:bg-[#303039] border border-white/8 text-xs text-[#f3f4f6] cursor-pointer"
                 >
                   <Lightbulb className="w-3.5 h-3.5 text-[#f7c631]" />
                   Hint
@@ -372,7 +372,7 @@ export function PuzzlesView({
                 <button
                   type="button"
                   onClick={() => loadPuzzle(activePuzzle)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#262421] hover:bg-[#303039] border border-white/8 text-xs text-[#eae8e4] cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#161b23] hover:bg-[#303039] border border-white/8 text-xs text-[#f3f4f6] cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Retry
@@ -380,7 +380,7 @@ export function PuzzlesView({
                 <button
                   type="button"
                   onClick={nextPuzzle}
-                  className="px-3 py-2.5 rounded-md bg-[#262421] hover:bg-[#303039] border border-white/8 text-xs text-[#bababa] cursor-pointer"
+                  className="px-3 py-2.5 rounded-md bg-[#161b23] hover:bg-[#303039] border border-white/8 text-xs text-[#b6c0ce] cursor-pointer"
                 >
                   Skip
                 </button>
@@ -388,29 +388,29 @@ export function PuzzlesView({
             )}
           </div>
 
-          <div className="rounded-lg bg-[#262421] border border-white/8 p-4 grid grid-cols-3 gap-3 text-center">
+          <div className="rounded-lg bg-[#161b23] border border-white/8 p-4 grid grid-cols-3 gap-3 text-center">
             <div>
-              <div className="font-mono-tabular text-lg font-semibold text-[#eae8e4]">
+              <div className="font-mono-tabular text-lg font-semibold text-[#f3f4f6]">
                 {stats.estimatedRating}
               </div>
-              <div className="text-[11px] text-[#8c8a87]">Puzzle Rating</div>
+              <div className="text-[11px] text-[#7f8b9c]">Puzzle Rating</div>
             </div>
             <div>
-              <div className="font-mono-tabular text-lg font-semibold text-[#629924]">
+              <div className="font-mono-tabular text-lg font-semibold text-[#16a34a]">
                 {stats.solvedIds.length}
               </div>
-              <div className="text-[11px] text-[#8c8a87]">Solved</div>
+              <div className="text-[11px] text-[#7f8b9c]">Solved</div>
             </div>
             <div>
               <div className="font-mono-tabular text-lg font-semibold text-[#f7c631]">
                 {stats.bestStreak}
               </div>
-              <div className="text-[11px] text-[#8c8a87]">Best Streak</div>
+              <div className="text-[11px] text-[#7f8b9c]">Best Streak</div>
             </div>
           </div>
 
-          <div className="rounded-lg bg-[#262421] border border-white/8 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#eae8e4]">
+          <div className="rounded-lg bg-[#161b23] border border-white/8 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-white/8 text-xs font-medium text-[#f3f4f6]">
               Tactical Queue
             </div>
             <div className="max-h-[260px] overflow-y-auto chess-scroll divide-y divide-white/6">
@@ -425,11 +425,11 @@ export function PuzzlesView({
                       loadPuzzle(p);
                     }}
                     className={`w-full flex items-center justify-between px-4 py-2.5 text-left text-xs transition-colors cursor-pointer ${
-                      i === index ? 'bg-[#629924]/12 text-white' : 'hover:bg-white/4 text-[#d8d6d2]'
+                      i === index ? 'bg-[#16a34a]/12 text-white' : 'hover:bg-white/4 text-[#e2e8f0]'
                     }`}
                   >
                     <span className="truncate">{p.title}</span>
-                    <span className="font-mono-tabular text-[11px] text-[#8c8a87] shrink-0 ml-2">
+                    <span className="font-mono-tabular text-[11px] text-[#7f8b9c] shrink-0 ml-2">
                       {isSolved ? 'Solved · ' : ''}{p.rating}
                     </span>
                   </button>

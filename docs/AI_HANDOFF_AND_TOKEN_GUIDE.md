@@ -64,7 +64,7 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `5.0.0` (Official Lichess Chessground Board + Authentic Lichess Dark Theme + 3-Column Lobby + Studio Editorial Coach Portraits)
+- **Current Version**: `6.0.0` (Zero-Account Lumichess/Audit Chess Studio + Chess.com & Lichess Public Importer + 6-Axis Radar Profile + Official Lichess Chessground)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate`
 - **Firebase Project**: `chessmate-d6d99` (Firestore DB: `ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`, rules deployed via `/firestore.rules`)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
@@ -83,20 +83,22 @@
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
 | `.github/workflows/deploy.yml` | GitHub Pages backup web deployment workflow |
 | `.github/workflows/deploy-firebase.yml` | Auto-deploy Firebase Hosting, Firestore & RTDB rules via GitHub Secret |
-| `src/index.css` | Authentic Lichess dark palette (`#161512`/`#262421`/`#629924`) + official `chessground` CSS imports |
+| `src/index.css` | Clean Lumichess-inspired dark studio palette (`#0e1116`/`#161b23`/`#16a34a`) + official `chessground` CSS imports |
 | `src/components/ChessBoard.tsx` | Official open-source Lichess `chessground` v9.2.1 wrapper (CBurnett pieces, animations, arrows, 20 themes, eval bar, badges) |
 | `src/components/CoachAvatar.tsx` | Studio editorial portraits (`src/assets/images/coach_*.jpg`) with subtle mood rings & monogram fallback |
-| `src/views/HomeView.tsx` | Authentic Lichess 3-column lobby (mode menu, live Chessground preview board, 3×3 Quick Pairing grid) |
+| `src/components/RadarChart.tsx` | Zero-dependency 6-axis Player Profile Radar chart (Opening, Tactics, Attack, Endgame, Control, Accuracy) |
+| `src/services/lichessService.ts` | Free public APIs (no key, no account): Lichess games/cloud-eval/explorer/daily puzzle + Chess.com PubAPI games |
+| `src/views/HomeView.tsx` | Zero-account studio hero with instant Chess.com/Lichess username importer, live board, Coach strip & 2×2 core modes |
 | `src/views/PlayView.tsx` | Play vs Bot, Train With Coach (pause-every-move verdicts), live clocks, Draw/Takeback/Resign |
 | `src/views/PuzzlesView.tsx` | Lichess Daily Puzzle + Offline Bank + 3-min/3-strike Puzzle Rush |
 | `src/views/OnlineView.tsx` | Firebase Auth (Google/Guest/+91 Phone OTP), invite rooms, clocks, chat, leaderboard |
 | `src/views/LessonsView.tsx` | 18 Dr. Wolf-style lessons + embedded Tactics Puzzles & Rush |
-| `src/views/ReviewView.tsx` | Chess.com-style Game Review (accuracy/ratings, phase breakdown, 10-tier badges, auto-play) |
+| `src/views/ReviewView.tsx` | Unlimited Chess.com/Lichess game review (accuracy, phase breakdown, plain-word coaching, Retry Mistakes) |
 | `src/views/OpeningsView.tsx` | Personal Opening Generator (Aggressive/Safe/Surprise) + Lichess Explorer + Export PGN |
 | `src/views/AnalysisView.tsx` | Free offline + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
-| `src/views/ProfileView.tsx` | Playstyle DNA, 20 board themes, 10 piece sets, coach voice/avatar/personality settings |
+| `src/views/ProfileView.tsx` | 6-axis Radar Profile, blind spots, 20 board themes, 10 piece sets, coach voice/avatar/personality settings |
 | `src/views/LegalView.tsx` | Privacy Policy, Terms of Service, and Play Store mandatory Delete Account |
-| `src/App.tsx` | ErrorBoundary, OnboardingModal, 54px Lichess top bar with underline tabs, mobile bottom nav & `v5.0` footer |
+| `src/App.tsx` | ErrorBoundary, non-blocking onboarding, 56px studio top bar, mobile bottom nav & `v6.0` footer |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | Locked rules + auto-updated handoff & token guide |
 
 ---
@@ -104,6 +106,11 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-25 — v6.0.0 (Zero-Account Lumichess / Audit Chess Studio + Chess.com Import + 6-Axis Radar Profile)**
+  - Researched Lumichess, Audit Chess, Chessigma, Noctie, and Lichess: removed the blocking startup onboarding modal so every feature (review, Retry Mistakes, lessons, bots, analysis) opens immediately with **zero account required**.
+  - Added `fetchChessComUserGames()` (official free Chess.com PubAPI, no key/account) alongside `fetchLichessUserGames()` in `src/services/lichessService.ts` and wired a `Chess.com | Lichess` instant search bar directly on `HomeView.tsx` and `ReviewView.tsx` (plus 1-click Opera Game demo).
+  - Created `src/components/RadarChart.tsx` (zero-dependency 6-axis Player Profile Radar inspired by Lumichess/Aimchess) inside `ProfileView.tsx`.
+  - Unified all views to a crisp minimalist dark studio palette (`#0e1116`/`#161b23`/`#1e2430`/`#16a34a`) while retaining the official Lichess `chessground` board and studio editorial coach portraits. Verified `compile_applet` + `lint_applet` pass cleanly.
 - **2026-12-25 — v5.0.0 (Official Lichess Chessground Rebuild + Authentic Lichess Dark Theme + Studio Coach Portraits)**
   - Installed the official open-source Lichess **`chessground`** (`v9.2.1`) package and rebuilt `src/components/ChessBoard.tsx` on top of it (silky piece animations, real CBurnett pieces, built-in right-click arrows/circles, all 20 custom board themes, 10 piece sets, eval bar, promotion picker, and move badges).
   - Replaced cartoon SVG avatars in `src/components/CoachAvatar.tsx` with 4 generated studio editorial portraits (`coach_wolf`, `coach_gm`, `coach_friendly`, `coach_robot`) with subtle mood rings.

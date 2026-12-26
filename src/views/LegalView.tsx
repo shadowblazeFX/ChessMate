@@ -27,16 +27,16 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
   return (
     <div className="max-w-[820px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-2 text-lg font-bold text-[#eae8e4]">
-          <ShieldCheck className="w-5 h-5 text-[#629924]" />
+        <div className="inline-flex items-center gap-2 text-lg font-bold text-[#f3f4f6]">
+          <ShieldCheck className="w-5 h-5 text-[#16a34a]" />
           Legal & Account Controls
         </div>
-        <div className="flex gap-1 bg-[#262421] p-1 rounded-lg border border-white/8">
+        <div className="flex gap-1 bg-[#161b23] p-1 rounded-lg border border-white/8">
           <button
             type="button"
             onClick={() => setSection('privacy')}
             className={`px-3 py-1.5 text-xs rounded-md cursor-pointer ${
-              section === 'privacy' ? 'bg-[#629924] text-white font-semibold' : 'text-[#bababa]'
+              section === 'privacy' ? 'bg-[#16a34a] text-white font-semibold' : 'text-[#b6c0ce]'
             }`}
           >
             Privacy Policy
@@ -45,7 +45,7 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
             type="button"
             onClick={() => setSection('terms')}
             className={`px-3 py-1.5 text-xs rounded-md cursor-pointer ${
-              section === 'terms' ? 'bg-[#629924] text-white font-semibold' : 'text-[#bababa]'
+              section === 'terms' ? 'bg-[#16a34a] text-white font-semibold' : 'text-[#b6c0ce]'
             }`}
           >
             Terms of Service
@@ -54,8 +54,8 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
       </div>
 
       {section === 'privacy' ? (
-        <article className="rounded-lg bg-[#262421] border border-white/8 p-6 space-y-3 text-xs leading-relaxed text-[#cfcdc9]">
-          <h1 className="text-base font-bold text-[#eae8e4]">ChessMate Privacy Policy</h1>
+        <article className="rounded-lg bg-[#161b23] border border-white/8 p-6 space-y-3 text-xs leading-relaxed text-[#cbd5e1]">
+          <h1 className="text-base font-bold text-[#f3f4f6]">ChessMate Privacy Policy</h1>
           <p>Effective date: December 2026. ChessMate is free, open-source (MIT License), and built to run offline-first.</p>
           <p><strong className="text-white">Offline Data:</strong> Games, opening mastery, lesson progress, and board preferences are stored locally in your browser/device storage. No account is required for offline play or coaching.</p>
           <p><strong className="text-white">Online Accounts (Firebase):</strong> If you optionally sign in with Google, Guest, or Phone OTP for online games, we store only your display name, public ratings, final game PGNs, and puzzle counts in Firebase (`chessmate-d6d99`). Private contact fields (`email`, `phoneNumber`) are strictly owner-only. Temporary live game nodes are deleted after games finish.</p>
@@ -63,8 +63,8 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
           <p><strong className="text-white">Account Deletion:</strong> You can permanently delete your cloud account and local data anytime below, meeting Google Play Store requirements.</p>
         </article>
       ) : (
-        <article className="rounded-lg bg-[#262421] border border-white/8 p-6 space-y-3 text-xs leading-relaxed text-[#cfcdc9]">
-          <h1 className="text-base font-bold text-[#eae8e4]">ChessMate Terms of Service</h1>
+        <article className="rounded-lg bg-[#161b23] border border-white/8 p-6 space-y-3 text-xs leading-relaxed text-[#cbd5e1]">
+          <h1 className="text-base font-bold text-[#f3f4f6]">ChessMate Terms of Service</h1>
           <p>ChessMate is provided free and open-source under the MIT License without warranty of any kind.</p>
           <p>Play fairly in online matches. Abusive chat, rating manipulation, or automated engine use during rated human games is not allowed.</p>
           <p>Open-source credits: `chess.js`, CBurnett-style SVG vector pieces, Capacitor, and optional keyless Lichess public APIs.</p>
@@ -72,9 +72,9 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
       )}
 
       {/* Mandatory Play Store Delete Account Option */}
-      <section className="rounded-lg bg-[#262421] border border-red-400/25 p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-[#eae8e4]">Delete Account & Data</h2>
-        <p className="text-xs text-[#bababa]">
+      <section className="rounded-lg bg-[#161b23] border border-red-400/25 p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-[#f3f4f6]">Delete Account & Data</h2>
+        <p className="text-xs text-[#b6c0ce]">
           {user
             ? 'Permanently delete your Firebase account, saved cloud games, leaderboard entry, and local device data.'
             : 'You are playing offline. Use this button to wipe all locally saved games, lessons, and preferences.'}
@@ -106,7 +106,7 @@ export function LegalView({ user, onResetAllData }: LegalViewProps) {
             </button>
           </div>
         )}
-        {status && <p className="text-xs text-[#629924]">{status}</p>}
+        {status && <p className="text-xs text-[#16a34a]">{status}</p>}
       </section>
     </div>
   );

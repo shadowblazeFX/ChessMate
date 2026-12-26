@@ -164,6 +164,88 @@ export async function fetchLichessUserGames(username: string, max = 12): Promise
   return games;
 }
 
+/**
+ * Fetch recent public games for any Chess.com username using the official free PubAPI
+ * (no API key, no account required).
+ */
+export async function fetchChessComUserGames(username: string, max = 12): Promise<SavedGame[]> {
+  const clean = username.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!clean) return [];
+
+  const archivesRes = await fetchWithTimeout(
+    `https://api.chess.com/pub/player/${encodeURIComponent(clean)}/games/archives`,
+    {},
+    6500,
+  );
+  if (!archivesRes.ok) {
+    throw new Error(
+      archivesRes.status === 404
+        ? `Chess.com user "${clean}" was not found.`
+        : 'Could not reach Chess.com right now.',
+    );
+  }
+
+  const archivesData = await archivesRes.json();
+  const archives: string[] = Array.isArray(archivesData?.archives) ? archivesData.archives : [];
+  if (archives.length === 0) return [];
+
+  const collected: SavedGame[] = [];
+  // Read newest archive first (and previous month if needed)
+  for (let i = archives.length - 1; i >= 0 && collected.length < max; i--) {
+    const monthRes = await fetchWithTimeout(archives[i], {}, 7000);
+    if (!monthRes.ok) continue;
+    const monthData = await monthRes.json();
+    const rawGames: Array<Record<string, unknown>> = Array.isArray(monthData?.games) ? monthData.games : [];
+
+    for (let j = rawGames.length - 1; j >= 0 && collected.length < max; j--) {
+      const g = rawGames[j];
+      const pgn = typeof g.pgn === 'string' ? g.pgn : '';
+      if (!pgn || g.rules !== 'chess') continue;
+
+      const whiteObj = (g.white as { username?: string; result?: string }) ?? {};
+      const blackObj = (g.black as { username?: string; result?: string }) ?? {};
+      const whiteName = whiteObj.username ?? 'White';
+      const blackName = blackObj.username ?? 'Black';
+      const isWhite = whiteName.toLowerCase() === clean;
+      const playerColor: PieceColor = isWhite ? 'w' : 'b';
+
+      let result: SavedGame['result'] = '1/2-1/2';
+      if (whiteObj.result === 'win') result = '1-0';
+      else if (blackObj.result === 'win') result = '0-1';
+
+      // Extract ECO opening name from PGN header or eco URL
+      let openingName = 'Standard Game';
+      const ecoUrlMatch = pgn.match(/\[ECOUrl\s+"https:\/\/www\.chess\.com\/openings\/([^"]+)"\]/);
+      if (ecoUrlMatch) {
+        openingName = ecoUrlMatch[1]
+          .split('-')
+          .slice(0, 4)
+          .join(' ')
+          .replace(/\b\d+\b/g, '')
+          .trim() || 'Standard Game';
+      }
+
+      const endTime = typeof g.end_time === 'number' ? new Date(g.end_time * 1000).toLocaleDateString() : 'Recent';
+      const movesApprox = Math.max(0, (pgn.replace(/\{[^}]*\}/g, '').match(/\d+\./g) ?? []).length * 2);
+
+      collected.push({
+        id: `chesscom-${String(g.uuid ?? `${i}-${j}`)}`,
+        date: endTime,
+        whiteName,
+        blackName,
+        playerColor,
+        result,
+        pgn,
+        openingName,
+        movesCount: movesApprox,
+        source: 'pgn',
+      });
+    }
+  }
+
+  return collected;
+}
+
 export async function fetchLichessDailyPuzzle(): Promise<ChessPuzzle | null> {
   try {
     const res = await fetchWithTimeout('https://lichess.org/api/puzzle/daily', {}, 5000);

@@ -220,7 +220,7 @@ export function LessonsView({
     const c = new Chess(activeStep.fen);
     const mv = c.move(primary);
     if (!mv) return;
-    setArrows([{ from: mv.from, to: mv.to, color: '#629924' }]);
+    setArrows([{ from: mv.from, to: mv.to, color: '#16a34a' }]);
     setShowAnswerArrow(true);
     setCoachMsg({
       id: `l-show-${Date.now()}`,
@@ -243,7 +243,7 @@ export function LessonsView({
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
       {/* Academy Sub-Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-[#262421] rounded-lg border border-white/8 overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-[#161b23] rounded-lg border border-white/8 overflow-x-auto">
           {[
             { id: 'all' as const, label: 'All Lessons' },
             { id: 'opening' as const, label: 'Opening' },
@@ -263,8 +263,8 @@ export function LessonsView({
               }}
               className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                 filter === tab.id
-                  ? 'bg-[#629924] text-white font-semibold'
-                  : 'text-[#bababa] hover:text-white'
+                  ? 'bg-[#16a34a] text-white font-semibold'
+                  : 'text-[#b6c0ce] hover:text-white'
               }`}
             >
               {tab.id === 'puzzles' && <Puzzle className="w-3.5 h-3.5" />}
@@ -273,13 +273,13 @@ export function LessonsView({
           ))}
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-[#bababa] font-mono-tabular">
+        <div className="flex items-center gap-3 text-xs text-[#b6c0ce] font-mono-tabular">
           <span>
             {completedLessons.length} / {CHESS_LESSONS.length} lessons done ({completedPct}%)
           </span>
-          <div className="w-24 h-2 rounded-full bg-[#262421] overflow-hidden">
+          <div className="w-24 h-2 rounded-full bg-[#161b23] overflow-hidden">
             <div
-              className="h-full bg-[#629924] transition-all duration-300"
+              className="h-full bg-[#16a34a] transition-all duration-300"
               style={{ width: `${completedPct}%` }}
             />
           </div>
@@ -301,17 +301,17 @@ export function LessonsView({
           <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
-                <span className="text-sm font-semibold text-[#eae8e4] mr-2">
+                <span className="text-sm font-semibold text-[#f3f4f6] mr-2">
                   {activeLesson.title}
                 </span>
-                <span className="text-[#8c8a87]">
+                <span className="text-[#7f8b9c]">
                   {CATEGORY_LABELS[activeLesson.category]} · {activeLesson.level} · Step {stepIdx + 1}/{activeLesson.steps.length}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => loadLessonStep(activeLesson, stepIdx, false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#262421] hover:bg-[#303038] text-[#d8d6d2] border border-white/8 cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#161b23] hover:bg-[#303038] text-[#e2e8f0] border border-white/8 cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3 h-3" />
                 Reset
@@ -331,8 +331,8 @@ export function LessonsView({
               onMove={handleLessonMove}
             />
 
-            <div className="rounded-lg bg-[#262421] border border-white/8 px-4 py-3 text-xs text-[#cfcdc9]">
-              <span className="text-[#eae8e4] font-semibold">Key Takeaway: </span>
+            <div className="rounded-lg bg-[#161b23] border border-white/8 px-4 py-3 text-xs text-[#cbd5e1]">
+              <span className="text-[#f3f4f6] font-semibold">Key Takeaway: </span>
               {activeLesson.takeaway}
             </div>
           </div>
@@ -360,7 +360,7 @@ export function LessonsView({
               <button
                 type="button"
                 onClick={nextLesson}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-sm font-semibold cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-semibold cursor-pointer"
               >
                 Next Lesson
                 <ArrowRight className="w-4 h-4" />
@@ -369,7 +369,7 @@ export function LessonsView({
               <button
                 type="button"
                 onClick={() => loadLessonStep(activeLesson, stepIdx + 1, true)}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-sm font-semibold cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-semibold cursor-pointer"
               >
                 Continue to Step {stepIdx + 2}
                 <ArrowRight className="w-4 h-4" />
@@ -379,7 +379,7 @@ export function LessonsView({
                 <button
                   type="button"
                   onClick={handleHint}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#262421] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#eae8e4] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#161b23] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#f3f4f6] cursor-pointer"
                 >
                   <Lightbulb className="w-3.5 h-3.5 text-[#f7c631]" />
                   Hint
@@ -387,22 +387,22 @@ export function LessonsView({
                 <button
                   type="button"
                   onClick={handleShowMove}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#262421] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#eae8e4] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#161b23] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#f3f4f6] cursor-pointer"
                 >
-                  <Eye className="w-3.5 h-3.5 text-[#629924]" />
+                  <Eye className="w-3.5 h-3.5 text-[#16a34a]" />
                   {showAnswerArrow ? 'Arrow Shown' : 'Show Move'}
                 </button>
               </div>
             )}
 
             {/* Curriculum List */}
-            <div className="rounded-lg bg-[#262421] border border-white/8 overflow-hidden">
-              <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between text-xs font-semibold text-[#eae8e4]">
+            <div className="rounded-lg bg-[#161b23] border border-white/8 overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between text-xs font-semibold text-[#f3f4f6]">
                 <span className="inline-flex items-center gap-2">
-                  <GraduationCap className="w-4 h-4 text-[#629924]" />
+                  <GraduationCap className="w-4 h-4 text-[#16a34a]" />
                   Dr. Wolf Curriculum
                 </span>
-                <span className="font-mono-tabular text-[#8c8a87]">{filteredLessons.length} lessons</span>
+                <span className="font-mono-tabular text-[#7f8b9c]">{filteredLessons.length} lessons</span>
               </div>
               <div className="max-h-[410px] overflow-y-auto chess-scroll divide-y divide-white/6">
                 {filteredLessons.map((lesson) => {
@@ -414,19 +414,19 @@ export function LessonsView({
                       type="button"
                       onClick={() => loadLessonStep(lesson, 0, true)}
                       className={`w-full flex items-start justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer ${
-                        isActive ? 'bg-[#629924]/12' : 'hover:bg-white/4'
+                        isActive ? 'bg-[#16a34a]/12' : 'hover:bg-white/4'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-medium text-[#eae8e4] truncate">
+                        <div className="text-xs font-medium text-[#f3f4f6] truncate">
                           {lesson.title}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#8c8a87]">
+                        <div className="mt-0.5 text-[11px] text-[#7f8b9c]">
                           {CATEGORY_LABELS[lesson.category]} · {lesson.level} · {lesson.duration}
                         </div>
                       </div>
                       {isDone && (
-                        <CheckCircle2 className="w-4 h-4 text-[#629924] shrink-0 mt-0.5" />
+                        <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0 mt-0.5" />
                       )}
                     </button>
                   );

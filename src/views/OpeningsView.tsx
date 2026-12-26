@@ -261,14 +261,14 @@ export function OpeningsView({
     const clone = new Chess(chessRef.current.fen());
     const mv = clone.move(expectedSan);
     if (!mv) return;
-    setArrows([{ from: mv.from, to: mv.to, color: '#629924' }]);
+    setArrows([{ from: mv.from, to: mv.to, color: '#16a34a' }]);
     setMistakesInRun((m) => m + 1);
     setCoachMsg({
       id: `op-hint-${Date.now()}`,
       title: `Hint · ${expectedSan}`,
       text: `The book continuation here is ${expectedSan}.`,
       tone: 'tip',
-      arrows: [{ from: mv.from, to: mv.to, color: '#629924' }],
+      arrows: [{ from: mv.from, to: mv.to, color: '#16a34a' }],
       timestamp: Date.now(),
     });
   };
@@ -322,13 +322,13 @@ export function OpeningsView({
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4">
       {/* Personal Opening Generator */}
-      <div className="rounded-lg bg-[#262421] border border-white/8 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="rounded-lg bg-[#161b23] border border-white/8 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#629924]">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#16a34a]">
             <Sparkles className="w-3.5 h-3.5" />
             Personal Opening Generator
           </div>
-          <p className="text-xs text-[#cfcdc9]">
+          <p className="text-xs text-[#cbd5e1]">
             {genBanner || 'Pick your style to auto-select a recommended White + Black repertoire tailored to your games.'}
           </p>
         </div>
@@ -343,7 +343,7 @@ export function OpeningsView({
           <button
             type="button"
             onClick={() => handleGenerateRepertoire('safe')}
-            className="px-3 py-1.5 rounded-md bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold cursor-pointer"
+            className="px-3 py-1.5 rounded-md bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold cursor-pointer"
           >
             Safe
           </button>
@@ -361,12 +361,12 @@ export function OpeningsView({
         {/* Left: Board + Plans */}
         <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-1 bg-[#262421] rounded-lg border border-white/8">
+            <div className="flex items-center gap-1 p-1 bg-[#161b23] rounded-lg border border-white/8">
               <button
                 type="button"
                 onClick={() => startOpening(activeOpening, 'practice')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  mode === 'practice' ? 'bg-[#629924] text-white font-semibold' : 'text-[#bababa] hover:text-white'
+                  mode === 'practice' ? 'bg-[#16a34a] text-white font-semibold' : 'text-[#b6c0ce] hover:text-white'
                 }`}
               >
                 Memory Drill
@@ -375,7 +375,7 @@ export function OpeningsView({
                 type="button"
                 onClick={() => startOpening(activeOpening, 'explore')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  mode === 'explore' ? 'bg-[#629924] text-white font-semibold' : 'text-[#bababa] hover:text-white'
+                  mode === 'explore' ? 'bg-[#16a34a] text-white font-semibold' : 'text-[#b6c0ce] hover:text-white'
                 }`}
               >
                 Lichess Explorer
@@ -385,7 +385,7 @@ export function OpeningsView({
             <button
               type="button"
               onClick={() => startOpening(activeOpening, mode)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#262421] hover:bg-[#303038] text-xs text-[#eae8e4] border border-white/8 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#161b23] hover:bg-[#303038] text-xs text-[#f3f4f6] border border-white/8 cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset
@@ -406,20 +406,20 @@ export function OpeningsView({
           />
 
           {mode === 'practice' && (
-            <div className="rounded-lg bg-[#262421] border border-white/8 p-4 space-y-3">
+            <div className="rounded-lg bg-[#161b23] border border-white/8 p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#eae8e4]">Key Plans · {activeOpening.eco}</span>
-                <span className="font-mono-tabular text-[#629924]">
+                <span className="font-semibold text-[#f3f4f6]">Key Plans · {activeOpening.eco}</span>
+                <span className="font-mono-tabular text-[#16a34a]">
                   Mastery {progress?.mastery ?? 0}%
                 </span>
               </div>
-              <ul className="space-y-1.5 text-xs text-[#cfcdc9] list-disc pl-4">
+              <ul className="space-y-1.5 text-xs text-[#cbd5e1] list-disc pl-4">
                 {activeOpening.keyPlans.map((plan, idx) => (
                   <li key={idx}>{plan}</li>
                 ))}
               </ul>
               {activeOpening.traps.length > 0 && (
-                <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2 text-xs text-[#bababa]">
+                <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2 text-xs text-[#b6c0ce]">
                   <span>
                     <span className="text-[#f7c631] font-medium">Watch out: </span>
                     {activeOpening.traps[0]}
@@ -457,22 +457,22 @@ export function OpeningsView({
           />
 
           {mode === 'explore' ? (
-            <div className="rounded-lg bg-[#262421] border border-white/8 p-4 space-y-3">
+            <div className="rounded-lg bg-[#161b23] border border-white/8 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#eae8e4] truncate">
+                  <div className="text-xs font-semibold text-[#f3f4f6] truncate">
                     {explorerData?.opening?.name ?? 'Starting Position'}
                   </div>
-                  <div className="text-[11px] text-[#8c8a87]">
+                  <div className="text-[11px] text-[#7f8b9c]">
                     Live Lichess database (no API key)
                   </div>
                 </div>
-                <div className="flex gap-1 bg-[#161512] p-0.5 rounded shrink-0">
+                <div className="flex gap-1 bg-[#0e1116] p-0.5 rounded shrink-0">
                   <button
                     type="button"
                     onClick={() => setExplorerDb('masters')}
                     className={`px-2 py-1 text-[11px] rounded cursor-pointer ${
-                      explorerDb === 'masters' ? 'bg-[#303038] text-white' : 'text-[#8c8a87]'
+                      explorerDb === 'masters' ? 'bg-[#303038] text-white' : 'text-[#7f8b9c]'
                     }`}
                   >
                     Masters
@@ -481,7 +481,7 @@ export function OpeningsView({
                     type="button"
                     onClick={() => setExplorerDb('lichess')}
                     className={`px-2 py-1 text-[11px] rounded cursor-pointer ${
-                      explorerDb === 'lichess' ? 'bg-[#303038] text-white' : 'text-[#8c8a87]'
+                      explorerDb === 'lichess' ? 'bg-[#303038] text-white' : 'text-[#7f8b9c]'
                     }`}
                   >
                     Club
@@ -490,9 +490,9 @@ export function OpeningsView({
               </div>
 
               {explorerLoading ? (
-                <p className="text-xs text-[#8c8a87] py-4 text-center">Loading book moves…</p>
+                <p className="text-xs text-[#7f8b9c] py-4 text-center">Loading book moves…</p>
               ) : !explorerData || explorerData.moves.length === 0 ? (
-                <p className="text-xs text-[#8c8a87] py-4 text-center">
+                <p className="text-xs text-[#7f8b9c] py-4 text-center">
                   No explorer data for this position (offline or out of book).
                 </p>
               ) : (
@@ -516,13 +516,13 @@ export function OpeningsView({
                         className="w-full px-2.5 py-2 rounded bg-[#1b1b20] hover:bg-[#2c2c34] transition-colors cursor-pointer text-left"
                       >
                         <div className="flex items-center justify-between text-xs mb-1">
-                          <span className="font-mono-tabular font-semibold text-[#eae8e4]">{mv.san}</span>
-                          <span className="font-mono-tabular text-[11px] text-[#8c8a87]">
+                          <span className="font-mono-tabular font-semibold text-[#f3f4f6]">{mv.san}</span>
+                          <span className="font-mono-tabular text-[11px] text-[#7f8b9c]">
                             {total.toLocaleString()} games
                           </span>
                         </div>
                         <div className="flex h-2 w-full rounded overflow-hidden bg-[#121215]">
-                          <div style={{ width: `${wp}%` }} className="bg-[#eae8e4]" />
+                          <div style={{ width: `${wp}%` }} className="bg-[#f3f4f6]" />
                           <div style={{ width: `${dp}%` }} className="bg-[#71717a]" />
                           <div style={{ width: `${bp}%` }} className="bg-[#27272a]" />
                         </div>
@@ -534,7 +534,7 @@ export function OpeningsView({
 
               {exploreMoves.length >= 2 && (
                 <div className="pt-3 border-t border-white/8 space-y-2">
-                  <div className="font-mono-tabular text-[11px] text-[#9b9995] truncate">
+                  <div className="font-mono-tabular text-[11px] text-[#98a2b3] truncate">
                     Line: {exploreMoves.join(' ')}
                   </div>
                   <div className="flex gap-2">
@@ -543,12 +543,12 @@ export function OpeningsView({
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder="Name this opening line"
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-[#161512] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#629924]"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-[#0e1116] border border-white/10 text-xs text-white placeholder:text-[#6f707a] focus:outline-none focus:border-[#16a34a]"
                     />
                     <button
                       type="button"
                       onClick={handleSaveCustomLine}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#629924] hover:bg-[#71ab2c] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Save
@@ -558,13 +558,13 @@ export function OpeningsView({
               )}
             </div>
           ) : (
-            <div className="rounded-lg bg-[#262421] border border-white/8 overflow-hidden">
+            <div className="rounded-lg bg-[#161b23] border border-white/8 overflow-hidden">
               <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#eae8e4]">
-                  <BookOpen className="w-3.5 h-3.5 text-[#629924]" />
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#f3f4f6]">
+                  <BookOpen className="w-3.5 h-3.5 text-[#16a34a]" />
                   Repertoire Trainer
                 </div>
-                <div className="flex gap-1 bg-[#161512] p-0.5 rounded">
+                <div className="flex gap-1 bg-[#0e1116] p-0.5 rounded">
                   {[
                     { id: 'all' as const, label: 'All' },
                     { id: 'w' as const, label: 'White' },
@@ -575,7 +575,7 @@ export function OpeningsView({
                       type="button"
                       onClick={() => setFilterColor(f.id)}
                       className={`px-2 py-1 text-[11px] rounded cursor-pointer ${
-                        filterColor === f.id ? 'bg-[#303038] text-white' : 'text-[#8c8a87]'
+                        filterColor === f.id ? 'bg-[#303038] text-white' : 'text-[#7f8b9c]'
                       }`}
                     >
                       {f.label}
@@ -593,7 +593,7 @@ export function OpeningsView({
                     <div
                       key={op.id}
                       className={`flex items-center justify-between px-4 py-3 transition-colors ${
-                        active ? 'bg-[#629924]/12' : 'hover:bg-white/4'
+                        active ? 'bg-[#16a34a]/12' : 'hover:bg-white/4'
                       }`}
                     >
                       <button
@@ -601,10 +601,10 @@ export function OpeningsView({
                         onClick={() => startOpening(op, 'practice')}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <div className="flex items-center gap-2 text-xs font-medium text-[#eae8e4]">
+                        <div className="flex items-center gap-2 text-xs font-medium text-[#f3f4f6]">
                           <span className="truncate">{op.name}</span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#8c8a87] font-mono-tabular">
+                        <div className="mt-0.5 text-[11px] text-[#7f8b9c] font-mono-tabular">
                           {op.eco} · {op.color === 'w' ? 'White' : 'Black'} · Mastery {p?.mastery ?? 0}%{due ? ' · Due' : ''}
                         </div>
                       </button>
@@ -612,7 +612,7 @@ export function OpeningsView({
                         <button
                           type="button"
                           onClick={() => onDeleteCustomOpening(op.id)}
-                          className="ml-2 p-1.5 text-[#8c8a87] hover:text-red-400 cursor-pointer"
+                          className="ml-2 p-1.5 text-[#7f8b9c] hover:text-red-400 cursor-pointer"
                           aria-label="Delete custom opening"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -629,7 +629,7 @@ export function OpeningsView({
             <button
               type="button"
               onClick={handleHint}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#262421] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#eae8e4] cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-[#161b23] hover:bg-[#2f2f38] border border-white/8 text-xs text-[#f3f4f6] cursor-pointer"
             >
               <Lightbulb className="w-3.5 h-3.5 text-[#f7c631]" />
               Show Next Move Hint
