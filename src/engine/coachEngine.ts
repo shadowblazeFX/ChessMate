@@ -67,6 +67,54 @@ export function classifyMove(
   return 'blunder';
 }
 
+/**
+ * Official Chess.com-style move classification from real Stockfish win% drop.
+ */
+export function classifyMoveByWinPct(params: {
+  winPctBeforeForMover: number;
+  winPctAfterForMover: number;
+  isBestMove: boolean;
+  isBook: boolean;
+  isSacrifice?: boolean;
+  isCheck?: boolean;
+  secondBestWinPctGap?: number;
+}): MoveClassification {
+  const {
+    winPctBeforeForMover,
+    winPctAfterForMover,
+    isBestMove,
+    isBook,
+    isSacrifice,
+    secondBestWinPctGap,
+  } = params;
+
+  if (isBook) return 'book';
+
+  const loss = Math.max(0, winPctBeforeForMover - winPctAfterForMover);
+
+  // Missed a winning tactical chance
+  if (winPctBeforeForMover >= 78 && winPctAfterForMover <= 52) {
+    return 'missed_win';
+  }
+
+  // Real Brilliant (!!): genuine piece sacrifice that stays strong
+  if (isSacrifice && loss <= 2.5 && winPctAfterForMover >= 48) {
+    return 'brilliant';
+  }
+
+  // Real Great (!): only winning/holding move when #2 move is significantly worse
+  if (isBestMove && typeof secondBestWinPctGap === 'number' && secondBestWinPctGap >= 14 && winPctAfterForMover >= 48) {
+    return 'great';
+  }
+
+  if (isBestMove || loss <= 1.2) return 'best';
+  if (loss <= 3.5) return 'excellent';
+  if (loss <= 7.5) return 'good';
+  if (loss <= 14.5) return 'inaccuracy';
+  if (loss <= 25) return 'mistake';
+  return 'blunder';
+}
+
 export function estimatePerformanceRating(accuracy: number, movesCount: number): number {
   const clampedAcc = Math.max(25, Math.min(99, accuracy || 50));
   const raw = Math.round((450 + Math.pow(clampedAcc / 100, 1.85) * 2150) / 25) * 25;

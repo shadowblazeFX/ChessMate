@@ -142,7 +142,7 @@ export interface EngineLine {
   mateIn: number | null;
   pvSan: string[];
   depth: number;
-  source: 'local' | 'lichess';
+  source: 'local' | 'lichess' | 'stockfish';
 }
 
 export interface AnalyzedMove {
@@ -163,6 +163,10 @@ export interface AnalyzedMove {
   classification: MoveClassification;
   explanation: string;
   motif: string;
+  pvSan?: string[];
+  winPctBefore?: number;
+  winPctAfter?: number;
+  engineDepth?: number;
 }
 
 export interface SavedGame {
@@ -379,8 +383,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   boardTheme: 'walnut',
   pieceSet: 'classic',
   soundEnabled: true,
-  voiceEnabled: true,
-  autoSpeak: true,
+  voiceEnabled: false,
+  autoSpeak: false,
   voiceName: '',
   speechRate: 1,
   coachPersona: 'calm',

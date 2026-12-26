@@ -64,7 +64,7 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version**: `6.0.0` (Zero-Account Lumichess/Audit Chess Studio + Chess.com & Lichess Public Importer + 6-Axis Radar Profile + Official Lichess Chessground)
+- **Current Version**: `7.0.0` (Real Stockfish 10 WASM Offline Engine + Chess.com Win% Game Review + Clean Acoustic Audio & Opt-In Voice)
 - **Repository**: `https://github.com/shadowblazeFX/ChessMate`
 - **Firebase Project**: `chessmate-d6d99` (Firestore DB: `ai-studio-chessmate-146c991e-9238-47f3-84df-89cfbd9c0a3a`, rules deployed via `/firestore.rules`)
 - **Dev App URL**: `https://ais-dev-qbroe4ihoyahykddktooxa-892656119489.asia-southeast1.run.app`
@@ -79,26 +79,32 @@
 | `firebase-blueprint.json` | Intermediate data blueprint for all 7 Firestore collections |
 | `firestore.rules` | Hardened Eight-Pillars Firestore rules (deployed to `chessmate-d6d99`) |
 | `firebase/database.rules.json` | Realtime Database rules (`liveGames`, `matchmaking`, `presence`) |
+| `public/stockfish/` | Offline Stockfish 10 WASM (`stockfish.wasm`, `stockfish.wasm.js`) + pure JS fallback (`stockfish.js`) |
 | `public/splash.svg` / `screenshots/README.md` | Play Store splash placeholder & screenshot folder |
 | `.github/workflows/build-apk.yml` | Automated GitHub Actions APK & Play Store AAB build & release workflow |
 | `.github/workflows/deploy.yml` | GitHub Pages backup web deployment workflow |
 | `.github/workflows/deploy-firebase.yml` | Auto-deploy Firebase Hosting, Firestore & RTDB rules via GitHub Secret |
+| `src/engine/stockfishService.ts` | Queued Web Worker UCI singleton with White-perspective normalization, MultiPV & SAN PV |
+| `src/engine/chessEngine.ts` | Local fallback engine + official Chess.com logistic `cpToWinPercent` & `winPercentLossToAccuracy` |
+| `src/engine/coachEngine.ts` | Plain-word coaching + `classifyMoveByWinPct` (win% drop, sacrifice `!!`, only-move `!`) |
+| `src/services/soundService.ts` | Warm acoustic wooden thuds & lowpass chimes (no harsh sawtooth tones) |
+| `src/services/voiceService.ts` | Strictly opt-in voice with robotic Google/eSpeak TTS penalized out of auto-selection |
 | `src/index.css` | Clean Lumichess-inspired dark studio palette (`#0e1116`/`#161b23`/`#16a34a`) + official `chessground` CSS imports |
 | `src/components/ChessBoard.tsx` | Official open-source Lichess `chessground` v9.2.1 wrapper (CBurnett pieces, animations, arrows, 20 themes, eval bar, badges) |
 | `src/components/CoachAvatar.tsx` | Studio editorial portraits (`src/assets/images/coach_*.jpg`) with subtle mood rings & monogram fallback |
 | `src/components/RadarChart.tsx` | Zero-dependency 6-axis Player Profile Radar chart (Opening, Tactics, Attack, Endgame, Control, Accuracy) |
 | `src/services/lichessService.ts` | Free public APIs (no key, no account): Lichess games/cloud-eval/explorer/daily puzzle + Chess.com PubAPI games |
 | `src/views/HomeView.tsx` | Zero-account studio hero with instant Chess.com/Lichess username importer, live board, Coach strip & 2×2 core modes |
-| `src/views/PlayView.tsx` | Play vs Bot, Train With Coach (pause-every-move verdicts), live clocks, Draw/Takeback/Resign |
+| `src/views/PlayView.tsx` | Stockfish 10 WASM adaptive bots (Skill Level 1–20), Stockfish hints/Ask Why, Train With Coach, live clocks |
 | `src/views/PuzzlesView.tsx` | Lichess Daily Puzzle + Offline Bank + 3-min/3-strike Puzzle Rush |
 | `src/views/OnlineView.tsx` | Firebase Auth (Google/Guest/+91 Phone OTP), invite rooms, clocks, chat, leaderboard |
 | `src/views/LessonsView.tsx` | 18 Dr. Wolf-style lessons + embedded Tactics Puzzles & Rush |
-| `src/views/ReviewView.tsx` | Unlimited Chess.com/Lichess game review (accuracy, phase breakdown, plain-word coaching, Retry Mistakes) |
+| `src/views/ReviewView.tsx` | Stockfish 10 WASM Chess.com-style game review (MultiPV=2, win% accuracy, turning-point graph, Best Line PV, Retry Mistakes) |
 | `src/views/OpeningsView.tsx` | Personal Opening Generator (Aggressive/Safe/Surprise) + Lichess Explorer + Export PGN |
-| `src/views/AnalysisView.tsx` | Free offline + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
+| `src/views/AnalysisView.tsx` | Free Stockfish 10 WASM (depth 12) + Lichess Cloud Eval Analysis Board with FEN/PGN import & export |
 | `src/views/ProfileView.tsx` | 6-axis Radar Profile, blind spots, 20 board themes, 10 piece sets, coach voice/avatar/personality settings |
 | `src/views/LegalView.tsx` | Privacy Policy, Terms of Service, and Play Store mandatory Delete Account |
-| `src/App.tsx` | ErrorBoundary, non-blocking onboarding, 56px studio top bar, mobile bottom nav & `v6.0` footer |
+| `src/App.tsx` | ErrorBoundary, non-blocking onboarding, 56px studio top bar, mobile bottom nav & `v7.0` footer |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | Locked rules + auto-updated handoff & token guide |
 
 ---
@@ -106,6 +112,12 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
+- **2026-12-26 — v7.0.0 (Real Stockfish 10 WASM Engine + Chess.com Win% Review + Clean Acoustic Audio)**
+  - Fixed root cause of inaccurate evaluations by replacing the depth-2 JS review loop with real offline **Stockfish 10 WASM** (`stockfish.js` v10.0.2, 546 KB single-threaded WASM + JS fallback in `public/stockfish/`, zero COOP/COEP headers) via queued Web Worker `src/engine/stockfishService.ts` with strict White-perspective score normalization, MultiPV (`secondBestScoreCp`), and SAN PV output.
+  - Upgraded `src/engine/chessEngine.ts`, `src/engine/coachEngine.ts`, and `src/views/ReviewView.tsx` to official Chess.com logistic Win% math (`cpToWinPercent`, `winPercentLossToAccuracy`, `classifyMoveByWinPct`), consistent-depth `evalAfter` reuse (2× faster), sacrifice `Brilliant (!!)` & only-move `Great (!)` detection, clickable turning-point dots on the Eval Graph, and a live Stockfish Best Line (PV) + Win% strip.
+  - Wired `stockfishEngine` into `src/views/AnalysisView.tsx` (depth 12 alongside Lichess Cloud Eval with instant `stop()` cancellation) and `src/views/PlayView.tsx` (adaptive bot `Skill Level` 1–20 + Stockfish hints & Ask Why with safe cancellation and local fallback).
+  - Removed irritating auto-played Google TTS by defaulting `voiceEnabled: false` & `autoSpeak: false` and penalizing robotic Google/eSpeak voices (`-120`) in `src/services/voiceService.ts`; rewrote `src/services/soundService.ts` with warm lowpass wooden thuds and pleasant chimes.
+  - Verified `compile_applet` and `lint_applet` (`tsc --noEmit`) pass cleanly; bumped footer to `v7.0`.
 - **2026-12-25 — v6.0.0 (Zero-Account Lumichess / Audit Chess Studio + Chess.com Import + 6-Axis Radar Profile)**
   - Researched Lumichess, Audit Chess, Chessigma, Noctie, and Lichess: removed the blocking startup onboarding modal so every feature (review, Retry Mistakes, lessons, bots, analysis) opens immediately with **zero account required**.
   - Added `fetchChessComUserGames()` (official free Chess.com PubAPI, no key/account) alongside `fetchLichessUserGames()` in `src/services/lichessService.ts` and wired a `Chess.com | Lichess` instant search bar directly on `HomeView.tsx` and `ReviewView.tsx` (plus 1-click Opera Game demo).

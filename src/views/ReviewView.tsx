@@ -22,14 +22,16 @@ import type {
 } from '../types/chess';
 import {
   analyzeLocalPosition,
-  cpLossToAccuracy,
+  cpToWinPercent,
   evaluatePosition,
   formatEvalLabel,
+  winPercentLossToAccuracy,
 } from '../engine/chessEngine';
+import { stockfishEngine } from '../engine/stockfishService';
 import {
   buildMoveExplanation,
   CLASSIFICATION_META,
-  classifyMove,
+  classifyMoveByWinPct,
   computePhaseLabel,
   estimatePerformanceRating,
 } from '../engine/coachEngine';
@@ -175,36 +177,84 @@ export function ReviewView({
     const whiteAccList: number[] = [];
     const blackAccList: number[] = [];
 
+    const sfReady = await stockfishEngine.ensureReady();
+    // Evaluate position ONCE before loop, then reuse each evalAfter as next move's evalBefore (2x faster + consistent depth!)
+    const evalCache = async (fen: string, wantMultiPv: boolean) => {
+      if (sfReady) {
+        const sf = await stockfishEngine.analyzeFen(fen, {
+          depth: 9,
+          movetimeMs: wantMultiPv ? 320 : 260,
+          multiPv: wantMultiPv ? 2 : 1,
+        });
+        if (sf) return sf;
+      }
+      return analyzeLocalPosition(fen, 3, 220);
+    };
+
+    let prevEval = await evalCache(replay.fen(), true);
+
     for (let i = 0; i < verboseMoves.length; i++) {
       if (cancelRef.current) break;
       const mv = verboseMoves[i];
       const fenBefore = replay.fen();
-      const beforeLine = analyzeLocalPosition(fenBefore, 2, 115);
+      const beforeLine = prevEval;
       const evalBefore = beforeLine?.scoreCp ?? evaluatePosition(replay);
-      const bestMoveSan = beforeLine?.bestMoveSan ?? mv.san;
-      const bestMoveUci = beforeLine?.bestMoveUci ?? `${mv.from}${mv.to}${mv.promotion ?? ''}`;
+      const bestMoveSan = beforeLine?.bestMoveSan || mv.san;
+      const bestMoveUci = beforeLine?.bestMoveUci || `${mv.from}${mv.to}${mv.promotion ?? ''}`;
+      const pvSan = beforeLine?.pvSan ?? [bestMoveSan];
 
       const applied = replay.move(mv.san);
       const fenAfter = replay.fen();
-      const evalAfter = evaluatePosition(replay);
+      const afterLine = await evalCache(fenAfter, true);
+      const evalAfter = afterLine?.scoreCp ?? evaluatePosition(replay);
+      prevEval = afterLine;
+
+      const winBeforeW = cpToWinPercent(evalBefore);
+      const winAfterW = cpToWinPercent(evalAfter);
+      const winBeforeForMover = applied.color === 'w' ? winBeforeW : 100 - winBeforeW;
+      const winAfterForMover = applied.color === 'w' ? winAfterW : 100 - winAfterW;
+      const winLoss = Math.max(0, winBeforeForMover - winAfterForMover);
 
       const cpLoss =
         applied.color === 'w'
           ? Math.max(0, evalBefore - evalAfter)
           : Math.max(0, evalAfter - evalBefore);
 
-      // Lightweight sacrifice check for Brilliant classification
+      // Compute gap between #1 and #2 Stockfish move for true Great (!) detection
+      const secondCp = beforeLine && 'secondBestScoreCp' in beforeLine
+        ? (beforeLine as { secondBestScoreCp?: number }).secondBestScoreCp
+        : undefined;
+      const secondWinForMover =
+        typeof secondCp === 'number'
+          ? applied.color === 'w'
+            ? cpToWinPercent(secondCp)
+            : 100 - cpToWinPercent(secondCp)
+          : undefined;
+      const secondGap =
+        typeof secondWinForMover === 'number'
+          ? Math.max(0, winBeforeForMover - secondWinForMover)
+          : undefined;
+
+      // True sacrifice detection for Brilliant (!!)
       const isSacrifice =
         !applied.captured &&
         (applied.piece === 'q' || applied.piece === 'r' || applied.piece === 'b' || applied.piece === 'n') &&
         replay.attackers(applied.to, applied.color === 'w' ? 'b' : 'w').length >
           replay.attackers(applied.to, applied.color).length;
 
-      const isBook = i < 4;
-      const cls = classifyMove(cpLoss, evalBefore, evalAfter, applied.color, isBook, {
-        isCapture: Boolean(applied.captured),
-        isCheck: applied.san.includes('+'),
+      const isBook = i < 6 && winLoss <= 3;
+      const isBestMove =
+        `${applied.from}${applied.to}${applied.promotion ?? ''}` === bestMoveUci ||
+        applied.san === bestMoveSan;
+
+      const cls = classifyMoveByWinPct({
+        winPctBeforeForMover: winBeforeForMover,
+        winPctAfterForMover: winAfterForMover,
+        isBestMove,
+        isBook,
         isSacrifice,
+        isCheck: applied.san.includes('+'),
+        secondBestWinPctGap: secondGap,
       });
 
       const explained = buildMoveExplanation(
@@ -216,7 +266,7 @@ export function ReviewView({
         settings.coachPersona,
       );
 
-      const acc = cpLossToAccuracy(cpLoss);
+      const acc = winPercentLossToAccuracy(winLoss);
       if (applied.color === 'w') whiteAccList.push(acc);
       else blackAccList.push(acc);
 
@@ -238,15 +288,18 @@ export function ReviewView({
         classification: cls,
         explanation: explained.text,
         motif: explained.motif,
+        pvSan,
+        winPctBefore: Math.round(winBeforeForMover * 10) / 10,
+        winPctAfter: Math.round(winAfterForMover * 10) / 10,
+        engineDepth: afterLine?.depth ?? (sfReady ? 9 : 3),
       });
 
       setAnalysis([...results]);
       setProgress(Math.round(((i + 1) / verboseMoves.length) * 100));
-      await new Promise((r) => window.setTimeout(r, 8));
     }
 
     const avg = (arr: number[]) =>
-      arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+      arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length * 10) / 10 : 0;
 
     const accW = avg(whiteAccList);
     const accB = avg(blackAccList);
@@ -670,13 +723,13 @@ export function ReviewView({
             </div>
           )}
 
-          {/* Eval Graph */}
+          {/* Stockfish Evaluation Graph with clickable turning-point dots */}
           {analysis.length > 1 && (
             <div className="rounded-lg bg-[#161b23] border border-white/8 p-3">
               <div className="flex items-center justify-between text-xs text-[#98a2b3] mb-2">
-                <span>Evaluation Graph (click any point)</span>
+                <span>Stockfish Eval Graph (click any move)</span>
                 <span className="font-mono-tabular">
-                  {analyzing ? `Analyzing ${progress}%…` : `Ply ${currentPly} / ${analysis.length}`}
+                  {analyzing ? `Stockfish ${progress}%…` : `Depth ${currentAnalyzed?.engineDepth ?? 9} · Ply ${currentPly}/${analysis.length}`}
                 </span>
               </div>
               <svg
@@ -695,14 +748,36 @@ export function ReviewView({
                 <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.16)" strokeWidth="0.8" />
                 <polygon
                   points={`0,50 ${evalGraphPoints} 100,50`}
-                  fill="rgba(244,244,241,0.18)"
+                  fill="rgba(244,244,241,0.16)"
                 />
                 <polyline
                   points={evalGraphPoints}
                   fill="none"
-                  stroke="#16a34a"
-                  strokeWidth="1.6"
+                  stroke="#22c55e"
+                  strokeWidth="1.5"
                 />
+                {analysis.map((m, i) => {
+                  if (
+                    m.classification !== 'blunder' &&
+                    m.classification !== 'mistake' &&
+                    m.classification !== 'brilliant' &&
+                    m.classification !== 'great'
+                  ) {
+                    return null;
+                  }
+                  const cx = analysis.length === 1 ? 50 : (i / (analysis.length - 1)) * 100;
+                  const clamped = Math.max(-700, Math.min(700, m.evalAfter));
+                  const cy = 50 - (clamped / 700) * 44;
+                  return (
+                    <circle
+                      key={m.ply}
+                      cx={cx}
+                      cy={cy}
+                      r="1.9"
+                      fill={CLASSIFICATION_META[m.classification].color}
+                    />
+                  );
+                })}
                 {currentPly > 0 && analysis.length > 1 && (
                   <line
                     x1={((currentPly - 1) / (analysis.length - 1)) * 100}
@@ -710,10 +785,25 @@ export function ReviewView({
                     x2={((currentPly - 1) / (analysis.length - 1)) * 100}
                     y2="100"
                     stroke="#f7c631"
-                    strokeWidth="1.2"
+                    strokeWidth="1.1"
                   />
                 )}
               </svg>
+            </div>
+          )}
+
+          {/* Stockfish Best Continuation Line (PV) */}
+          {!retryMode && currentAnalyzed?.pvSan && currentAnalyzed.pvSan.length > 0 && (
+            <div className="rounded-lg bg-[#161b23] border border-white/8 px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#22c55e]">Stockfish Best Line</span>
+              <span className="font-mono-tabular text-[#e2e8f0]">
+                {currentAnalyzed.pvSan.join(' ')}
+              </span>
+              {typeof currentAnalyzed.winPctAfter === 'number' && (
+                <span className="ml-auto font-mono-tabular text-[11px] text-[#98a2b3]">
+                  Win% {currentAnalyzed.winPctAfter}%
+                </span>
+              )}
             </div>
           )}
         </div>

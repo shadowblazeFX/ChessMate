@@ -339,7 +339,7 @@ function ChessMateShell() {
       {/* Subtle Footer for Legal & Info */}
       <footer className="hidden md:flex items-center justify-between max-w-[1160px] w-full mx-auto px-6 py-4 border-t border-white/8 text-[11px] text-[#7f8b9c]">
         <span>
-          ChessMate v6.0 · Zero-Account Free Review · Lichess Chessground{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
+          ChessMate v7.0 · Stockfish 10 WASM · Zero-Account Free Review · Lichess Chessground{onboarding?.playerLevel ? ` · Level: ${onboarding.playerLevel.replace('_', ' ')}` : ''}
         </span>
         <button
           type="button"

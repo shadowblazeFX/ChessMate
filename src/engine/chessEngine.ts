@@ -411,8 +411,28 @@ export function evalToWhiteBarPercent(scoreCp: number): number {
   return Math.max(4, Math.min(96, pct));
 }
 
+/**
+ * Official Lichess/Chess.com logistic centipawn-to-win% conversion.
+ * Expects White-perspective centipawn score (negative favors Black).
+ */
+export function cpToWinPercent(scoreCp: number): number {
+  if (Math.abs(scoreCp) > MATE_SCORE - 100) {
+    return scoreCp > 0 ? 100 : 0;
+  }
+  const clamped = Math.max(-2000, Math.min(2000, scoreCp));
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+}
+
+/**
+ * Official Chess.com-style per-move accuracy from win-percentage drop (0–100 scale).
+ */
+export function winPercentLossToAccuracy(winPctLoss: number): number {
+  const loss = Math.max(0, Math.min(100, winPctLoss));
+  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+}
+
 export function cpLossToAccuracy(cpLoss: number): number {
-  // Lichess-style smooth win-chance curve approximation
-  const clamped = Math.max(0, Math.min(1200, cpLoss));
-  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.004 * clamped) - 3.1669));
+  const winBefore = cpToWinPercent(0);
+  const winAfter = cpToWinPercent(-Math.max(0, cpLoss));
+  return winPercentLossToAccuracy(winBefore - winAfter);
 }

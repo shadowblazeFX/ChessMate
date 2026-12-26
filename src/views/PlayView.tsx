@@ -26,6 +26,7 @@ import {
   moveToUci,
   pickBotMove,
 } from '../engine/chessEngine';
+import { stockfishEngine } from '../engine/stockfishService';
 import {
   buildMoveExplanation,
   buildPreMoveWarning,
@@ -53,6 +54,22 @@ function formatGameClock(sec: number): string {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function getStockfishBotConfig(levelId: BotLevelId): { skillLevel: number; depth: number; movetimeMs: number } {
+  switch (levelId) {
+    case 'beginner':
+      return { skillLevel: 1, depth: 1, movetimeMs: 140 };
+    case 'club':
+      return { skillLevel: 5, depth: 3, movetimeMs: 200 };
+    case 'intermediate':
+      return { skillLevel: 10, depth: 5, movetimeMs: 280 };
+    case 'strong':
+      return { skillLevel: 15, depth: 7, movetimeMs: 380 };
+    case 'master':
+    default:
+      return { skillLevel: 20, depth: 10, movetimeMs: 520 };
+  }
 }
 
 interface PendingWarning {
@@ -256,30 +273,65 @@ export function PlayView({
     }
   };
 
-  // Trigger bot turn automatically
+  // Trigger Stockfish-powered adaptive bot turn automatically
   useEffect(() => {
     if (mode !== 'bot' || gameOver || pendingWarning) return;
     const chess = chessRef.current;
     if (chess.turn() === playerColor) return;
 
+    let cancelled = false;
+    const startFen = chess.fen();
     setBotThinking(true);
-    botTimerRef.current = window.setTimeout(() => {
-      const botMove = pickBotMove(chess.fen(), activeBot);
-      if (botMove) {
-        chess.move(botMove.san);
-        playSoundForMove(botMove, chess);
-        setFen(chess.fen());
-        setHistory(chess.history({ verbose: true }));
-        setEvalCp(evaluatePosition(chess));
+
+    botTimerRef.current = window.setTimeout(async () => {
+      let played: Move | null = null;
+      let sfEval: number | null = null;
+
+      try {
+        const cfg = getStockfishBotConfig(activeBot.id);
+        const sfLine = await stockfishEngine.analyzeFen(startFen, {
+          depth: cfg.depth,
+          movetimeMs: cfg.movetimeMs,
+          multiPv: 1,
+          skillLevel: cfg.skillLevel,
+        });
+        if (!cancelled && chessRef.current.fen() === startFen && chessRef.current.turn() !== playerColor && sfLine?.bestMoveUci) {
+          const applied = chessRef.current.move({
+            from: sfLine.bestMoveUci.slice(0, 2),
+            to: sfLine.bestMoveUci.slice(2, 4),
+            promotion: sfLine.bestMoveUci[4] || undefined,
+          });
+          if (applied) {
+            played = applied;
+            sfEval = sfLine.scoreCp;
+          }
+        }
+      } catch {
+        // Fallback to local engine below
+      }
+
+      if (!played && !cancelled && chessRef.current.fen() === startFen && chessRef.current.turn() !== playerColor) {
+        const fallback = pickBotMove(startFen, activeBot);
+        if (fallback) {
+          played = chessRef.current.move(fallback.san);
+        }
+      }
+
+      if (!cancelled && played) {
+        playSoundForMove(played, chessRef.current);
+        setFen(chessRef.current.fen());
+        setHistory(chessRef.current.history({ verbose: true }));
+        setEvalCp(sfEval ?? evaluatePosition(chessRef.current));
         setArrows([]);
-        if (chess.isGameOver()) {
+        if (chessRef.current.isGameOver()) {
           finalizeGameIfNeeded();
         }
       }
-      setBotThinking(false);
-    }, 520);
+      if (!cancelled) setBotThinking(false);
+    }, 320);
 
     return () => {
+      cancelled = true;
       if (botTimerRef.current) {
         window.clearTimeout(botTimerRef.current);
         botTimerRef.current = null;
@@ -416,8 +468,8 @@ export function PlayView({
     const chess = chessRef.current;
     if (chess.isGameOver()) return;
     const currentFen = chess.fen();
-    const cloud = await fetchLichessCloudEval(currentFen);
-    const line = cloud ?? analyzeLocalPosition(currentFen, 2, 400);
+    const sf = await stockfishEngine.analyzeFen(currentFen, { depth: 10, movetimeMs: 500, multiPv: 1 });
+    const line = sf ?? (await fetchLichessCloudEval(currentFen)) ?? analyzeLocalPosition(currentFen, 3, 400);
     if (!line) return;
 
     const arrow: BoardArrow = {
@@ -426,7 +478,13 @@ export function PlayView({
       color: '#16a34a',
     };
     setArrows([arrow]);
-    const text = `Take a look at ${line.bestMoveSan}. It keeps your pieces active and improves your position${line.source === 'lichess' ? ' (verified by Lichess Cloud Eval)' : ''}.`;
+    const sourceLabel =
+      line.source === 'stockfish'
+        ? ' (Stockfish 10)'
+        : line.source === 'lichess'
+        ? ' (Lichess Cloud Eval)'
+        : '';
+    const text = `Take a look at ${line.bestMoveSan}. It keeps your pieces active and improves your position${sourceLabel}.`;
     const msg: CoachMessage = {
       id: `hint-${Date.now()}`,
       title: `Hint · ${line.bestMoveSan}`,
@@ -442,8 +500,8 @@ export function PlayView({
   const handleAskWhy = async () => {
     const chess = chessRef.current;
     const currentFen = chess.fen();
-    const cloud = await fetchLichessCloudEval(currentFen);
-    const local = cloud ?? analyzeLocalPosition(currentFen, 2, 300);
+    const sf = await stockfishEngine.analyzeFen(currentFen, { depth: 9, movetimeMs: 420, multiPv: 1 });
+    const local = sf ?? (await fetchLichessCloudEval(currentFen)) ?? analyzeLocalPosition(currentFen, 2, 300);
     const last = history[history.length - 1] ?? null;
     const msg = buildWhyMessage(chess, last, local?.bestMoveSan, settings.coachPersona);
     setCoachMsg(msg);

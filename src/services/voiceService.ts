@@ -4,20 +4,25 @@ import { COACH_PERSONAS } from '../types/chess';
 const VOICE_PREFERENCE_KEYWORDS = [
   'natural',
   'neural',
-  'online',
   'enhanced',
   'premium',
-  'google uk english male',
-  'google uk english female',
-  'google us english',
-  'daniel',
   'samantha',
+  'daniel',
   'oliver',
   'karen',
   'moira',
   'arthur',
   'serena',
-  'microsoft',
+  'ava',
+  'allison',
+  'tom',
+];
+
+const BLOCKED_AUTO_KEYWORDS = [
+  'google us english',
+  'google uk english',
+  'espeak',
+  'festival',
 ];
 
 function scoreVoice(v: SpeechSynthesisVoice): number {
@@ -28,6 +33,10 @@ function scoreVoice(v: SpeechSynthesisVoice): number {
   else if (lang.startsWith('en-us')) score += 35;
   else if (lang.startsWith('en')) score += 20;
   else score -= 50;
+
+  if (BLOCKED_AUTO_KEYWORDS.some((kw) => name.includes(kw))) {
+    score -= 120;
+  }
 
   VOICE_PREFERENCE_KEYWORDS.forEach((kw, idx) => {
     if (name.includes(kw)) {

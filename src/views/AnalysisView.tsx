@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { BoardArrow, EngineLine, PieceColor, UserSettings } from '../types/chess';
 import { analyzeLocalPosition, evaluatePosition, formatEvalLabel } from '../engine/chessEngine';
+import { stockfishEngine } from '../engine/stockfishService';
 import { fetchLichessCloudEval } from '../services/lichessService';
 import { playChessSound } from '../services/soundService';
 import { ChessBoard } from '../components/ChessBoard';
@@ -51,20 +52,45 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
     const id = ++reqRef.current;
     setAnalyzing(true);
     let active = true;
-    const local = analyzeLocalPosition(currentState.fen, 2, 420);
-    if (local && active && id === reqRef.current) {
-      setEngineLine(local);
-    }
-    fetchLichessCloudEval(currentState.fen)
-      .then((cloud) => {
+    let bestDepth = -1;
+
+    const applyIfBetter = (line: EngineLine | null, force = false) => {
+      if (!active || id !== reqRef.current || !line) return;
+      if (force || line.depth >= bestDepth) {
+        bestDepth = line.depth;
+        setEngineLine(line);
+      }
+    };
+
+    const cloudPromise = fetchLichessCloudEval(currentState.fen).then((cloud) => {
+      if (cloud) applyIfBetter(cloud);
+      return cloud;
+    });
+
+    const sfPromise = stockfishEngine
+      .analyzeFen(currentState.fen, { depth: 12, movetimeMs: 750, multiPv: 1 })
+      .then((sf) => {
+        if (sf) {
+          applyIfBetter(sf);
+          return sf;
+        }
+        return null;
+      });
+
+    Promise.all([cloudPromise, sfPromise])
+      .then(([cloud, sf]) => {
         if (!active || id !== reqRef.current) return;
-        if (cloud) setEngineLine(cloud);
+        if (!cloud && !sf) {
+          applyIfBetter(analyzeLocalPosition(currentState.fen, 3, 400), true);
+        }
       })
       .finally(() => {
         if (active && id === reqRef.current) setAnalyzing(false);
       });
+
     return () => {
       active = false;
+      stockfishEngine.stop();
     };
   }, [currentState.fen]);
 
@@ -208,7 +234,12 @@ export function AnalysisView({ settings }: AnalysisViewProps) {
             <div className="flex items-center justify-between">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f3f4f6]">
                 <Sparkles className="w-3.5 h-3.5 text-[#16a34a]" />
-                Engine Line {engineLine?.source === 'lichess' ? '(Lichess Cloud)' : '(Offline)'}
+                Engine Line{' '}
+                {engineLine?.source === 'stockfish'
+                  ? '(Stockfish 10 WASM)'
+                  : engineLine?.source === 'lichess'
+                  ? '(Lichess Cloud)'
+                  : '(Offline)'}
               </div>
               <span className="font-mono-tabular text-sm font-bold text-[#16a34a]">
                 {formatEvalLabel(engineLine?.scoreCp ?? currentState.evalCp)}
