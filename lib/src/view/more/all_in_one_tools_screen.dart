@@ -36,7 +36,7 @@ class _StudioSection {
   final List<_StudioItem> items;
 }
 
-/// Organized All-in-One Chess Studio — 100% IN-APP!
+/// Organized ChessMate Studio — 100% IN-APP!
 /// Grouped into 5 clean sections without touching the official Learn tab.
 class AllInOneStudioScreen extends StatelessWidget {
   const AllInOneStudioScreen({super.key});

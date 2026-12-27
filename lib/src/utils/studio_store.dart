@@ -53,8 +53,12 @@ class StudioStore {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_kBlunders);
     if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
   }
 
   static Future<void> addBlunderNote(Map<String, dynamic> note) async {
@@ -73,8 +77,12 @@ class StudioStore {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_kRepertoire);
     if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
   }
 
   static Future<void> saveRepertoireLines(List<Map<String, dynamic>> list) async {
@@ -191,8 +199,12 @@ class StudioStore {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_kOpeningDrillDeck);
     if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
   }
 
   static Future<void> upsertOpeningDrill(Map<String, dynamic> entry) async {
@@ -208,6 +220,36 @@ class StudioStore {
     await p.setString(_kOpeningDrillDeck, jsonEncode(deck));
   }
 
+  /// SM-2 spaced-repetition scheduler (inspired by Opening Gym / Listudy / Anki).
+  static Future<void> recordDrillReview(String id, {required bool success}) async {
+    final deck = await getOpeningDrillDeck();
+    final idx = deck.indexWhere((e) => e['id'] == id);
+    if (idx < 0) return;
+    final item = Map<String, dynamic>.from(deck[idx]);
+    int reps = item['reps'] as int? ?? 0;
+    int lapses = item['lapses'] as int? ?? 0;
+    double ease = (item['ease'] as num?)?.toDouble() ?? 2.5;
+    int interval = item['intervalDays'] as int? ?? 1;
+    if (success) {
+      reps += 1;
+      interval = reps == 1 ? 1 : (reps == 2 ? 4 : (interval * ease).round().clamp(1, 180));
+      ease = (ease + 0.1).clamp(1.3, 3.0);
+    } else {
+      lapses += 1;
+      reps = 0;
+      interval = 1;
+      ease = (ease - 0.2).clamp(1.3, 3.0);
+    }
+    item['reps'] = reps;
+    item['lapses'] = lapses;
+    item['ease'] = ease;
+    item['intervalDays'] = interval;
+    item['dueAt'] = DateTime.now().add(Duration(days: interval)).toIso8601String();
+    deck[idx] = item;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kOpeningDrillDeck, jsonEncode(deck));
+  }
+
   static Future<void> removeOpeningDrill(String id) async {
     final deck = await getOpeningDrillDeck();
     deck.removeWhere((e) => e['id'] == id);
@@ -219,8 +261,12 @@ class StudioStore {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_kOpeningProgress);
     if (raw == null || raw.isEmpty) return <String, Map<String, dynamic>>{};
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return decoded.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map)));
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map)));
+    } catch (_) {
+      return <String, Map<String, dynamic>>{};
+    }
   }
 
   static Future<void> recordOpeningPractice(String key, {required bool struggled}) async {

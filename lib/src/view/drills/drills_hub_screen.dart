@@ -162,7 +162,7 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
   Future<void> _handleMove(Move rawMove) async {
     final drill = _active;
     final pos = _pos;
-    if (drill == null || pos == null || _done || rawMove is! NormalMove) return;
+    if (drill == null || pos == null || _done || _stepIdx >= drill.line.length || rawMove is! NormalMove) return;
 
     NormalMove candidate = rawMove;
     final piece = pos.board.pieceAt(rawMove.from);
@@ -188,7 +188,7 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
       ref.read(moveFeedbackServiceProvider).playedMove(sanMove);
 
       final isComplete = nextIdx >= drill.line.length;
-      _syncController(nextPos, drill, allowPlay: !isComplete, lastMove: candidate);
+      _syncController(nextPos, drill, allowPlay: false, lastMove: candidate);
 
       setState(() {
         _pos = nextPos;

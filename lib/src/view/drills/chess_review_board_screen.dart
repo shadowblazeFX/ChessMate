@@ -292,7 +292,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             ((pos.turn == Side.white && to.rank == Rank.eighth) ||
                 (pos.turn == Side.black && to.rank == Rank.first));
         if (capturesOnly && victim == null && !promo) continue;
-        moves.add(NormalMove(from: entry.key, to: to, promotion: promo ? Role.queen : null));
+        if (promo) {
+          moves.add(NormalMove(from: entry.key, to: to, promotion: Role.queen));
+          moves.add(NormalMove(from: entry.key, to: to, promotion: Role.knight));
+        } else {
+          moves.add(NormalMove(from: entry.key, to: to));
+        }
       }
     }
     moves.sort((a, b) {
@@ -381,9 +386,32 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return threats >= 1;
   }
 
-  static int _accFromLoss(int avgLossCp) {
-    final acc = 103.1668 * math.exp(-0.004354 * avgLossCp) - 3.1669;
-    return acc.round().clamp(18, 99);
+  /// Official Lichess Win% logistic curve (from lichess-org/lila AccuracyPercent.scala).
+  static double _winPct(int cp) {
+    final clamped = cp.clamp(-1500, 1500);
+    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * clamped)) - 1.0);
+  }
+
+  /// Official Lichess per-move accuracy % from winning-chance loss.
+  static double _moveAccFromWinDrop(double winDrop) {
+    if (winDrop <= 0.0) return 100.0;
+    return (103.1668 * math.exp(-0.04354 * winDrop) - 3.1669).clamp(0.0, 100.0);
+  }
+
+  /// Lichess-style blended game accuracy (harmonic + arithmetic mean) so one blunder
+  /// in an equal game counts fairly vs tiny inaccuracies in a dead-won endgame.
+  static int _gameAccuracy(List<double> moveAccs) {
+    if (moveAccs.isEmpty) return 100;
+    double arith = 0.0;
+    double harmDenom = 0.0;
+    for (final a in moveAccs) {
+      final safe = a.clamp(1.0, 100.0);
+      arith += safe;
+      harmDenom += 1.0 / safe;
+    }
+    arith /= moveAccs.length;
+    final harm = moveAccs.length / harmDenom;
+    return ((arith * 0.55 + harm * 0.45)).round().clamp(12, 100);
   }
 
   Set<Shape> _buildHighlights({
@@ -497,10 +525,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final result = <_ReviewPly>[];
     Position pos = Chess.initial;
     String curOpening = widget.openingName;
-    int whiteLoss = 0;
-    int whiteMoves = 0;
-    int blackLoss = 0;
-    int blackMoves = 0;
+    final whiteMoveAccs = <double>[];
+    final blackMoveAccs = <double>[];
     ReviewMoveType prevType = ReviewMoveType.good;
 
     final total = math.min(widget.sanMoves.length, 90);
@@ -525,9 +551,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       }
 
       final (bestMv, bestScoreForMover) = inBook ? (parsed, 0) : _bestMoveFor(pos);
-      final playedEvalForMover = inBook ? 0 : -_negamax(after, 1, -40000, 40000);
+      final playedEvalForMover = inBook
+          ? (pos.turn == Side.white ? _evaluate(after) : -_evaluate(after))
+          : -_negamax(after, 1, -40000, 40000);
       final drop = inBook ? 0 : math.max(0, bestScoreForMover - playedEvalForMover);
-      final sameBest = bestMv != null && bestMv.from == parsed.from && bestMv.to == parsed.to;
+      final winBefore = _winPct(bestScoreForMover);
+      final winAfter = _winPct(playedEvalForMover);
+      final winDrop = inBook ? 0.0 : math.max(0.0, winBefore - winAfter);
+      final sameBest = bestMv != null &&
+          bestMv.from == parsed.from &&
+          bestMv.to == parsed.to &&
+          bestMv.promotion == parsed.promotion;
 
       final mover = pos.board.pieceAt(parsed.from);
       final victim = pos.board.pieceAt(parsed.to);
@@ -536,35 +570,37 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role));
       final enemyTakes = after.board.attacksTo(parsed.to, pos.turn.opposite).squares.isNotEmpty;
       final trickyThreat = !inBook && !sameBest && _createsTacticalThreat(pos, after, parsed);
+      final notAlreadyCrushing = bestScoreForMover < 850 && bestScoreForMover > -450;
 
       ReviewMoveType type;
       if (inBook) {
         type = ReviewMoveType.book;
-      } else if (drop <= 12 && sameBest && isSac && enemyTakes) {
+      } else if (winDrop <= 1.2 && sameBest && isSac && enemyTakes && notAlreadyCrushing) {
         type = ReviewMoveType.brilliant;
-      } else if (drop <= 20 && sameBest && (after.isCheck || victim != null)) {
+      } else if (winDrop <= 1.5 && sameBest && (after.isCheck || victim != null)) {
         type = ReviewMoveType.great;
-      } else if (drop <= 22 && sameBest) {
+      } else if (winDrop <= 2.0 && sameBest) {
         type = ReviewMoveType.best;
-      } else if (drop >= 30 && drop <= 135 && trickyThreat) {
+      } else if (winDrop >= 2.2 && winDrop <= 9.5 && trickyThreat) {
         // Chess.com's new "Tricky" (!?) move classification!
         type = ReviewMoveType.tricky;
-      } else if (drop <= 45) {
+      } else if (winDrop <= 3.0) {
         type = ReviewMoveType.excellent;
-      } else if (drop <= 85) {
+      } else if (winDrop <= 6.0) {
         type = ReviewMoveType.good;
-      } else if ((prevType == ReviewMoveType.blunder || prevType == ReviewMoveType.mistake) && drop >= 150) {
+      } else if ((prevType == ReviewMoveType.blunder || prevType == ReviewMoveType.mistake) && winDrop >= 11.0) {
         type = ReviewMoveType.miss;
-      } else if (drop <= 135) {
+      } else if (winDrop <= 10.0) {
         type = ReviewMoveType.inaccuracy;
-      } else if (drop <= 250) {
+      } else if (winDrop <= 19.0) {
         type = ReviewMoveType.mistake;
       } else {
         type = ReviewMoveType.blunder;
       }
 
       final bestSan = (!inBook && bestMv != null) ? pos.makeSan(bestMv).$2 : null;
-      final evalWhite = _evaluate(after);
+      // Use searched evaluation (with quiescence) so hanging pieces never lie on the eval bar!
+      final evalWhite = pos.turn == Side.white ? playedEvalForMover : -playedEvalForMover;
       final highlights = _buildHighlights(
         before: pos,
         after: after,
@@ -583,12 +619,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       );
 
       if (!inBook) {
+        final mvAcc = _moveAccFromWinDrop(winDrop);
         if (pos.turn == Side.white) {
-          whiteLoss += drop.clamp(0, 600);
-          whiteMoves++;
+          whiteMoveAccs.add(mvAcc);
         } else {
-          blackLoss += drop.clamp(0, 600);
-          blackMoves++;
+          blackMoveAccs.add(mvAcc);
         }
       }
 
@@ -612,7 +647,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       prevType = type;
       pos = after;
 
-      if (i % 3 == 0 && mounted) {
+      if (i % 3 == 0) {
+        if (!mounted) return;
         setState(() => _progress = (i + 1) / math.max(1, total));
         await Future<void>.delayed(Duration.zero);
       }
@@ -623,8 +659,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       _plies = result;
       _analyzing = false;
       _cursor = result.isEmpty ? -1 : 0;
-      _whiteAccuracy = whiteMoves == 0 ? 92 : _accFromLoss(whiteLoss ~/ whiteMoves);
-      _blackAccuracy = blackMoves == 0 ? 92 : _accFromLoss(blackLoss ~/ blackMoves);
+      _whiteAccuracy = _gameAccuracy(whiteMoveAccs);
+      _blackAccuracy = _gameAccuracy(blackMoveAccs);
     });
     _syncBoard(playSound: false);
     _triggerBadgeAnimation();

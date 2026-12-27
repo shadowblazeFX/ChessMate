@@ -144,6 +144,7 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
       return;
     }
     await StudioStore.setExternalUsername(_platform, user);
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = '';
@@ -238,10 +239,13 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
     );
     final archRes = await http.get(
       archivesUri,
-      headers: const {'Accept': 'application/json', 'User-Agent': 'LichessMobileStudio/0.33.5'},
+      headers: const {'Accept': 'application/json', 'User-Agent': 'ChessMate/1.1.0 (https://github.com/shadowblazeFX/ChessMate)'},
     ).timeout(const Duration(seconds: 20));
     if (archRes.statusCode == 404) {
       throw Exception('Chess.com user "$username" not found.');
+    }
+    if (archRes.statusCode == 429) {
+      throw Exception('Chess.com rate limit reached. Wait a moment and retry.');
     }
     if (archRes.statusCode != 200) {
       throw Exception('Chess.com HTTP ${archRes.statusCode}');
@@ -253,7 +257,7 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
     final latestUrl = archives.last;
     final gamesRes = await http.get(
       Uri.parse(latestUrl),
-      headers: const {'Accept': 'application/json', 'User-Agent': 'LichessMobileStudio/0.33.5'},
+      headers: const {'Accept': 'application/json', 'User-Agent': 'ChessMate/1.1.0 (https://github.com/shadowblazeFX/ChessMate)'},
     ).timeout(const Duration(seconds: 20));
     if (gamesRes.statusCode != 200) {
       throw Exception('Chess.com archive HTTP ${gamesRes.statusCode}');
@@ -280,6 +284,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
                   userResultRaw == 'stalemate' ||
                   userResultRaw == 'repetition' ||
                   userResultRaw == 'insufficient' ||
+                  userResultRaw == 'timevsinsufficient' ||
+                  userResultRaw == 'threefold' ||
                   userResultRaw == '50move')
               ? 'draw'
               : 'loss';
@@ -311,14 +317,27 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
   }
 
   static List<String> _extractSansFromPgn(String pgn) {
-    // Strip headers, comments, clock tags, NAGs, and result markers.
+    // Strip headers and brace comments first.
     var body = pgn.replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
     body = body.replaceAll(RegExp(r'\{[^}]*\}'), ' ');
-    body = body.replaceAll(RegExp(r'\([^)]*\)'), ' ');
+    // Depth-aware stripping handles nested PGN variations cleanly!
+    final buf = StringBuffer();
+    int depth = 0;
+    for (int i = 0; i < body.length; i++) {
+      final ch = body[i];
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        if (depth > 0) depth--;
+      } else if (depth == 0) {
+        buf.write(ch);
+      }
+    }
+    // Split attached move numbers like "1.e4" or "12...Nf6".
+    final cleaned = buf.toString().replaceAll(RegExp(r'\d+\.+'), ' ');
     final out = <String>[];
-    for (final tok in body.split(RegExp(r'\s+'))) {
+    for (final tok in cleaned.split(RegExp(r'\s+'))) {
       if (tok.isEmpty) continue;
-      if (RegExp(r'^\d+\.+$').hasMatch(tok)) continue;
       if (tok == '1-0' || tok == '0-1' || tok == '1/2-1/2' || tok == '*') continue;
       if (tok.startsWith('\$')) continue;
       out.add(tok);

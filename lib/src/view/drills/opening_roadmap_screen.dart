@@ -1142,16 +1142,29 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
     if (_stage != 1 || _testDone || rawMove is! NormalMove) return;
     final expected = _expectedMove();
     if (expected == null) return;
+    NormalMove candidate = rawMove;
+    final mover = _pos.board.pieceAt(rawMove.from);
+    if (mover?.role == Role.pawn &&
+        candidate.promotion == null &&
+        (rawMove.to.rank == Rank.eighth || rawMove.to.rank == Rank.first)) {
+      candidate = NormalMove(from: rawMove.from, to: rawMove.to, promotion: Role.queen);
+    }
+    if (!_pos.isLegal(candidate)) {
+      _syncBoard(_pos, allowPlay: true, last: _lastMove);
+      return;
+    }
 
-    final played = _pos.makeSan(rawMove);
+    final played = _pos.makeSan(candidate);
     final expectedSan = widget.opening.line[_ply];
 
-    if (rawMove.from == expected.from && rawMove.to == expected.to) {
+    if (candidate.from == expected.from &&
+        candidate.to == expected.to &&
+        candidate.promotion == expected.promotion) {
       final afterPlayer = played.$1;
-      ref.read(moveFeedbackServiceProvider).playedMove(SanMove(played.$2, rawMove));
+      ref.read(moveFeedbackServiceProvider).playedMove(SanMove(played.$2, candidate));
       var nextPos = afterPlayer;
       var nextPly = _ply + 1;
-      Move nextLast = rawMove;
+      Move nextLast = candidate;
 
       if (nextPly >= widget.opening.line.length) {
         _syncBoard(nextPos, allowPlay: false, last: nextLast);
@@ -1195,6 +1208,7 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
   Future<void> _onTestComplete() async {
     ref.read(soundServiceProvider).play(Sound.confirmation);
     await StudioStore.markDrillMastered(widget.opening.id);
+    await StudioStore.recordDrillReview(widget.opening.id, success: _mistakes == 0);
     if (!mounted) return;
     setState(() {
       _testDone = true;
@@ -1617,6 +1631,7 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
   List<String> _moves = [];
   String _styleFilter = 'all'; // 'all' | 'solid' | 'sharp'
   bool _loading = false;
+  int _querySeq = 0;
   int _totalVariations = 0;
   String _currentName = 'Starting Position';
   String _currentEco = '';
@@ -1722,6 +1737,7 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
   }
 
   Future<void> _queryTree() async {
+    final seq = ++_querySeq;
     setState(() => _loading = true);
     try {
       final db = await ref.read(openingsDatabaseProvider.future);
@@ -1784,7 +1800,7 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
           )
           .toList()
         ..sort((a, b) => b.variations.compareTo(a.variations));
-      if (mounted) {
+      if (mounted && seq == _querySeq) {
         setState(() {
           _loading = false;
           _totalVariations = total;
@@ -1794,7 +1810,7 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _querySeq) setState(() => _loading = false);
     }
   }
 
@@ -1823,8 +1839,19 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
   void _onBoardMove(Move rawMove) {
     if (rawMove is! NormalMove) return;
     final pos = _currentPos();
-    final played = pos.makeSan(rawMove);
-    ref.read(moveFeedbackServiceProvider).playedMove(SanMove(played.$2, rawMove));
+    NormalMove candidate = rawMove;
+    final mover = pos.board.pieceAt(rawMove.from);
+    if (mover?.role == Role.pawn &&
+        candidate.promotion == null &&
+        (rawMove.to.rank == Rank.eighth || rawMove.to.rank == Rank.first)) {
+      candidate = NormalMove(from: rawMove.from, to: rawMove.to, promotion: Role.queen);
+    }
+    if (!pos.isLegal(candidate)) {
+      _syncBoard();
+      return;
+    }
+    final played = pos.makeSan(candidate);
+    ref.read(moveFeedbackServiceProvider).playedMove(SanMove(played.$2, candidate));
     setState(() {
       _moves = [..._moves, played.$2];
       _syncBoard();

@@ -614,13 +614,28 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     return s;
   }
 
+  static int _quiesce(Position pos, int alpha, int beta, int qDepth) {
+    final raw = _evaluate(pos);
+    final standPat = pos.turn == Side.white ? raw : -raw;
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+    if (qDepth <= 0) return alpha;
+    final moves = _legalMoves(pos);
+    int tried = 0;
+    for (final mv in moves) {
+      if (pos.board.pieceAt(mv.to) == null && mv.promotion == null) continue;
+      final score = -_quiesce(pos.play(mv), -beta, -alpha, qDepth - 1);
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+      if (++tried >= 8) break;
+    }
+    return alpha;
+  }
+
   static int _negamax(Position pos, int depth, int alpha, int beta) {
     if (pos.isCheckmate) return -30000 - depth;
     if (pos.isStalemate || pos.isInsufficientMaterial) return 0;
-    if (depth == 0) {
-      final raw = _evaluate(pos);
-      return pos.turn == Side.white ? raw : -raw;
-    }
+    if (depth == 0) return _quiesce(pos, alpha, beta, 2);
     final moves = _legalMoves(pos);
     final limit = moves.length > 24 ? 24 : moves.length;
     int best = -40000;
@@ -848,7 +863,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   void _onPlayerMove(Move rawMove) {
     if (!_canPlayerMove || rawMove is! NormalMove) return;
     NormalMove candidate = rawMove;
-    if (isPromotionPawnMove(_pos, candidate)) {
+    if (isPromotionPawnMove(_pos, candidate) && candidate.promotion == null) {
       candidate = NormalMove(from: rawMove.from, to: rawMove.to, promotion: Role.queen);
     }
     if (!_pos.isLegal(candidate)) {
@@ -864,7 +879,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final (bestMv, bestScoreForMover) = _findBestMove(_pos, depth: 2);
     final playedEvalForMover = -_negamax(nextPos, 1, -40000, 40000);
     final drop = math.max(0, bestScoreForMover - playedEvalForMover);
-    final sameAsBest = bestMv != null && bestMv.from == candidate.from && bestMv.to == candidate.to;
+    final sameAsBest = bestMv != null &&
+        bestMv.from == candidate.from &&
+        bestMv.to == candidate.to &&
+        bestMv.promotion == candidate.promotion;
 
     final quality = _classifyMove(
       before: _pos,
@@ -928,7 +946,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     } else {
       ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(san, move));
     }
-    final evalNow = _evaluate(nextPos);
+    final evalNow = nextPos.turn == Side.white ? _negamax(nextPos, 0, -40000, 40000) : -_negamax(nextPos, 0, -40000, 40000);
     final cShapes = _buildControlHighlights(before: _pos, after: nextPos, move: move, quality: quality);
     setState(() {
       _reviewCursor = null;
@@ -1026,7 +1044,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       );
       chosenMove ??= bestMv;
       if (chosenMove == null) {
-        setState(() => _thinking = false);
+        if (mounted) setState(() => _thinking = false);
         _checkGameOver();
         return;
       }
@@ -1039,7 +1057,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         move: chosenMove,
         dropCp: drop,
         isBook: isBookMove,
-        isTopMove: bestMv != null && bestMv.from == chosenMove.from && bestMv.to == chosenMove.to,
+        isTopMove: bestMv != null &&
+            bestMv.from == chosenMove.from &&
+            bestMv.to == chosenMove.to &&
+            bestMv.promotion == chosenMove.promotion,
       );
       final reason = _explainMoveOutcome(
         before: _pos,
@@ -1130,6 +1151,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     setState(() {
       _pendingBlunder = null;
       _hintMove = null;
+      _reviewCursor = null;
       final target = _history.length >= 2 && _pos.turn == _playerSide
           ? _history.length - 2
           : _history.length - 1;
@@ -1139,7 +1161,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         _sanLine.removeRange(target, _sanLine.length);
       }
       _pos = restored.position;
-      _evalWhiteCp = _evaluate(_pos);
+      _evalWhiteCp = _pos.turn == Side.white ? _negamax(_pos, 0, -40000, 40000) : -_negamax(_pos, 0, -40000, 40000);
       _lastMove = _history.isNotEmpty ? _history.last.move : null;
       _lastQuality = _history.isNotEmpty ? _history.last.quality : null;
     });
@@ -1208,7 +1230,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       return shapes;
     }
     // Chessbook / Lotus Chess style: show green arrow for top book move when Opening Guide is on!
-    if (_openingGuide && _pos.turn == _orientation) {
+    if (_openingGuide && _pos.turn == _playerSide) {
       final branches = _filteredBookBranches();
       if (branches.isNotEmpty) {
         final topBook = _pos.parseSan(branches.first.san);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,6 +66,7 @@ class VoiceCoach {
 
   static bool _initialized = false;
   static bool _cloudPlaying = false;
+  static Timer? _cloudWatchdog;
   static final List<_QueuedCloudUtterance> _cloudQueue = [];
   static void Function()? _onStart;
   static void Function()? _onDone;
@@ -232,8 +234,24 @@ class VoiceCoach {
     }
   }
 
+  static void _resetCloudWatchdog() {
+    _cloudWatchdog?.cancel();
+    _cloudWatchdog = Timer(const Duration(seconds: 25), () {
+      if (_cloudPlaying) {
+        _cloudPlaying = false;
+        if (_cloudQueue.isNotEmpty) {
+          final next = _cloudQueue.removeAt(0);
+          _dispatchCloud(next);
+        } else {
+          _onDone?.call();
+        }
+      }
+    });
+  }
+
   static Future<void> _dispatchCloud(_QueuedCloudUtterance item) async {
     _cloudPlaying = true;
+    _resetCloudWatchdog();
     try {
       await _channel.invokeMethod<void>('speakCloud', <String, dynamic>{
         'text': item.text,
@@ -262,7 +280,14 @@ class VoiceCoach {
     bool interrupt = false,
   }) async {
     _ensureHandler();
-    final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final clean = text
+        .replaceAll(RegExp(r'[`*_#~]+'), '')
+        .replaceAll('!!', '')
+        .replaceAll('!?', '')
+        .replaceAll('?!', '')
+        .replaceAll('??', '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     if (clean.isEmpty) return;
     if (!force && !await isEnabled()) return;
 
@@ -313,6 +338,7 @@ class VoiceCoach {
 
   static Future<void> stop() async {
     _ensureHandler();
+    _cloudWatchdog?.cancel();
     _cloudQueue.clear();
     _cloudPlaying = false;
     try {
