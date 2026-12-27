@@ -23,6 +23,10 @@ class PlayLichessBinding() extends LichessBindingBase {
     final options = kDebugMode
         ? firebase_dev.DefaultFirebaseOptions.currentPlatform
         : DefaultFirebaseOptions.currentPlatform;
+    if (options.apiKey.isEmpty || options.projectId.isEmpty) {
+      debugPrint('ChessMate: Firebase not configured for standalone build; skipping.');
+      return;
+    }
     try {
       await Firebase.initializeApp(options: options);
 

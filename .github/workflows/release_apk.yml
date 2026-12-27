@@ -41,7 +41,7 @@ jobs:
       - name: Security scan for accidental secrets
         run: |
           echo "Scanning source files for hardcoded tokens or API keys..."
-          MATCHES=$(grep -rnIE --exclude=firebase_options.dart \
+          MATCHES=$(grep -rnIE \
             '(github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z\-_]{30,}|sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' \
             lib android/app/src 2>/dev/null || true)
           if [ -n "$MATCHES" ]; then
