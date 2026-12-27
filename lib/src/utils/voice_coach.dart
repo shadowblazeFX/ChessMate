@@ -1,0 +1,326 @@
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class VoiceOption {
+  const VoiceOption({
+    required this.name,
+    required this.locale,
+    required this.quality,
+    required this.isNetwork,
+    required this.label,
+  });
+
+  final String name;
+  final String locale;
+  final int quality;
+  final bool isNetwork;
+  final String label;
+}
+
+class StudioVoicePersona {
+  const StudioVoicePersona(this.id, this.title, this.subtitle);
+  final String id;
+  final String title;
+  final String subtitle;
+}
+
+const List<StudioVoicePersona> kStudioVoicePersonas = [
+  StudioVoicePersona('Charon', 'Charon', 'Grandmaster Analyst — deep, calm, authoritative'),
+  StudioVoicePersona('Kore', 'Kore', 'Pro Instructor — clear, articulate, crisp'),
+  StudioVoicePersona('Puck', 'Puck', 'Match Commentator — energetic, engaging'),
+  StudioVoicePersona('Fenrir', 'Fenrir', 'Tactical Specialist — focused, sharp'),
+  StudioVoicePersona('Zephyr', 'Zephyr', 'Warm Mentor — friendly, encouraging'),
+];
+
+class _QueuedCloudUtterance {
+  const _QueuedCloudUtterance({
+    required this.text,
+    required this.persona,
+    required this.rate,
+    required this.apiKey,
+    required this.endpoint,
+  });
+  final String text;
+  final String persona;
+  final double rate;
+  final String apiKey;
+  final String endpoint;
+}
+
+/// Professional Voice Coach supporting:
+/// 1. Studio AI Neural Voice (Gemini TTS 24kHz WAV via native MediaPlayer — queued cleanly)
+/// 2. Ranked HD Network/Neural Android Voices (sentence-chunked + queued so speech never cuts off)
+class VoiceCoach {
+  VoiceCoach._();
+
+  static const MethodChannel _channel = MethodChannel('mobile.lichess.org/tts');
+  static const String _kEnabled = 'voice_coach_enabled';
+  static const String _kMode = 'voice_coach_mode_v2'; // 'studio_ai' | 'hd_voice'
+  static const String _kRate = 'voice_coach_rate';
+  static const String _kPitch = 'voice_coach_pitch_v2';
+  static const String _kVoiceName = 'voice_coach_voice_name_v2';
+  static const String _kPersona = 'voice_coach_studio_persona_v2';
+  static const String _kApiKey = 'voice_coach_gemini_key_v2';
+  static const String _kEndpoint = 'voice_coach_endpoint_v2';
+
+  static bool _initialized = false;
+  static bool _cloudPlaying = false;
+  static final List<_QueuedCloudUtterance> _cloudQueue = [];
+  static void Function()? _onStart;
+  static void Function()? _onDone;
+  static void Function(String error)? _onError;
+
+  static void _ensureHandler() {
+    if (_initialized) return;
+    _initialized = true;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onSpeechStart':
+          _onStart?.call();
+        case 'onSpeechDone':
+          if (_cloudPlaying) {
+            _cloudPlaying = false;
+            if (_cloudQueue.isNotEmpty) {
+              final next = _cloudQueue.removeAt(0);
+              await _dispatchCloud(next);
+              return;
+            }
+          }
+          _onDone?.call();
+        case 'onSpeechError':
+          final msg = call.arguments is String ? call.arguments as String : 'Voice playback error.';
+          _cloudPlaying = false;
+          _onError?.call(msg);
+          if (_cloudQueue.isNotEmpty) {
+            final next = _cloudQueue.removeAt(0);
+            await _dispatchCloud(next);
+            return;
+          }
+          _onDone?.call();
+      }
+    });
+  }
+
+  static void setListeners({
+    void Function()? onStart,
+    void Function()? onDone,
+    void Function(String error)? onError,
+  }) {
+    _ensureHandler();
+    _onStart = onStart;
+    _onDone = onDone;
+    _onError = onError;
+  }
+
+  static void clearListeners() {
+    _onStart = null;
+    _onDone = null;
+    _onError = null;
+  }
+
+  static Future<bool> isEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kEnabled) ?? true;
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kEnabled, value);
+  }
+
+  static Future<String> getMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kMode) ?? 'hd_voice';
+  }
+
+  static Future<void> setMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kMode, mode);
+  }
+
+  static Future<double> getRate() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_kRate) ?? 1.0;
+  }
+
+  static Future<void> setRate(double rate) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kRate, rate.clamp(0.75, 1.45));
+  }
+
+  static Future<double> getPitch() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_kPitch) ?? 0.96;
+  }
+
+  static Future<void> setPitch(double pitch) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kPitch, pitch.clamp(0.8, 1.2));
+  }
+
+  static Future<String> getVoiceName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kVoiceName) ?? '';
+  }
+
+  static Future<void> setVoiceName(String name) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kVoiceName, name);
+  }
+
+  static Future<String> getStudioPersona() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kPersona) ?? 'Charon';
+  }
+
+  static Future<void> setStudioPersona(String persona) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kPersona, persona);
+  }
+
+  static Future<String> getApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kApiKey) ?? '';
+  }
+
+  static Future<void> setApiKey(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kApiKey, key.trim());
+  }
+
+  static Future<String> getCustomEndpoint() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kEndpoint) ?? '';
+  }
+
+  static Future<void> setCustomEndpoint(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kEndpoint, url.trim());
+  }
+
+  static Future<String> activeEngineLabel() async {
+    final mode = await getMode();
+    final key = await getApiKey();
+    final endpoint = await getCustomEndpoint();
+    if (mode == 'studio_ai' && (key.isNotEmpty || endpoint.isNotEmpty)) {
+      final persona = await getStudioPersona();
+      return 'Studio AI Voice · $persona';
+    }
+    final name = await getVoiceName();
+    return name.isNotEmpty ? 'HD Voice · ${name.split('-').last}' : 'Auto HD Neural Voice';
+  }
+
+  static Future<List<VoiceOption>> getVoices() async {
+    _ensureHandler();
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('getVoices');
+      if (raw == null) return const [];
+      return raw.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        return VoiceOption(
+          name: m['name'] as String? ?? '',
+          locale: m['locale'] as String? ?? 'en-US',
+          quality: m['quality'] as int? ?? 0,
+          isNetwork: m['isNetwork'] as bool? ?? false,
+          label: m['label'] as String? ?? (m['name'] as String? ?? 'Voice'),
+        );
+      }).toList();
+    } on MissingPluginException {
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> _dispatchCloud(_QueuedCloudUtterance item) async {
+    _cloudPlaying = true;
+    try {
+      await _channel.invokeMethod<void>('speakCloud', <String, dynamic>{
+        'text': item.text,
+        'voice': item.persona,
+        'rate': item.rate,
+        'apiKey': item.apiKey,
+        'endpoint': item.endpoint,
+      });
+    } on PlatformException catch (e) {
+      _cloudPlaying = false;
+      _onError?.call(e.message ?? 'Studio AI Voice unavailable.');
+      _onDone?.call();
+    } catch (e) {
+      _cloudPlaying = false;
+      _onError?.call('Studio AI Voice error: $e');
+      _onDone?.call();
+    }
+  }
+
+  /// Speaks [text]. By default [interrupt] is false so rapid move explanations
+  /// are queued cleanly and NEVER cut each other off mid-sentence.
+  static Future<void> speak(
+    String text, {
+    double? rate,
+    bool force = false,
+    bool interrupt = false,
+  }) async {
+    _ensureHandler();
+    final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) return;
+    if (!force && !await isEnabled()) return;
+
+    final effectiveRate = rate ?? await getRate();
+    final mode = await getMode();
+    final apiKey = await getApiKey();
+    final endpoint = await getCustomEndpoint();
+
+    if (mode == 'studio_ai' && (apiKey.isNotEmpty || endpoint.isNotEmpty)) {
+      final persona = await getStudioPersona();
+      final item = _QueuedCloudUtterance(
+        text: clean,
+        persona: persona,
+        rate: effectiveRate,
+        apiKey: apiKey,
+        endpoint: endpoint,
+      );
+      if (interrupt) {
+        _cloudQueue.clear();
+        await _dispatchCloud(item);
+      } else if (_cloudPlaying) {
+        if (_cloudQueue.length >= 3) _cloudQueue.removeAt(0);
+        _cloudQueue.add(item);
+      } else {
+        await _dispatchCloud(item);
+      }
+      return;
+    }
+
+    try {
+      final pitch = await getPitch();
+      final voiceName = await getVoiceName();
+      await _channel.invokeMethod<void>('speak', <String, dynamic>{
+        'text': clean,
+        'rate': effectiveRate,
+        'pitch': pitch,
+        'voiceName': voiceName,
+        'interrupt': interrupt,
+      });
+    } on MissingPluginException {
+      _onError?.call('Voice engine unavailable on this platform.');
+      _onDone?.call();
+    } catch (_) {
+      _onError?.call('Could not start voice coach.');
+      _onDone?.call();
+    }
+  }
+
+  static Future<void> stop() async {
+    _ensureHandler();
+    _cloudQueue.clear();
+    _cloudPlaying = false;
+    try {
+      await _channel.invokeMethod<void>('stop');
+    } on MissingPluginException {
+      // Ignore on unsupported platforms
+    } catch (_) {
+      // Ignore
+    }
+  }
+}

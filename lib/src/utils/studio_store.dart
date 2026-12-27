@@ -1,0 +1,275 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class StudioStore {
+  StudioStore._();
+
+  static const String _kBlunders = 'studio_blunder_notes_v1';
+  static const String _kMasteredDrills = 'studio_mastered_drills_v1';
+  static const String _kSavedVideos = 'studio_saved_videos_v1';
+  static const String _kRepertoire = 'studio_repertoire_lines_v1';
+  static const String _kBestCoord = 'studio_coord_best_v1';
+  static const String _kCheckedPatterns = 'studio_checked_patterns_v1';
+  static const String _kOpeningStyle = 'studio_opening_style_v1';
+  static const String _kOpeningDrillDeck = 'studio_opening_drill_deck_v1';
+  static const String _kCoachStyle = 'studio_coach_style_v1';
+  static const String _kCoachEvalBar = 'studio_coach_eval_bar_v1';
+  static const String _kCoachLiveReview = 'studio_coach_live_review_v1';
+  static const String _kCoachAutoVoice = 'studio_coach_auto_voice_v1';
+  static const String _kCoachOpeningGuide = 'studio_coach_opening_guide_v1';
+  static const String _kReviewEvalBar = 'studio_review_eval_bar_v1';
+  static const String _kReviewMoveBadges = 'studio_review_move_badges_v1';
+  static const String _kOpeningProgress = 'studio_opening_progress_v1';
+  static const String _kExternalUserPrefix = 'studio_ext_user_';
+  static const String _kWatchedVideos = 'studio_watched_videos_v1';
+  static const String _kCoachSpeakOpponent = 'studio_coach_speak_opp_v1';
+
+  static Future<List<String>> getMasteredDrills() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getStringList(_kMasteredDrills) ?? <String>[];
+  }
+
+  static Future<void> markDrillMastered(String id) async {
+    final p = await SharedPreferences.getInstance();
+    final list = (p.getStringList(_kMasteredDrills) ?? <String>[]).toSet()..add(id);
+    await p.setStringList(_kMasteredDrills, list.toList());
+  }
+
+  static Future<List<String>> getSavedVideos() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getStringList(_kSavedVideos) ?? <String>[];
+  }
+
+  static Future<List<String>> toggleSavedVideo(String id) async {
+    final p = await SharedPreferences.getInstance();
+    final set = (p.getStringList(_kSavedVideos) ?? <String>[]).toSet();
+    if (!set.add(id)) set.remove(id);
+    final next = set.toList();
+    await p.setStringList(_kSavedVideos, next);
+    return next;
+  }
+
+  static Future<List<Map<String, dynamic>>> getBlunderNotes() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kBlunders);
+    if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<void> addBlunderNote(Map<String, dynamic> note) async {
+    final list = await getBlunderNotes();
+    list.insert(0, note);
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kBlunders, jsonEncode(list));
+  }
+
+  static Future<void> saveBlunderNotes(List<Map<String, dynamic>> list) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kBlunders, jsonEncode(list));
+  }
+
+  static Future<List<Map<String, dynamic>>> getRepertoireLines() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kRepertoire);
+    if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<void> saveRepertoireLines(List<Map<String, dynamic>> list) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kRepertoire, jsonEncode(list));
+  }
+
+  static Future<int> getBestCoordScore() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getInt(_kBestCoord) ?? 0;
+  }
+
+  static Future<void> setBestCoordScore(int score) async {
+    final p = await SharedPreferences.getInstance();
+    final current = p.getInt(_kBestCoord) ?? 0;
+    if (score > current) await p.setInt(_kBestCoord, score);
+  }
+
+  static Future<List<String>> getCheckedPatterns() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getStringList(_kCheckedPatterns) ?? <String>[];
+  }
+
+  static Future<void> setCheckedPatterns(List<String> list) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(_kCheckedPatterns, list);
+  }
+
+  static Future<String> getOpeningStyle() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kOpeningStyle) ?? 'aggressive';
+  }
+
+  static Future<void> setOpeningStyle(String style) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kOpeningStyle, style);
+  }
+
+  static Future<String> getCoachStyle() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kCoachStyle) ?? 'mentor';
+  }
+
+  static Future<void> setCoachStyle(String style) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kCoachStyle, style);
+  }
+
+  // ---- Per-user toggles for Coach Mode & Review ONLY ----
+
+  static Future<bool> getCoachShowEvalBar() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kCoachEvalBar) ?? true;
+  }
+
+  static Future<void> setCoachShowEvalBar(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kCoachEvalBar, v);
+  }
+
+  static Future<bool> getCoachShowLiveReview() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kCoachLiveReview) ?? true;
+  }
+
+  static Future<void> setCoachShowLiveReview(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kCoachLiveReview, v);
+  }
+
+  static Future<bool> getCoachAutoVoice() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kCoachAutoVoice) ?? true;
+  }
+
+  static Future<void> setCoachAutoVoice(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kCoachAutoVoice, v);
+  }
+
+  static Future<bool> getCoachOpeningGuide() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kCoachOpeningGuide) ?? true;
+  }
+
+  static Future<void> setCoachOpeningGuide(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kCoachOpeningGuide, v);
+  }
+
+  static Future<bool> getReviewShowEvalBar() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewEvalBar) ?? true;
+  }
+
+  static Future<void> setReviewShowEvalBar(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewEvalBar, v);
+  }
+
+  static Future<bool> getReviewShowMoveBadges() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewMoveBadges) ?? true;
+  }
+
+  static Future<void> setReviewShowMoveBadges(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewMoveBadges, v);
+  }
+
+  // ---- Opening Drill Deck & Practice Progress (updated by Coach Mode!) ----
+
+  static Future<List<Map<String, dynamic>>> getOpeningDrillDeck() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kOpeningDrillDeck);
+    if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  static Future<void> upsertOpeningDrill(Map<String, dynamic> entry) async {
+    final deck = await getOpeningDrillDeck();
+    final id = entry['id'] as String?;
+    final idx = deck.indexWhere((e) => e['id'] == id);
+    if (idx >= 0) {
+      deck[idx] = {...deck[idx], ...entry};
+    } else {
+      deck.insert(0, entry);
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kOpeningDrillDeck, jsonEncode(deck));
+  }
+
+  static Future<void> removeOpeningDrill(String id) async {
+    final deck = await getOpeningDrillDeck();
+    deck.removeWhere((e) => e['id'] == id);
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kOpeningDrillDeck, jsonEncode(deck));
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> getOpeningProgress() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kOpeningProgress);
+    if (raw == null || raw.isEmpty) return <String, Map<String, dynamic>>{};
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    return decoded.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map)));
+  }
+
+  static Future<void> recordOpeningPractice(String key, {required bool struggled}) async {
+    if (key.trim().isEmpty) return;
+    final map = await getOpeningProgress();
+    final prev = map[key] ?? <String, dynamic>{'played': 0, 'clean': 0, 'mistakes': 0};
+    final played = (prev['played'] as int? ?? 0) + 1;
+    final clean = (prev['clean'] as int? ?? 0) + (struggled ? 0 : 1);
+    final mistakes = (prev['mistakes'] as int? ?? 0) + (struggled ? 1 : 0);
+    map[key] = <String, dynamic>{
+      'played': played,
+      'clean': clean,
+      'mistakes': mistakes,
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kOpeningProgress, jsonEncode(map));
+  }
+
+  static Future<String> getExternalUsername(String platform) async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString('$_kExternalUserPrefix$platform') ?? '';
+  }
+
+  static Future<bool> getCoachSpeakOpponent() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kCoachSpeakOpponent) ?? false; // Voice only explains YOUR move by default!
+  }
+
+  static Future<void> setCoachSpeakOpponent(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kCoachSpeakOpponent, v);
+  }
+
+  static Future<List<String>> getWatchedVideos() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getStringList(_kWatchedVideos) ?? <String>[];
+  }
+
+  static Future<List<String>> markVideoWatched(String id) async {
+    final p = await SharedPreferences.getInstance();
+    final set = (p.getStringList(_kWatchedVideos) ?? <String>[]).toSet()..add(id);
+    final next = set.toList();
+    await p.setStringList(_kWatchedVideos, next);
+    return next;
+  }
+
+  static Future<void> setExternalUsername(String platform, String username) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('$_kExternalUserPrefix$platform', username.trim());
+  }
+}
