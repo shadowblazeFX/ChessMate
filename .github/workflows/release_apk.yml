@@ -81,7 +81,7 @@ jobs:
           cache: gradle
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           cache: true
           flutter-version-file: pubspec.yaml
@@ -97,7 +97,7 @@ jobs:
 
       - name: Restore persistent CI signing keystore (enables in-place APK updates)
         id: cache-keystore
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             android/app/ci-upload-keystore.jks
@@ -201,7 +201,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: ${{ inputs.create_release == true || startsWith(github.ref, 'refs/tags/v') }}
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "ChessMate ${{ steps.version.outputs.tag }}"
