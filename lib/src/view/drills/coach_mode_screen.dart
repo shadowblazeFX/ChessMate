@@ -822,7 +822,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     }
 
     if (quality == _MoveQuality.tricky) {
-      return 'Tricky move! $san creates a nasty practical threat that is tough to meet over the board.';
+      return 'Tricky move! $san poses a sharp practical threat — remember: ask what your opponent wants before replying.';
     }
     // 3. Book Opening Move
     if (quality == _MoveQuality.book) {

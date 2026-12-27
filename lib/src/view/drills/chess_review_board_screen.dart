@@ -61,6 +61,10 @@ class _ReviewPly {
     required this.openingLabel,
     required this.explanation,
     required this.highlights,
+    required this.moveAcc,
+    required this.principle,
+    required this.principleLesson,
+    this.trickyTag = '',
   });
 
   final int plyIndex;
@@ -76,6 +80,10 @@ class _ReviewPly {
   final String openingLabel;
   final String explanation;
   final Set<Shape> highlights;
+  final double moveAcc;
+  final String principle;
+  final String principleLesson;
+  final String trickyTag;
 }
 
 /// 100% Chess.com-style Animated Game Review Board on official chessground!
@@ -159,6 +167,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
   int _whiteAccuracy = 80;
   int _blackAccuracy = 80;
+  int _whiteElo = 1300;
+  int _blackElo = 1300;
+  int _wOpenAcc = 100;
+  int _wMidAcc = 100;
+  int _wEndAcc = 100;
+  int _bOpenAcc = 100;
+  int _bMidAcc = 100;
+  int _bEndAcc = 100;
+  bool _mistakesSaved = false;
 
   @override
   void initState() {
@@ -414,6 +431,150 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return ((arith * 0.55 + harm * 0.45)).round().clamp(12, 100);
   }
 
+  /// Empirically calibrated Chess.com-scale rating estimate from game accuracy %
+  /// (anchors from Flopper1-1/chess-analyzer accuracy.py).
+  static int _estimatedElo(int accuracy) {
+    const anchors = <(double, double)>[
+      (0, 100),
+      (40, 250),
+      (50, 400),
+      (60, 550),
+      (68, 700),
+      (75, 1050),
+      (80, 1300),
+      (85, 1600),
+      (90, 1950),
+      (93, 2200),
+      (95, 2400),
+      (97, 2625),
+      (99, 2825),
+      (100, 2950),
+    ];
+    final x = accuracy.toDouble().clamp(0.0, 100.0);
+    for (int i = 0; i < anchors.length - 1; i++) {
+      final (x0, y0) = anchors[i];
+      final (x1, y1) = anchors[i + 1];
+      if (x <= x1) {
+        final t = (x - x0) / math.max(1e-9, x1 - x0);
+        return (y0 + (y1 - y0) * t).round().clamp(100, 3000);
+      }
+    }
+    return 2950;
+  }
+
+  /// Detect true underpromotion brilliance (avoids queen stalemate or gives unique knight check/mate).
+  static bool _isBrilliantUnderpromotion(Position before, NormalMove move) {
+    if (move.promotion == null || move.promotion == Role.queen) return false;
+    final after = before.play(move);
+    final qMove = NormalMove(from: move.from, to: move.to, promotion: Role.queen);
+    if (before.isLegal(qMove)) {
+      final bQueen = before.play(qMove);
+      if (bQueen.isStalemate || bQueen.isInsufficientMaterial) return true;
+      if (move.promotion == Role.knight && after.isCheckmate && !bQueen.isCheckmate) return true;
+      if (move.promotion == Role.knight && after.isCheck && !bQueen.isCheck) return true;
+    }
+    return false;
+  }
+
+  /// True fork targets (inspired by Ofir-Kabel/chess-coach explain.py):
+  /// enemy king, piece worth more than attacker, or undefended non-pawn piece.
+  static int _forkTargetCount(Position after, Square fromSq) {
+    final attacker = after.board.pieceAt(fromSq);
+    if (attacker == null) return 0;
+    final ownVal = _roleValue(attacker.role);
+    int hits = 0;
+    for (final sq in attacks(attacker, fromSq, after.board.occupied).squares) {
+      final t = after.board.pieceAt(sq);
+      if (t == null || t.color == attacker.color) continue;
+      final defended = after.board.attacksTo(sq, t.color).squares.isNotEmpty;
+      if (t.role == Role.king ||
+          (t.role != Role.pawn && (_roleValue(t.role) > ownVal || !defended))) {
+        hits++;
+      }
+    }
+    return hits;
+  }
+
+  /// Return Tricky (!?) archetype ('mate_threat'|'sacrifice'|'fork'|'trap'|'')
+  /// following Flopper1-1/chess-analyzer classify.py geometry guards.
+  static String _trickyArchetype(Position before, Position after, NormalMove move) {
+    final mover = before.board.pieceAt(move.from);
+    if (mover == null) return '';
+    if (after.isStalemate || after.isInsufficientMaterial) return '';
+    final isCastling = mover.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2;
+    if (mover.role == Role.king && !isCastling && !after.isCheck) return '';
+    final victim = before.board.pieceAt(move.to);
+    final opp = before.turn.opposite;
+    final enemyRecaptures = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
+    if (enemyRecaptures && victim != null && !after.isCheck) return '';
+    if (after.isCheckmate || after.isCheck) return 'mate_threat';
+    if (_forkTargetCount(after, move.to) >= 2) return 'fork';
+    final isSac = mover.role != Role.pawn &&
+        (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role)) &&
+        enemyRecaptures;
+    if (isSac) return 'sacrifice';
+    if (_createsTacticalThreat(before, after, move)) return 'trap';
+    return '';
+  }
+
+  /// Chess principle tag & 1-line lesson (adapted from Ofir-Kabel/chess-coach PRINCIPLES).
+  static (String, String) _principleForPly({
+    required Position before,
+    required Position after,
+    required NormalMove move,
+    required ReviewMoveType type,
+    required int plyIndex,
+    required int dropCp,
+  }) {
+    final mover = before.board.pieceAt(move.from);
+    final victim = before.board.pieceAt(move.to);
+    final opp = before.turn.opposite;
+    final attacked = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
+    final defended = after.board.attacksTo(move.to, before.turn).squares.isNotEmpty;
+    final pieceCount = before.board.occupied.squares.length;
+
+    if (dropCp >= 9000 || (type == ReviewMoveType.blunder && after.isCheckmate)) {
+      return ('King safety', 'Check every opponent forcing move before letting go of a piece.');
+    }
+    if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
+      if (attacked && !defended && mover != null && mover.role != Role.pawn) {
+        return ('Blunder check', 'Before every move, ask: can this piece be taken for free?');
+      }
+      if (victim != null) {
+        return ('Count the exchange', 'Count total attackers vs defenders before trading material.');
+      }
+      if (plyIndex < 16) {
+        return ('Opening principles', 'Develop knights and bishops, control the center, and castle early.');
+      }
+      if (pieceCount <= 12) {
+        return ('Endgame technique', 'In the endgame activate your king and support passed pawns.');
+      }
+      return ('What does my opponent want?', 'After each opponent move, spot threats before launching your own plan.');
+    }
+    if (type == ReviewMoveType.miss) {
+      return ('Checks, captures, threats', 'Scan forcing checks, captures, and threats first on every turn.');
+    }
+    if (type == ReviewMoveType.brilliant || type == ReviewMoveType.great) {
+      return ('Tactical vision', 'Forcing sacrifices and active checks often win on the spot.');
+    }
+    if (type == ReviewMoveType.tricky) {
+      return ('Practical pressure', 'Posing tough threats forces the opponent to defend accurately.');
+    }
+    if (_forkTargetCount(after, move.to) >= 2) {
+      return ('Look for double attacks', 'Attacking two high-value targets at once usually wins material.');
+    }
+    if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
+      return ('Castle early', 'King tucked safely behind pawns and rook brought into play.');
+    }
+    if (plyIndex < 16) {
+      return ('Opening principles', 'Build central harmony and develop pieces smoothly.');
+    }
+    if (pieceCount <= 12) {
+      return ('Endgame technique', 'Keep your king active and coordinate pieces around passed pawns.');
+    }
+    return ('Improve your worst piece', 'When there is no tactic, upgrade your least active piece.');
+  }
+
   Set<Shape> _buildHighlights({
     required Position before,
     required Position after,
@@ -527,6 +688,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     String curOpening = widget.openingName;
     final whiteMoveAccs = <double>[];
     final blackMoveAccs = <double>[];
+    final wOpen = <double>[], wMid = <double>[], wEnd = <double>[];
+    final bOpen = <double>[], bMid = <double>[], bEnd = <double>[];
     ReviewMoveType prevType = ReviewMoveType.good;
 
     final total = math.min(widget.sanMoves.length, 90);
@@ -569,19 +732,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           mover.role != Role.pawn &&
           (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role));
       final enemyTakes = after.board.attacksTo(parsed.to, pos.turn.opposite).squares.isNotEmpty;
-      final trickyThreat = !inBook && !sameBest && _createsTacticalThreat(pos, after, parsed);
+      final trickyTag = (!inBook && !sameBest) ? _trickyArchetype(pos, after, parsed) : '';
+      final trickyThreat = trickyTag.isNotEmpty;
+      final brilliantUnder = !inBook && winDrop <= 2.5 && _isBrilliantUnderpromotion(pos, parsed);
       final notAlreadyCrushing = bestScoreForMover < 850 && bestScoreForMover > -450;
 
       ReviewMoveType type;
       if (inBook) {
         type = ReviewMoveType.book;
-      } else if (winDrop <= 1.2 && sameBest && isSac && enemyTakes && notAlreadyCrushing) {
+      } else if (brilliantUnder || (winDrop <= 1.2 && sameBest && isSac && enemyTakes && notAlreadyCrushing)) {
         type = ReviewMoveType.brilliant;
       } else if (winDrop <= 1.5 && sameBest && (after.isCheck || victim != null)) {
         type = ReviewMoveType.great;
       } else if (winDrop <= 2.0 && sameBest) {
         type = ReviewMoveType.best;
-      } else if (winDrop >= 2.2 && winDrop <= 9.5 && trickyThreat) {
+      } else if (winDrop >= 2.2 && winDrop <= 10.5 && trickyThreat) {
         // Chess.com's new "Tricky" (!?) move classification!
         type = ReviewMoveType.tricky;
       } else if (winDrop <= 3.0) {
@@ -618,14 +783,38 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         dropCp: drop,
       );
 
+      final mvAcc = inBook ? 100.0 : _moveAccFromWinDrop(winDrop);
+      final isEndgame = pos.board.occupied.squares.length <= 12 || i >= 52;
+      final isOpening = i < 16 && !isEndgame;
       if (!inBook) {
-        final mvAcc = _moveAccFromWinDrop(winDrop);
         if (pos.turn == Side.white) {
           whiteMoveAccs.add(mvAcc);
+          if (isOpening) {
+            wOpen.add(mvAcc);
+          } else if (isEndgame) {
+            wEnd.add(mvAcc);
+          } else {
+            wMid.add(mvAcc);
+          }
         } else {
           blackMoveAccs.add(mvAcc);
+          if (isOpening) {
+            bOpen.add(mvAcc);
+          } else if (isEndgame) {
+            bEnd.add(mvAcc);
+          } else {
+            bMid.add(mvAcc);
+          }
         }
       }
+      final principlePair = _principleForPly(
+        before: pos,
+        after: after,
+        move: parsed,
+        type: type,
+        plyIndex: i,
+        dropCp: drop,
+      );
 
       result.add(
         _ReviewPly(
@@ -642,6 +831,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           openingLabel: curOpening,
           explanation: explanation,
           highlights: highlights,
+          moveAcc: mvAcc,
+          principle: principlePair.$1,
+          principleLesson: principlePair.$2,
+          trickyTag: trickyTag,
         ),
       );
       prevType = type;
@@ -661,6 +854,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       _cursor = result.isEmpty ? -1 : 0;
       _whiteAccuracy = _gameAccuracy(whiteMoveAccs);
       _blackAccuracy = _gameAccuracy(blackMoveAccs);
+      _whiteElo = _estimatedElo(_whiteAccuracy);
+      _blackElo = _estimatedElo(_blackAccuracy);
+      _wOpenAcc = _gameAccuracy(wOpen);
+      _wMidAcc = _gameAccuracy(wMid);
+      _wEndAcc = _gameAccuracy(wEnd);
+      _bOpenAcc = _gameAccuracy(bOpen);
+      _bMidAcc = _gameAccuracy(bMid);
+      _bEndAcc = _gameAccuracy(bEnd);
+      _mistakesSaved = false;
     });
     _syncBoard(playSound: false);
     _triggerBadgeAnimation();
@@ -745,7 +947,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final ply = _activePly;
     if (!_retryMode || ply == null || rawMove is! NormalMove) return;
     NormalMove candidate = rawMove;
-    if (isPromotionPawnMove(ply.before, candidate)) {
+    if (isPromotionPawnMove(ply.before, candidate) && candidate.promotion == null) {
       candidate = NormalMove(from: rawMove.from, to: rawMove.to, promotion: Role.queen);
     }
     if (!ply.before.isLegal(candidate)) {
@@ -754,7 +956,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
     final isBest = ply.bestMove != null &&
         candidate.from == ply.bestMove!.from &&
-        candidate.to == ply.bestMove!.to;
+        candidate.to == ply.bestMove!.to &&
+        candidate.promotion == ply.bestMove!.promotion;
     if (isBest) {
       ref.read(soundServiceProvider).play(Sound.confirmation);
       setState(() {
@@ -781,7 +984,19 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return ((col + 1) * cell - 20, row * cell - 4);
   }
 
-  double _evalWhiteFrac(int cp) => (0.5 + (cp.clamp(-900, 900) / 1800.0)).clamp(0.05, 0.95);
+  double _evalWhiteFrac(int cp) {
+    if (cp.abs() >= 9000) return cp > 0 ? 1.0 : 0.0;
+    final a = cp.abs().toDouble();
+    if (a <= 15.0) return 0.5;
+    double effPawns;
+    if (a < 40.0) {
+      final t = (a - 15.0) / 25.0;
+      effPawns = (a / 100.0) * (t * t) * (cp < 0 ? -1.0 : 1.0);
+    } else {
+      effPawns = (cp / 100.0).clamp(-4.0, 4.0);
+    }
+    return (0.5 + effPawns * (0.45 / 4.0)).clamp(0.05, 0.95);
+  }
 
   String _formatEval(int cp) {
     if (cp.abs() >= 29000) return cp > 0 ? 'M' : '-M';
@@ -903,7 +1118,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(widget.whiteName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                Text('Accuracy: $_whiteAccuracy%', style: const TextStyle(fontSize: 11.5, color: Color(0xFF629924), fontWeight: FontWeight.w700)),
+                                Text('$_whiteAccuracy% · Est. ~$_whiteElo', style: const TextStyle(fontSize: 11.5, color: Color(0xFF629924), fontWeight: FontWeight.w800)),
                               ],
                             ),
                           ),
@@ -913,7 +1128,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(widget.blackName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                Text('Accuracy: $_blackAccuracy%', style: const TextStyle(fontSize: 11.5, color: Color(0xFF3692E7), fontWeight: FontWeight.w700)),
+                                Text('$_blackAccuracy% · Est. ~$_blackElo', style: const TextStyle(fontSize: 11.5, color: Color(0xFF3692E7), fontWeight: FontWeight.w800)),
                               ],
                             ),
                           ),
@@ -1142,6 +1357,20 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                     : (ply?.explanation ?? 'Tap Next or Play to walk through the game move by move.')),
                             style: const TextStyle(fontSize: 13, height: 1.35),
                           ),
+                          if (ply != null && !_retryMode) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${ply.trickyTag.isNotEmpty ? "[${ply.trickyTag.toUpperCase()}] " : ""}${ply.principle}: ${ply.principleLesson}',
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.25),
+                              ),
+                            ),
+                          ],
                           if (ply != null &&
                               (ply.type == ReviewMoveType.blunder ||
                                   ply.type == ReviewMoveType.mistake ||
@@ -1178,6 +1407,97 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                               ],
                             ),
                           ],
+                        ],
+                      ),
+                    ),
+
+                    // Interactive Evaluation Advantage Graph (inspired by vietan0/chess-game-review)
+                    if (_plies.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Text('Evaluation Graph', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                Spacer(),
+                                Text('Tap to jump', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            _EvalGraph(
+                              plies: _plies,
+                              cursor: _cursor,
+                              onTapPly: _goTo,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // Phase Accuracy Breakdown (Opening / Middlegame / Endgame) + 1-Tap Save Mistakes
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              _PhasePill(label: 'Opening', w: _wOpenAcc, b: _bOpenAcc),
+                              const SizedBox(width: 6),
+                              _PhasePill(label: 'Middle', w: _wMidAcc, b: _bMidAcc),
+                              const SizedBox(width: 6),
+                              _PhasePill(label: 'Endgame', w: _wEndAcc, b: _bEndAcc),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              icon: Icon(_mistakesSaved ? Icons.check_rounded : Icons.bookmark_add_outlined, size: 16),
+                              label: Text(_mistakesSaved ? 'Mistakes Saved to Blunder Notebook!' : 'Save All Mistakes to Blunder Notebook'),
+                              onPressed: _mistakesSaved
+                                  ? null
+                                  : () async {
+                                      final bad = _plies.where((p) =>
+                                          p.before.turn == widget.userSide &&
+                                          (p.type == ReviewMoveType.blunder ||
+                                              p.type == ReviewMoveType.mistake ||
+                                              p.type == ReviewMoveType.miss));
+                                      int saved = 0;
+                                      for (final m in bad) {
+                                        await StudioStore.addBlunderNote({
+                                          'fen': m.before.fen,
+                                          'title': '${m.openingLabel} · Move ${(m.plyIndex ~/ 2) + 1}',
+                                          'note': 'Played ${m.san} (${m.type.label}). Best: ${m.bestSan ?? "?"}. Principle: ${m.principle}.',
+                                          'createdAt': DateTime.now().toIso8601String(),
+                                        });
+                                        saved++;
+                                      }
+                                      if (!mounted) return;
+                                      setState(() => _mistakesSaved = true);
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            saved > 0
+                                                ? 'Saved $saved mistake(s) to Blunder Notebook!'
+                                                : 'Clean game — no mistakes found to save!',
+                                          ),
+                                        ),
+                                      );
+                                    },
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1364,4 +1684,150 @@ class _ReviewEvalBar extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class _PhasePill extends StatelessWidget {
+  const _PhasePill({required this.label, required this.w, required this.b});
+  final String label;
+  final int w;
+  final int b;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          children: [
+            Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text('W $w% · B $b%', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EvalGraph extends StatelessWidget {
+  const _EvalGraph({
+    required this.plies,
+    required this.cursor,
+    required this.onTapPly,
+  });
+
+  final List<_ReviewPly> plies;
+  final int cursor;
+  final void Function(int plyIndex) onTapPly;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        const h = 76.0;
+        return GestureDetector(
+          onTapDown: (d) {
+            if (plies.isEmpty || w <= 0) return;
+            final frac = (d.localPosition.dx / w).clamp(0.0, 1.0);
+            final idx = (frac * (plies.length - 1)).round().clamp(0, plies.length - 1);
+            onTapPly(idx);
+          },
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: CustomPaint(
+              painter: _EvalGraphPainter(plies: plies, cursor: cursor),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EvalGraphPainter extends CustomPainter {
+  _EvalGraphPainter({required this.plies, required this.cursor});
+
+  final List<_ReviewPly> plies;
+  final int cursor;
+
+  static double _frac(int cp) {
+    if (cp.abs() >= 9000) return cp > 0 ? 1.0 : 0.0;
+    final a = cp.abs().toDouble();
+    if (a <= 15.0) return 0.5;
+    final eff = (cp / 100.0).clamp(-4.0, 4.0);
+    return (0.5 + eff * (0.45 / 4.0)).clamp(0.05, 0.95);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bg = Paint()..color = const Color(0xFF262626);
+    final midY = size.height / 2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      bg,
+    );
+    if (plies.isEmpty) return;
+
+    final path = Path()..moveTo(0, size.height);
+    for (int i = 0; i < plies.length; i++) {
+      final x = plies.length == 1 ? size.width / 2 : (i / (plies.length - 1)) * size.width;
+      final y = size.height * (1.0 - _frac(plies[i].evalWhiteCp));
+      path.lineTo(x, y);
+    }
+    path.lineTo(size.width, size.height);
+    path.close();
+
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)));
+    canvas.drawPath(path, Paint()..color = const Color(0xFFEDEDED));
+    canvas.drawLine(
+      Offset(0, midY),
+      Offset(size.width, midY),
+      Paint()
+        ..color = Colors.grey.withValues(alpha: 0.45)
+        ..strokeWidth = 1,
+    );
+    for (int i = 0; i < plies.length; i++) {
+      final t = plies[i].type;
+      if (t == ReviewMoveType.blunder ||
+          t == ReviewMoveType.mistake ||
+          t == ReviewMoveType.tricky ||
+          t == ReviewMoveType.brilliant ||
+          t == ReviewMoveType.great) {
+        final x = plies.length == 1 ? size.width / 2 : (i / (plies.length - 1)) * size.width;
+        final y = size.height * (1.0 - _frac(plies[i].evalWhiteCp));
+        canvas.drawCircle(Offset(x, y), 3.3, Paint()..color = t.color);
+        canvas.drawCircle(
+          Offset(x, y),
+          3.3,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+      }
+    }
+    if (cursor >= 0 && cursor < plies.length) {
+      final cx = plies.length == 1 ? size.width / 2 : (cursor / (plies.length - 1)) * size.width;
+      canvas.drawLine(
+        Offset(cx, 0),
+        Offset(cx, size.height),
+        Paint()
+          ..color = const Color(0xFF629924)
+          ..strokeWidth = 2.0,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _EvalGraphPainter oldDelegate) =>
+      oldDelegate.cursor != cursor || oldDelegate.plies != plies;
 }
