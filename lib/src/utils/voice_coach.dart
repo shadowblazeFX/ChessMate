@@ -305,6 +305,8 @@ class VoiceCoach {
   static Future<void> speak(
     String text, {
     double? rate,
+    double? pitch,
+    String? coachId,
     bool force = false,
     bool interrupt = false,
   }) async {
@@ -371,15 +373,16 @@ class VoiceCoach {
     }
 
     try {
-      final pitch = await getPitch();
+      final effectivePitch = pitch ?? await getPitch();
       final voiceName = await getVoiceName();
       if (seq != _speakSeq && interrupt) return;
       _activeEngine = 'hd';
       await _channel.invokeMethod<void>('speak', <String, dynamic>{
         'text': clean,
         'rate': effectiveRate,
-        'pitch': pitch,
+        'pitch': effectivePitch,
         'voiceName': voiceName,
+        'coachId': coachId,
         'interrupt': interrupt,
       });
     } on MissingPluginException {

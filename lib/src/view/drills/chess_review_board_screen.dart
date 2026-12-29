@@ -189,6 +189,7 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
     required this.userSide,
     required this.sanMoves,
     this.platformLabel = 'Game',
+    this.initialFen,
     super.key,
   });
 
@@ -199,6 +200,7 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
   final Side userSide;
   final List<String> sanMoves;
   final String platformLabel;
+  final String? initialFen;
 
   static Route<dynamic> buildRoute({
     required String whiteName,
@@ -208,6 +210,7 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
     required Side userSide,
     required List<String> sanMoves,
     String platformLabel = 'Game',
+    String? initialFen,
   }) {
     return buildScreenRoute(
       screen: ChessReviewBoardScreen(
@@ -218,6 +221,7 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
         userSide: userSide,
         sanMoves: sanMoves,
         platformLabel: platformLabel,
+        initialFen: initialFen,
       ),
     );
   }
@@ -229,6 +233,22 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
 class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     with TickerProviderStateMixin {
   ChessboardController? _controller;
+  Position get _startPosition {
+    final fen = widget.initialFen?.trim();
+    if (fen != null && fen.isNotEmpty) {
+      try {
+        return Position.setupPosition(Rule.chess, Setup.parseFen(fen));
+      } catch (_) {}
+    }
+    return Chess.initial;
+  }
+
+  static String _sanitizeSan(String raw) {
+    var s = raw.trim().replaceAll('0-0-0', 'O-O-O').replaceAll('0-0', 'O-O');
+    s = s.replaceAll(RegExp(r'[!?]+$'), '');
+    s = s.replaceAll(RegExp(r'^\d+\.+'), '');
+    return s.trim();
+  }
   final ScrollController _stripScroll = ScrollController();
 
   late final AnimationController _badgeAnim = AnimationController(
@@ -303,7 +323,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _controller != null) return;
-      Position p = Chess.initial;
+      Position p = _startPosition;
       Move? last;
       for (final raw in widget.sanMoves) {
         final mv = p.parseSan(raw.trim());
@@ -661,7 +681,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     UciInfo? pv1;
     UciInfo? pv2;
     final req = SearchRequest(
-      initialPosition: Chess.initial,
+      initialPosition: _startPosition,
       moves: IList(uciMoves),
       variant: Variant.standard,
       limit: limit,
@@ -815,15 +835,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return ReviewMoveType.blunder;
     }
 
-    // 6. Tricky (!?)
-    final trickyMaxLoss = playedWpAfter >= 22.0 ? 11.0 : 9.0;
+    // 6. Tricky (!?) — RARE genuine tactical traps / forks / surprise baits only!
     if (isTricky &&
         !isBest &&
         !isRecapture &&
-        effLoss >= 1.2 &&
-        effLoss <= trickyMaxLoss &&
-        playedWpAfter >= 20.0 &&
-        playedWpAfter <= 84.0) {
+        !isCapture &&
+        effLoss >= 2.0 &&
+        effLoss <= 7.5 &&
+        playedWpAfter >= 32.0 &&
+        playedWpAfter <= 80.0) {
       return ReviewMoveType.tricky;
     }
 
@@ -922,13 +942,23 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final opp = before.turn.opposite;
     final enemyRecaptures = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     if (enemyRecaptures && victim != null && !after.isCheck) return '';
-    if (after.isCheckmate || after.isCheck) return 'mate_threat';
+    if (after.isCheckmate) return '';
     if (_forkTargetCount(after, move.to) >= 2) return 'fork';
-    final isSac = mover.role != Role.pawn &&
-        (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role)) &&
-        enemyRecaptures;
-    if (isSac) return 'sacrifice';
-    if (_createsTacticalThreat(before, after, move)) return 'trap';
+    // Only flag genuine bait sacrifice or undefended rook/queen trap!
+    final sacTuple = _detectTrueSacrifice(before, after, move, isRecapture: false);
+    if (sacTuple.$1) return 'trap_bait';
+    final pieceNow = after.board.pieceAt(move.to);
+    if (pieceNow != null && pieceNow.role != Role.pawn && !after.isCheck) {
+      for (final sq in attacks(pieceNow, move.to, after.board.occupied).squares) {
+        final t = after.board.pieceAt(sq);
+        if (t != null &&
+            t.color == opp &&
+            (t.role == Role.queen || t.role == Role.rook) &&
+            after.board.attacksTo(sq, opp).squares.isEmpty) {
+          return 'trap';
+        }
+      }
+    }
     return '';
   }
 
@@ -1208,13 +1238,20 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final inBookFlags = <bool>[];
     final openingLabels = <String>[];
 
-    Position pos = Chess.initial;
+        Position pos = _startPosition;
     String curOpening = widget.openingName;
-
-    bool bookActive = _useBook;
+    bool bookActive = _useBook && widget.initialFen == null;
     for (int i = 0; i < total; i++) {
-      final parsed = pos.parseSan(widget.sanMoves[i]);
-      if (parsed is! NormalMove || !pos.isLegal(parsed)) break;
+      final cleaned = _sanitizeSan(widget.sanMoves[i]);
+      if (cleaned.isEmpty || const {'1-0', '0-1', '1/2-1/2', '*', '½-½'}.contains(cleaned)) {
+        continue;
+      }
+      final parsed = pos.parseSan(cleaned);
+      if (parsed is! NormalMove || !pos.isLegal(parsed)) {
+        // Stop cleanly only after parsing real moves; skip stray garbage tokens at start.
+        if (parsedMoves.isNotEmpty) break;
+        continue;
+      }
       final played = pos.makeSan(parsed);
       final after = played.$1;
       bool inBook = false;
@@ -1243,12 +1280,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
 
     final n = parsedMoves.length;
-    if (n == 0) {
+        if (n == 0) {
       if (!mounted) return;
       setState(() {
         _analyzing = false;
         _showSummary = true;
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not read legal moves from this PGN — check the game text or FEN header.'),
+        ),
+      );
       return;
     }
 
@@ -1523,11 +1565,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       List<String> proofNotes = const [];
       String richExplanation = explanation;
 
-      if (type == ReviewMoveType.brilliant || type == ReviewMoveType.great) {
+      if (type == ReviewMoveType.brilliant || type == ReviewMoveType.great || type == ReviewMoveType.tricky) {
         proofStart = after;
         final opp = after.turn;
         final capMove = sacSquare != null ? _findSacrificeCapture(after, sacSquare, opp) : null;
-        if (type == ReviewMoveType.brilliant && capMove != null) {
+        if ((type == ReviewMoveType.brilliant || type == ReviewMoveType.tricky) && capMove != null) {
           final capRes = after.makeSan(capMove);
           final afterCap = capRes.$1;
           List<NormalMove> refPv = const [];
@@ -1576,9 +1618,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           final refKey = pSans.length >= 2 ? pSans[1] : null;
           final sacPiece = sacSquare != null ? after.board.pieceAt(sacSquare) : null;
           final sacName = sacPiece != null ? _roleName(sacPiece.role) : 'piece';
-          richExplanation = refKey != null
-              ? '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey wins on the spot.'
-              : '${_coach.brilliantLead}! Offers the $sacName for a decisive attack. Tap Show to see why.';
+          if (type == ReviewMoveType.tricky) {
+            richExplanation = refKey != null
+                ? 'Sets a trap! If ${capRes.$2} grabs the bait, $refKey punishes it.'
+                : 'Sets a sharp trap — tap Show to see what happens if they take!';
+          } else {
+            richExplanation = refKey != null
+                ? '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey wins on the spot.'
+                : '${_coach.brilliantLead}! Offers the $sacName for a decisive attack. Tap Show to see why.';
+          }
         } else {
           final afterPv = eAfterOpp.pv;
           final pMoves = <NormalMove>[];
@@ -1610,20 +1658,61 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             richExplanation = pSans.isNotEmpty
                 ? '${_coach.greatLead}! Only strong move here — after ${pSans.first}, you keep full control.'
                 : '${_coach.greatLead}! This was the only move keeping the position together.';
+          } else if (type == ReviewMoveType.tricky) {
+            richExplanation = pSans.isNotEmpty
+                ? 'Sets a tactical threat — watch ${pSans.first} closely. Tap Show to inspect.'
+                : 'Creates a tricky practical threat. Tap Show to inspect.';
           } else {
             richExplanation = '${_coach.brilliantLead}! Creates an unstoppable tactical threat. Tap Show to see the line.';
           }
         }
-      } else if (type == ReviewMoveType.mistake ||
-          type == ReviewMoveType.blunder ||
-          type == ReviewMoveType.miss ||
-          type == ReviewMoveType.inaccuracy) {
+      } else if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
+        // Show HOW the opponent PUNISHES the blunder/mistake starting AFTER the move!
+        // (Tap "Best" button to compare the stronger move from BEFORE!)
+        proofStart = after;
+        final punishPv = eAfterOpp.pv;
+        final pMoves = <NormalMove>[];
+        final pSans = <String>[];
+        final pNotes = <String>[];
+        Position cur = after;
+        for (int k = 0; k < punishPv.length && k < 5; k++) {
+          final rm = punishPv[k];
+          if (!cur.isLegal(rm)) break;
+          final rr = cur.makeSan(rm);
+          pMoves.add(rm);
+          pSans.add(rr.$2);
+          if (rr.$1.isCheckmate) {
+            pNotes.add('${rr.$2} is checkmate!');
+            break;
+          } else if (k == 0) {
+            pNotes.add('Opponent punishes this with ${rr.$2}!');
+          } else if (k == 1) {
+            pNotes.add('After ${rr.$2}, the position stays tough.');
+          } else {
+            pNotes.add('Then ${rr.$2} keeps winning pressure.');
+          }
+          cur = rr.$1;
+        }
+        if (pMoves.isNotEmpty) {
+          proofMoves = pMoves;
+          proofSans = pSans;
+          proofNotes = pNotes;
+        } else {
+          proofStart = before;
+          proofMoves = pvMoves.take(5).toList();
+          proofSans = pvSan.take(5).toList();
+          proofNotes = [
+            for (int k = 0; k < proofSans.length; k++)
+              k == 0 ? 'Stronger was ${proofSans[k]}.' : 'Then ${proofSans[k]}.',
+          ];
+        }
+      } else if (type == ReviewMoveType.miss || type == ReviewMoveType.inaccuracy) {
         proofStart = before;
         proofMoves = pvMoves.take(5).toList();
         proofSans = pvSan.take(5).toList();
         proofNotes = [
           for (int k = 0; k < proofSans.length; k++)
-            k == 0 ? 'Stronger was ${proofSans[k]}.' : 'Then ${proofSans[k]} improves further.',
+            k == 0 ? 'Stronger was ${proofSans[k]}.' : 'Then ${proofSans[k]} keeps the edge.',
         ];
       }
 
@@ -1690,7 +1779,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     });
     _syncBoard(playSound: false);
     if (_voiceOn && result.isNotEmpty) {
-      VoiceCoach.speak(_summaryCoachLine(), force: false, interrupt: true);
+      VoiceCoach.speak(_summaryCoachLine(), rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: false, interrupt: true);
     }
   }
 
@@ -1717,7 +1806,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     if (_showingLine && _showStep >= 0 && _showStep < _showPositions.length) {
       return _showPositions[_showStep];
     }
-    return _activePly?.after ?? Chess.initial;
+    return _activePly?.after ?? _startPosition;
   }
 
   void _syncBoard({bool playSound = true}) {
@@ -1765,6 +1854,27 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     });
     if (sync) _syncBoard(playSound: false);
   }
+  void _jumpShowStep(int step) {
+    if (!_showingLine || _showMoves.isEmpty) return;
+    final clamped = step.clamp(1, _showMoves.length);
+    setState(() => _showStep = clamped);
+    final mv = _showMoves[clamped - 1];
+    ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(_showSans[clamped - 1], mv));
+    _syncBoard(playSound: false);
+    if (_voiceOn && clamped - 1 < _showNotes.length) {
+      VoiceCoach.speak(
+        _showNotes[clamped - 1],
+        rate: _coach.voiceRateFactor,
+        pitch: _coach.voicePitch,
+        coachId: _coach.id,
+        force: true,
+        interrupt: true,
+      );
+    }
+  }
+
+  /// Manual step-by-step interactive Show line (NO auto-advance timer!).
+  /// Lets beginners click each move chip in the Coach dialogue one by one.
   void _startShowLine({bool forceBestFromBefore = false}) {
     final ply = _activePly;
     if (ply == null) return;
@@ -1787,11 +1897,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final res = cur.makeSan(m);
       validMoves.add(m);
       validSans.add(res.$2);
-      validNotes.add(useProof && k < ply.proofNotes.length ? ply.proofNotes[k] : 'Line: ${res.$2}');
+      validNotes.add(
+        useProof && k < ply.proofNotes.length
+            ? ply.proofNotes[k]
+            : (k == 0 ? 'Best move was ${res.$2}.' : 'Then ${res.$2} continues nicely.'),
+      );
       positions.add(res.$1);
       cur = res.$1;
     }
     if (validMoves.isEmpty) return;
+    _showTimer?.cancel();
     setState(() {
       _retryMode = false;
       _retryFeedback = '';
@@ -1803,25 +1918,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       _showNotes = validNotes;
     });
     ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(validSans.first, validMoves.first));
-    if (_voiceOn && validNotes.isNotEmpty && (ply.type == ReviewMoveType.brilliant || ply.type == ReviewMoveType.great)) {
-      VoiceCoach.speak(validNotes.join(' '), rate: _coach.voiceRateFactor, force: true, interrupt: true);
+    if (_voiceOn && validNotes.isNotEmpty) {
+      VoiceCoach.speak(
+        validNotes.first,
+        rate: _coach.voiceRateFactor,
+        pitch: _coach.voicePitch,
+        coachId: _coach.id,
+        force: true,
+        interrupt: true,
+      );
     }
     _syncBoard(playSound: false);
-    _showTimer?.cancel();
-    _showTimer = Timer.periodic(const Duration(milliseconds: 1150), (t) {
-      if (!mounted || !_showingLine) {
-        t.cancel();
-        return;
-      }
-      if (_showStep >= _showMoves.length) {
-        t.cancel();
-        return;
-      }
-      setState(() => _showStep += 1);
-      final mv = _showMoves[_showStep - 1];
-      ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(_showSans[_showStep - 1], mv));
-      _syncBoard(playSound: false);
-    });
   }
 
   void _startReviewFromSummary() {
@@ -1848,7 +1955,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     _scrollStripTo(clamped);
     final ply = _activePly;
     if ((speak || _voiceOn) && ply != null) {
-      VoiceCoach.speak('${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}', rate: _coach.voiceRateFactor, force: true, interrupt: true);
+      VoiceCoach.speak('${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}', rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: true, interrupt: true);
     }
   }
 
@@ -1899,7 +2006,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         _retryFeedback = 'Spot on! ${ply.bestSan ?? "That"} was the best move.';
       });
       _syncBoard(playSound: false);
-      if (_voiceOn) VoiceCoach.speak(_retryFeedback, force: true, interrupt: true);
+      if (_voiceOn) VoiceCoach.speak(_retryFeedback, rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: true, interrupt: true);
     } else {
       ref.read(soundServiceProvider).play(Sound.error);
       setState(() {
@@ -1949,10 +2056,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   Set<Shape> _activeShapes() {
     if (_retryMode) return const {};
     if (_showingLine) {
-      if (_showStep < _showMoves.length) {
-        final next = _showMoves[_showStep];
+      if (_showStep > 0 && _showStep - 1 < _showMoves.length) {
+        final cur = _showMoves[_showStep - 1];
+        final curBefore = _showStep - 1 < _showPositions.length ? _showPositions[_showStep - 1] : _activePos;
+        final dest = visualMoveDestSquare(curBefore, cur);
         return {
-          Arrow(color: const Color(0xFFF5A623), orig: next.from, dest: next.to),
+          Arrow(color: const Color(0xFFF5A623), orig: cur.from, dest: dest),
         };
       }
       return const {};
@@ -2288,7 +2397,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 evalText: '',
                 evalPositive: true,
                 compactTrivia: true,
-                onSpeak: () => VoiceCoach.speak(_summaryCoachLine(), rate: _coach.voiceRateFactor, force: true, interrupt: true),
+                onSpeak: () => VoiceCoach.speak(_summaryCoachLine(), rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: true, interrupt: true),
               ),
               const SizedBox(height: 10),
               if (_plies.isNotEmpty)
@@ -2524,6 +2633,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final hasInlineProof = ply != null &&
         (ply.type == ReviewMoveType.brilliant ||
             ply.type == ReviewMoveType.great ||
+            ply.type == ReviewMoveType.tricky ||
             ply.type == ReviewMoveType.miss ||
             ply.type == ReviewMoveType.blunder ||
             ply.type == ReviewMoveType.mistake) &&
@@ -2531,10 +2641,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final bubbleMsg = _retryFeedback.isNotEmpty
         ? _retryFeedback
         : (_showingLine
-            ? '${showNoteText ?? ''} ${pvLineText != null ? "($pvLineText)" : ""}'.trim()
+            ? (showNoteText ?? pvLineText ?? '')
             : (ply != null &&
                     (ply.type == ReviewMoveType.brilliant ||
                         ply.type == ReviewMoveType.great ||
+                        ply.type == ReviewMoveType.tricky ||
                         ply.type == ReviewMoveType.blunder ||
                         ply.type == ReviewMoveType.mistake ||
                         ply.type == ReviewMoveType.miss)
@@ -2546,7 +2657,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         final boardSize = math.min(constraints.maxWidth, constraints.maxHeight * 0.62);
         final cell = boardSize / 8.0;
         final fromOrigin = ply != null ? _squareOrigin(ply.move.from, boardSize) : null;
-        final sqOrigin = ply != null ? _squareOrigin(ply.move.to, boardSize) : null;
+        final sqOrigin = ply != null ? _squareOrigin(visualMoveDestSquare(ply.before, ply.move), boardSize) : null;
         final onRightHalf = sqOrigin != null && sqOrigin.$1 > boardSize * 0.5;
 
         return Column(
@@ -2578,6 +2689,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                               }
                             }
                           : null,
+                      proofSans: _showingLine ? _showSans : const [],
+                      proofActiveStep: _showStep,
+                      onSelectProofStep: _showingLine ? _jumpShowStep : null,
                       onSpeak: () => VoiceCoach.speak(
                         '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
                         rate: _coach.voiceRateFactor,
@@ -2913,6 +3027,9 @@ class _CoachBubble extends StatelessWidget {
     this.badgeType,
     this.showActionLabel,
     this.onShowAction,
+    this.proofSans = const [],
+    this.proofActiveStep = 0,
+    this.onSelectProofStep,
     this.onSpeak,
     this.compactTrivia = false,
   });
@@ -2924,6 +3041,9 @@ class _CoachBubble extends StatelessWidget {
   final ReviewMoveType? badgeType;
   final String? showActionLabel;
   final VoidCallback? onShowAction;
+  final List<String> proofSans;
+  final int proofActiveStep;
+  final ValueChanged<int>? onSelectProofStep;
   final VoidCallback? onSpeak;
   final bool compactTrivia;
   @override
@@ -3035,12 +3155,89 @@ class _CoachBubble extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                                              ],
                               ],
+                            ),
+                            if (proofSans.isNotEmpty && onSelectProofStep != null) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(5),
+                                    onTap: proofActiveStep > 1
+                                        ? () => onSelectProofStep!(proofActiveStep - 1)
+                                        : null,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.chevron_left_rounded,
+                                        size: 20,
+                                        color: proofActiveStep > 1
+                                            ? const Color(0xFF262421)
+                                            : const Color(0xFFC5C2BC),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: [
+                                          for (int i = 0; i < proofSans.length; i++)
+                                            Padding(
+                                              padding: const EdgeInsets.only(right: 4),
+                                              child: GestureDetector(
+                                                onTap: () => onSelectProofStep!(i + 1),
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 3,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: proofActiveStep == i + 1
+                                                        ? (badgeType?.color ?? const Color(0xFF81B64C))
+                                                        : const Color(0xFFECEAE6),
+                                                    borderRadius: BorderRadius.circular(5),
+                                                  ),
+                                                  child: Text(
+                                                    '${i + 1}. ${proofSans[i]}',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w800,
+                                                      color: proofActiveStep == i + 1
+                                                          ? Colors.white
+                                                          : const Color(0xFF302E2B),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(5),
+                                    onTap: proofActiveStep < proofSans.length
+                                        ? () => onSelectProofStep!(proofActiveStep + 1)
+                                        : null,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 20,
+                                        color: proofActiveStep < proofSans.length
+                                            ? const Color(0xFF262421)
+                                            : const Color(0xFFC5C2BC),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
-                          ),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
             ),
           ),
         ),

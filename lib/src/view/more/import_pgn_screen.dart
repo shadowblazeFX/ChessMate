@@ -31,15 +31,45 @@ class ImportPgnScreen extends StatelessWidget {
     return buildScreenRoute(screen: const ImportPgnScreen());
   }
 
+    static String _normalizeSan(String raw) {
+    var s = raw.trim();
+    // Convert zero castling (0-0 / 0-0-0) to standard O-O / O-O-O
+    s = s.replaceAll('0-0-0', 'O-O-O').replaceAll('0-0', 'O-O');
+    // Strip trailing PGN annotation marks (!, ?, !?, ?!, !!, ??)
+    s = s.replaceAll(RegExp(r'[!?]+$'), '');
+    // Strip leading move numbers stuck to a move (e.g. "1.e4" or "12...Nf6")
+    s = s.replaceAll(RegExp(r'^\d+\.+'), '');
+    return s.trim();
+  }
+
   static List<String> _extractSans(String pgn) {
-    var body = pgn.replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
-    // Strip nested {...} comments safely
+    // 1. Primary: use dartchess's full spec-compliant PgnGame parser!
+    try {
+      final game = PgnGame.parsePgn(pgn);
+      final out = <String>[];
+      PgnNode<PgnNodeData> node = game.moves;
+      while (node.children.isNotEmpty) {
+        final child = node.children.first;
+        final san = _normalizeSan(child.data.san);
+        if (san.isNotEmpty) out.add(san);
+        node = child;
+      }
+      if (out.isNotEmpty) return out;
+    } catch (_) {}
+
+    // 2. Hardened fallback for messy/headerless/partial PGNs
+    var body = pgn
+        .replaceAll('\uFEFF', '')
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
+    body = body.replaceAll(RegExp(r'^\[.*\]$', multiLine: true), ' ');
+    body = body.replaceAll(RegExp(r';[^\n]*'), ' ');
     var prev = '';
     while (prev != body) {
       prev = body;
       body = body.replaceAll(RegExp(r'\{[^{}]*\}'), ' ');
     }
-    // Strip (...) variations
     prev = '';
     while (prev != body) {
       prev = body;
@@ -48,32 +78,60 @@ class ImportPgnScreen extends StatelessWidget {
     body = body.replaceAll(RegExp(r'\$\d+'), ' ');
     body = body.replaceAll(RegExp(r'\d+\.+'), ' ');
     final tokens = body.split(RegExp(r'\s+'));
-    const results = {'1-0', '0-1', '1/2-1/2', '*'};
-    return tokens.where((t) => t.isNotEmpty && !results.contains(t)).toList();
+    const results = {'1-0', '0-1', '1/2-1/2', '*', '½-½'};
+    final out = <String>[];
+    for (final raw in tokens) {
+      if (raw.isEmpty || results.contains(raw)) continue;
+      final san = _normalizeSan(raw);
+      if (san.isEmpty || results.contains(san)) continue;
+      out.add(san);
+    }
+    return out;
   }
 
   static String _header(String pgn, String key, String fallback) {
-    final re = RegExp('\\[$key\\s+"([^"]*)"\\]');
+    final re = RegExp('\\[$key\\s+"([^"]*)"\\]', caseSensitive: false);
     final m = re.firstMatch(pgn)?.group(1)?.trim();
     return (m != null && m.isNotEmpty) ? m : fallback;
   }
 
   static void reviewPgnText(BuildContext context, String text, {Side userSide = Side.white}) {
-    final trimmed = text.trim();
+    final trimmed = text.replaceAll('\uFEFF', '').trim();
     if (trimmed.isEmpty) {
       showSnackBar(context, context.l10n.invalidPgn, type: .error);
       return;
+    }
+    String white = _header(trimmed, 'White', 'White');
+    String black = _header(trimmed, 'Black', 'Black');
+    String result = _header(trimmed, 'Result', '*');
+    String eco = _header(trimmed, 'ECO', '');
+    String opening = _header(trimmed, 'Opening', eco.isNotEmpty ? eco : 'Imported Game');
+    String? initialFen;
+    try {
+      final games = PgnGame.parseMultiGameLazy(trimmed);
+      if (games.isNotEmpty) {
+        final h = games.first.headers;
+        white = h['White']?.trim().isNotEmpty == true ? h['White']!.trim() : white;
+        black = h['Black']?.trim().isNotEmpty == true ? h['Black']!.trim() : black;
+        result = h['Result']?.trim().isNotEmpty == true ? h['Result']!.trim() : result;
+        eco = h['ECO']?.trim() ?? eco;
+        opening = h['Opening']?.trim().isNotEmpty == true ? h['Opening']!.trim() : opening;
+        final rawFen = h['FEN']?.trim();
+        if (rawFen != null && rawFen.isNotEmpty && rawFen != Chess.initial.fen) {
+          initialFen = rawFen;
+        }
+      }
+    } catch (_) {
+      final rawFen = _header(trimmed, 'FEN', '');
+      if (rawFen.isNotEmpty && rawFen != Chess.initial.fen) {
+        initialFen = rawFen;
+      }
     }
     final sans = _extractSans(trimmed);
     if (sans.isEmpty) {
       showSnackBar(context, context.l10n.invalidPgn, type: .error);
       return;
     }
-    final white = _header(trimmed, 'White', 'White');
-    final black = _header(trimmed, 'Black', 'Black');
-    final result = _header(trimmed, 'Result', '*');
-    final eco = _header(trimmed, 'ECO', '');
-    final opening = _header(trimmed, 'Opening', eco.isNotEmpty ? eco : 'Imported Game');
     Navigator.of(context).pushHidingTabBar(
       ChessReviewBoardScreen.buildRoute(
         whiteName: white,
@@ -83,6 +141,7 @@ class ImportPgnScreen extends StatelessWidget {
         userSide: userSide,
         sanMoves: sans,
         platformLabel: 'PGN Import',
+        initialFen: initialFen,
       ),
     );
   }

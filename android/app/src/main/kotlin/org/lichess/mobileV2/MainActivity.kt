@@ -260,14 +260,15 @@ class MainActivity : FlutterActivity() {
     return chunks
   }
 
-  private fun pickBestVoice(preferredName: String?): Voice? {
+  private fun pickBestVoice(preferredName: String?, coachId: String? = null): Voice? {
     val voices = try {
       tts?.voices?.toList() ?: emptyList()
     } catch (_: Exception) {
       emptyList()
     }
     if (voices.isEmpty()) return null
-    if (!preferredName.isNullOrBlank()) {
+    // If user didn't pick a specific coach persona, honor explicit voiceName first.
+    if (coachId.isNullOrBlank() && !preferredName.isNullOrBlank()) {
       voices.firstOrNull { it.name == preferredName }?.let { return it }
     }
     val english = voices.filter { v ->
@@ -275,13 +276,52 @@ class MainActivity : FlutterActivity() {
         !(v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) ?: false)
     }
     if (english.isEmpty()) return null
-    // Prefer cloud/network HD neural voices over basic offline robotic voices
-    return english.sortedWith(
+
+    // Always rank neural/network HD voices first (ZERO API key required on Android Google TTS!).
+    val ranked = english.sortedWith(
       compareByDescending<Voice> { it.isNetworkConnectionRequired }
         .thenByDescending { it.quality }
-        .thenByDescending { it.name.contains("tpf", true) || it.name.contains("iom", true) || it.name.contains("tpd", true) }
-        .thenByDescending { it.locale.country.equals("US", ignoreCase = true) },
-    ).firstOrNull()
+        .thenBy { it.name },
+    )
+
+    if (!coachId.isNullOrBlank()) {
+      val targetCountry = when (coachId) {
+        "tactical" -> "IN" // Coach Vishy — crisp Indian English
+        "mentor" -> "US"   // Coach David — warm American English
+        "opening" -> "US"  // Coach Maya — clear female English
+        "endgame" -> "GB"  // Coach Viktor — calm British English
+        else -> "US"
+      }
+      val wantFemale = coachId == "opening"
+      fun matchesGender(v: Voice): Boolean {
+        val n = v.name.lowercase(Locale.US)
+        val femaleHints = listOf("sfg", "tpc", "tpf", "iol", "iog", "sfb", "fis", "rjs", "female", "woman")
+        val maleHints = listOf("iom", "iob", "tpd", "sfe", "gba", "gbb", "gbc", "ind", "male", "man")
+        return if (wantFemale) {
+          femaleHints.any { n.contains(it) } || !maleHints.any { n.contains(it) }
+        } else {
+          maleHints.any { n.contains(it) } || !femaleHints.any { n.contains(it) }
+        }
+      }
+      // 1st choice: matching accent + gender + highest quality neural voice
+      ranked.firstOrNull { it.locale.country.equals(targetCountry, ignoreCase = true) && matchesGender(it) }?.let { return it }
+      // 2nd choice: matching accent
+      ranked.firstOrNull { it.locale.country.equals(targetCountry, ignoreCase = true) }?.let { return it }
+      // 3rd choice: pick distinct index among top ranked voices so every coach sounds different!
+      val distinctIdx = when (coachId) {
+        "tactical" -> 0
+        "mentor" -> 1
+        "opening" -> 2
+        "endgame" -> 3
+        else -> 0
+      }
+      return ranked[distinctIdx % ranked.size]
+    }
+
+    if (!preferredName.isNullOrBlank()) {
+      voices.firstOrNull { it.name == preferredName }?.let { return it }
+    }
+    return ranked.firstOrNull()
   }
 
   private fun listRankedVoices(): List<Map<String, Any>> {
@@ -557,6 +597,7 @@ class MainActivity : FlutterActivity() {
           val rate = (call.argument<Double>("rate") ?: 1.0).toFloat()
           val pitch = (call.argument<Double>("pitch") ?: 1.0).toFloat()
           val voiceName = call.argument<String>("voiceName")
+          val coachId = call.argument<String>("coachId")
           val interrupt = call.argument<Boolean>("interrupt") ?: false
           val chunks = splitIntoSpeechChunks(text)
           if (chunks.isEmpty()) {
@@ -574,7 +615,7 @@ class MainActivity : FlutterActivity() {
             }
           }
           requestSpeechAudioFocus()
-          val chosen = pickBestVoice(voiceName)
+          val chosen = pickBestVoice(voiceName, coachId)
           if (chosen != null) {
             tts?.voice = chosen
           }

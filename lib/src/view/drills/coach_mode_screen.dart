@@ -515,7 +515,6 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       !_pos.isGameOver &&
       !_thinking &&
       !_evaluating &&
-      _pendingBlunder == null &&
       _pos.turn == _playerSide;
 
   GameData _makeGameData() {
@@ -692,7 +691,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _coachMessage = text;
     });
     if (forceVoice || (_autoVoice && speakVoice)) {
-      VoiceCoach.speak(text, rate: _persona.visual.voiceRateFactor, force: forceVoice, interrupt: interrupt);
+      VoiceCoach.speak(text, rate: _persona.visual.voiceRateFactor, pitch: _persona.visual.voicePitch, coachId: _persona.id, force: forceVoice, interrupt: interrupt);
     }
   }
 
@@ -994,14 +993,24 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     }
 
     final movedNow = after.board.pieceAt(move.to);
-    final createsThreat = movedNow != null &&
-        movedNow.role != Role.pawn &&
-        (after.isCheck ||
-            attacks(movedNow, move.to, after.board.occupied).squares.any((sq) {
-              final t = after.board.pieceAt(sq);
-              return t != null && t.color == opp && _roleValue(t.role) >= 320;
-            }));
-    if (!isBook && !isTopMove && dropCp >= 30 && dropCp <= 130 && createsThreat && wpAfter >= 35.0) {
+    final int threatHits = movedNow == null
+        ? 0
+        : attacks(movedNow, move.to, after.board.occupied).squares.where((sq) {
+            final t = after.board.pieceAt(sq);
+            if (t == null || t.color != opp) return false;
+            final undefended = after.board.attacksTo(sq, opp).squares.isEmpty;
+            return t.role == Role.king ||
+                (t.role != Role.pawn && (undefended || _roleValue(t.role) > _roleValue(movedNow.role)));
+          }).length;
+    final isCapture = victim != null;
+    if (!isBook &&
+        !isTopMove &&
+        !isCapture &&
+        threatHits >= 2 &&
+        dropCp >= 35 &&
+        dropCp <= 115 &&
+        wpDrop <= 7.5 &&
+        wpAfter >= 38.0) {
       return _MoveQuality.tricky;
     }
 
@@ -1279,8 +1288,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final uciBefore = _uciMovesUpToHistory();
     final uciAfter = <UCIMove>[...uciBefore, candidate.uci];
 
-    // Show move immediately on board while Stockfish evaluates accurately!
+    // Clear any caught blunder cleanly so retrying by dragging NEVER leaves the previous move flagged red!
     setState(() {
+      _pendingBlunder = null;
+      _lastQuality = _history.isNotEmpty ? _history.last.quality : null;
       _evaluating = true;
       _hintMove = null;
       _hintStage = 0;
@@ -1382,7 +1393,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
           quality: quality,
         );
         _hintMove = bestMv;
-        _lastQuality = quality;
+        // Do NOT overwrite _lastQuality here — _pendingBlunder.quality renders the blunder badge,
+        // keeping _lastQuality safely tied to _history.last so Retry/Undo NEVER mislabels the prior move!
       });
       _say(explanation, interrupt: true);
       _syncBoard();
@@ -1461,12 +1473,14 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final best = _pendingBlunder?.bestMove;
     setState(() {
       _pendingBlunder = null;
+      _lastQuality = _history.isNotEmpty ? _history.last.quality : null;
       _hintMove = best;
+      _hintStage = best != null ? 2 : 0;
     });
     _say(
       _pickLine([
-        'Okay, let us go back.',
-        'Good call taking another look — check what is undefended.',
+        'Let us take another look — see what is undefended or check the arrow.',
+        'Good instinct retrying! Try finding a safer, more active move.',
       ]),
       interrupt: true,
     );
@@ -1650,7 +1664,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.volume_up_rounded, color: Colors.white70, size: 20),
-                    onPressed: () => VoiceCoach.speak(headline, rate: _persona.visual.voiceRateFactor, force: true, interrupt: true),
+                    onPressed: () => VoiceCoach.speak(headline, rate: _persona.visual.voiceRateFactor, pitch: _persona.visual.voicePitch, coachId: _persona.id, force: true, interrupt: true),
                   ),
                   const Spacer(),
                   IconButton(
@@ -2444,7 +2458,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                 (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length
                     ? _history[_reviewCursor!].move
                     : (_lastMove is NormalMove ? _lastMove as NormalMove : null));
-            final _MoveQuality? boxQuality = _pendingBlunder?.quality ?? _lastQuality;
+            final _MoveQuality? boxQuality = _pendingBlunder?.quality ??
+                (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length
+                    ? _history[_reviewCursor!].quality
+                    : (_history.isNotEmpty ? _history.last.quality : null));
             (double, double) originOf(Square sq) {
               final f = _fileOf(sq);
               final r = _rankOf(sq);
@@ -2453,7 +2470,12 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
               return (col * cell, row * cell);
             }
             final fromPt = boxMove != null ? originOf(boxMove.from) : null;
-            final toPt = boxMove != null ? originOf(boxMove.to) : null;
+            final Position boxBeforePos = _pendingBlunder != null
+        ? _pos
+        : (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length
+            ? _history[_reviewCursor!].position
+            : (_history.isNotEmpty ? _history.last.position : _pos));
+    final toPt = boxMove != null ? originOf(visualMoveDestSquare(boxBeforePos, boxMove)) : null;
 
             return Column(
               children: [
@@ -2563,7 +2585,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                                 Expanded(
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(10),
-                                    onTap: () => VoiceCoach.speak(_coachMessage, rate: _persona.visual.voiceRateFactor, force: true, interrupt: true),
+                                    onTap: () => VoiceCoach.speak(_coachMessage, rate: _persona.visual.voiceRateFactor, pitch: _persona.visual.voicePitch, coachId: _persona.id, force: true, interrupt: true),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                       decoration: BoxDecoration(

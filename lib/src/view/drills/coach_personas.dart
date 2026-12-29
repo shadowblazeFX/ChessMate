@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:dartchess/dartchess.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 12 flat borderless Chess.com-style move review badges matching Video 1 identically:
@@ -324,6 +325,7 @@ class CoachPersonality {
     required this.hasBeard,
     required this.longHair,
     required this.voiceRateFactor,
+    required this.voicePitch,
     required this.greetings,
     required this.brilliantLead,
     required this.greatLead,
@@ -343,6 +345,7 @@ class CoachPersonality {
   final bool hasBeard;
   final bool longHair;
   final double voiceRateFactor;
+  final double voicePitch;
   final List<String> greetings;
   final String brilliantLead;
   final String greatLead;
@@ -364,6 +367,7 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasBeard: false,
     longHair: false,
     voiceRateFactor: 1.00,
+    voicePitch: 1.03,
     greetings: [
       'Spot the tactics early and keep your king safe!',
       'Let us calculate cleanly — look for checks, captures, and threats.',
@@ -387,6 +391,7 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasBeard: false,
     longHair: false,
     voiceRateFactor: 0.96,
+    voicePitch: 0.94,
     greetings: [
       'Play calmly and enjoy the game — I will guide you step by step.',
       'Focus on active pieces and safe development. You have got this!',
@@ -410,6 +415,7 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasBeard: false,
     longHair: true,
     voiceRateFactor: 0.98,
+    voicePitch: 1.08,
     greetings: [
       'Fight for the center, develop smoothly, and castle early!',
       'Let us build clean piece harmony right out of the opening.',
@@ -433,6 +439,7 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasBeard: true,
     longHair: false,
     voiceRateFactor: 0.93,
+    voicePitch: 0.85,
     greetings: [
       'Small edges decide games. Keep every pawn move purposeful.',
       'Activate your pieces and deny your opponent counterplay.',
@@ -712,4 +719,24 @@ class _CoachPortraitPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CoachPortraitPainter oldDelegate) =>
       oldDelegate.persona.id != persona.id;
+}
+
+
+/// Resolves the visual destination square of a move for square highlights and corner badges.
+/// Fixes castling moves in dartchess where NormalMove.to can be the rook square (e.g. e1h1 -> g1, e1a1 -> c1).
+Square visualMoveDestSquare(Position before, NormalMove move) {
+  final piece = before.board.pieceAt(move.from);
+  if (piece != null && piece.role == Role.king) {
+    final target = before.board.pieceAt(move.to);
+    final fromFile = move.from.value & 7;
+    final fromRank = move.from.value >> 3;
+    final toFile = move.to.value & 7;
+    final isRookCastle = target != null && target.color == piece.color && target.role == Role.rook;
+    if (isRookCastle || (toFile - fromFile).abs() >= 2) {
+      final isKingside = toFile > fromFile;
+      final kingDestFile = isKingside ? 6 : 2; // g-file or c-file
+      return Square.fromCoords(File.values[kingDestFile], Rank.values[fromRank]);
+    }
+  }
+  return move.to;
 }
