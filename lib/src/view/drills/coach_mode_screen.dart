@@ -217,6 +217,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   @override
   void dispose() {
     _botTimer?.cancel();
+    VoiceCoach.stop();
     _controller?.dispose();
     super.dispose();
   }

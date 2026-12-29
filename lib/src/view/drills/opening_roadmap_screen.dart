@@ -173,13 +173,22 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 2),
     );
+    _tabs.addListener(_onTabChanged);
     _loadState();
     _searchDb('');
   }
 
+  void _onTabChanged() {
+    if (_tabs.indexIsChanging) {
+      VoiceCoach.stop();
+    }
+  }
+
   @override
   void dispose() {
+    _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    VoiceCoach.stop();
     super.dispose();
   }
 
@@ -970,6 +979,11 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
   @override
   void initState() {
     super.initState();
+    VoiceCoach.setListeners(
+      owner: 'opening_trainer',
+      onDone: _onDemoSpeechFinished,
+      onError: (_) => _onDemoSpeechFinished(),
+    );
     _checkDeck();
     _resetBoardForStage(_stage);
   }
@@ -977,9 +991,46 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
   @override
   void dispose() {
     _demoTimer?.cancel();
-    _controller?.dispose();
+    VoiceCoach.clearListeners(owner: 'opening_trainer');
     VoiceCoach.stop();
+    _controller?.dispose();
     super.dispose();
+  }
+
+  void _scheduleNextDemoStep({required int fallbackMs}) {
+    _demoTimer?.cancel();
+    if (!mounted || !_playingDemo || _stage != 0) return;
+    _demoTimer = Timer(Duration(milliseconds: fallbackMs), () {
+      if (!mounted || !_playingDemo || _stage != 0) return;
+      _advanceDemoStep();
+    });
+  }
+
+  void _onDemoSpeechFinished() {
+    if (!mounted || !_playingDemo || _stage != 0) return;
+    // Wait a crisp natural pause after narration finishes before playing next move.
+    _demoTimer?.cancel();
+    _demoTimer = Timer(const Duration(milliseconds: 550), () {
+      if (!mounted || !_playingDemo || _stage != 0) return;
+      _advanceDemoStep();
+    });
+  }
+
+  void _advanceDemoStep() {
+    if (_ply >= widget.opening.line.length) {
+      _demoTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _playingDemo = false;
+          _message = 'Demo complete! Tap "2. Drill" to play it from memory.';
+        });
+      }
+      return;
+    }
+    _stepDemoTo(_ply + 1, speak: true, interrupt: true);
+    final note = widget.opening.noteForPly(_ply - 1);
+    final fallbackMs = (note.length * 95).clamp(2800, 14000);
+    _scheduleNextDemoStep(fallbackMs: fallbackMs);
   }
 
   Future<void> _checkDeck() async {
@@ -1085,7 +1136,7 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
     }
   }
 
-  void _stepDemoTo(int targetPly, {bool speak = true}) {
+  void _stepDemoTo(int targetPly, {bool speak = true, bool interrupt = true}) {
     final clamped = targetPly.clamp(0, widget.opening.line.length);
     final p = _positionAtPly(clamped);
     final mv = _moveAtPly(clamped);
@@ -1105,7 +1156,7 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
           : '${(clamped - 1) ~/ 2 + 1}${(clamped - 1).isEven ? "." : "..."} ${widget.opening.line[clamped - 1]} — $note';
     });
     if (speak) {
-      VoiceCoach.speak(note, force: true);
+      VoiceCoach.speak(note, force: true, interrupt: interrupt);
     }
   }
 
@@ -1120,22 +1171,7 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
       _stepDemoTo(0, speak: false);
     }
     setState(() => _playingDemo = true);
-    _stepDemoTo(_ply + 1, speak: true);
-    _demoTimer = Timer.periodic(const Duration(milliseconds: 3400), (t) {
-      if (!mounted || !_playingDemo) {
-        t.cancel();
-        return;
-      }
-      if (_ply >= widget.opening.line.length) {
-        t.cancel();
-        setState(() {
-          _playingDemo = false;
-          _message = 'Demo complete! Tap "2. Drill" to play it from memory.';
-        });
-        return;
-      }
-      _stepDemoTo(_ply + 1, speak: true);
-    });
+    _advanceDemoStep();
   }
 
   void _onTestMove(Move rawMove) {
@@ -1220,6 +1256,7 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
     VoiceCoach.speak(
       'Excellent! You completed ${widget.opening.title}. Save it to your drill deck to keep it sharp.',
       force: true,
+      interrupt: true,
     );
   }
 
@@ -1403,12 +1440,12 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
                               children: [
                                 IconButton(
                                   tooltip: 'Start',
-                                  onPressed: () => _stepDemoTo(0, speak: false),
+                                  onPressed: () { _demoTimer?.cancel(); VoiceCoach.stop(); setState(() => _playingDemo = false); _stepDemoTo(0, speak: false); },
                                   icon: const Icon(Icons.first_page_rounded),
                                 ),
                                 IconButton(
                                   tooltip: 'Previous move',
-                                  onPressed: () => _stepDemoTo(_ply - 1),
+                                  onPressed: () { _demoTimer?.cancel(); setState(() => _playingDemo = false); _stepDemoTo(_ply - 1, speak: true, interrupt: true); },
                                   icon: const Icon(Icons.chevron_left_rounded),
                                 ),
                                 FilledButton.icon(
@@ -1418,12 +1455,12 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Next move',
-                                  onPressed: () => _stepDemoTo(_ply + 1),
+                                  onPressed: () { _demoTimer?.cancel(); setState(() => _playingDemo = false); _stepDemoTo(_ply + 1, speak: true, interrupt: true); },
                                   icon: const Icon(Icons.chevron_right_rounded),
                                 ),
                                 IconButton(
                                   tooltip: 'End',
-                                  onPressed: () => _stepDemoTo(op.line.length, speak: false),
+                                  onPressed: () { _demoTimer?.cancel(); VoiceCoach.stop(); setState(() => _playingDemo = false); _stepDemoTo(op.line.length, speak: false); },
                                   icon: const Icon(Icons.last_page_rounded),
                                 ),
                               ],

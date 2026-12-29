@@ -62,29 +62,30 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v1.2.0`
+- **Current Version:** `v1.3.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.2.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.3.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v1.2.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v1.3.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
+
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/chess_review_board_screen.dart` | 11-type Chess.com-style Game Review (incl. purple `Tricky !?`, white-bordered Book icon, pulse-burst animations, 2-ply quiescence engine, toggleable green suggestion arrow, 11-row summary table) |
-| `lib/src/view/drills/opening_roadmap_screen.dart` | 3-tab Chessbook/Lotus Opening Studio: `0=Chapters` (5 chapters w/ mastery bars + inline Learn/Drill/Coach), `1=Move Tree` (live board + green arrow + instant Drill/Save/Coach), `2=Explore & Deck` (3,600+ ECO DB + saved Drill Deck) |
+| `lib/src/view/drills/chess_review_board_screen.dart` | Video-matched 12-type Game Review (bundled native **Stockfish NNUE/Light** MultiPV=2 single-pass engine + fallback, exact `Flopper1-1/chess-analyzer` `classify_modern` incl. `Forced →`, Loading Trivia/Summary/Move-by-Move screens, pop-in white-bordered badges, floating label pills, square tint, orange/green/blue arrows, `Show`/`Resume` PV playback, `Retry`/`Best`, `Skills` 5-tab sheet, Eval Graph, Est. Elo) |
+| `lib/src/view/drills/opening_roadmap_screen.dart` | 3-tab Chessbook/Lotus Opening Studio with speech-synchronized `OpeningTrainerScreen` auto-demo (waits for voice `onDone` + dynamic fallback timeout), manual-step pause, tab-switch `VoiceCoach.stop()` |
 | `lib/src/view/drills/opening_roadmap_data.dart` | 26 chess.js-verified roadmap lines across 4 styles (Aggressive, Classical, Dynamic, Positional) |
-| `lib/src/view/drills/coach_mode_screen.dart` | Dr. Wolf offline-first Coach Mode (player-move voice by default, square control highlights, blue defense arrow, `Tricky !?` badge, white-bordered Book pill, green Opening Guide arrow, live eval bar, Prev/Next/Live nav) |
+| `lib/src/view/drills/coach_mode_screen.dart` | Dr. Wolf offline-first Coach Mode (stops voice cleanly on `dispose()`, player-move voice default, square control highlights, blue defense arrow, `Tricky !?` badge, green Opening Guide arrow, live eval bar, Prev/Next/Live nav) |
+| `lib/src/utils/voice_coach.dart` | Mutually exclusive voice coach (`studio_ai` vs `hd_voice`) with `_speakSeq` race guard, clean model switching, and scoped listener ownership |
+| `android/app/src/main/kotlin/org/lichess/mobileV2/MainActivity.kt` | Android TTS + Gemini cloud `MediaPlayer` bridge with `activeUtteranceGroup` stale-callback guard, non-clobbering cloud playback check, and immediate TTS stop on cloud speech |
 | `lib/src/view/drills/game_import_roadmap_screen.dart` | Public Lichess & Chess.com game fetcher feeding into `ChessReviewBoardScreen` & Opening Drill Deck |
 | `lib/src/view/more/all_in_one_tools_screen.dart` | `ChessMate Studio` hub organizing Coaching, Openings/Tree, Drills, Media (outside Learn), Board & Style |
 | `lib/src/view/more/video_library_screen.dart` | 32 verified YouTube chess lessons + live 8-channel RSS loader using `InAppVideoPlayerScreen` |
 | `lib/src/binding/binding_play.dart` | Guarded `Firebase.initializeApp(...)` so standalone `com.shadowblazefx.chessmate` boots cleanly without matching Firebase config |
-| `android/app/build.gradle.kts` | `applicationId = "com.shadowblazefx.chessmate"`, `namespace = "org.lichess.mobileV2"`, conditional Firebase/Crashlytics plugins |
-| `android/app/src/main/res/values/strings.xml` | `app_name = ChessMate` |
-| `.github/workflows/release_apk.yml` | Secret scan, monotonic `versionCode`, persistent CI signing keystore cache, `LICHESS_HOST=lichess.org`, `ChessMate-${TAG}-*.apk` release publisher |
+| `.github/workflows/release_apk.yml` | Strict secret scan (0 exclusions), monotonic `versionCode`, persistent CI signing keystore cache, `LICHESS_HOST=lichess.org`, `ChessMate-${TAG}-*.apk` release publisher |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This persistent handoff & low-token guide |
 
 ---
@@ -92,11 +93,13 @@
 ## Section 3 [AUTO-UPDATE]
 
 ### Chat Summary & Milestone Log
-- **`v1.2.0` (Current — Deep Integration of 3 User-Requested Repos):** Read `Flopper1-1/chess-analyzer` (`classify.py`, `accuracy.py`, `ratings.py`), `vietan0/chess-game-review` (`EvalGraph.tsx`), and `Ofir-Kabel/chess-coach` (`explain.py`, `training.py`). Added **Estimated Game Rating (Elo)** for White & Black, **interactive tap-to-jump Evaluation Graph** with move markers, **Opening / Middlegame / Endgame phase accuracy breakdown**, **Chess Principle tag & 1-line lesson** on every reviewed move, **deadzone-dampened eval bar scaling**, **true `fork_targets` detector**, **stricter `Tricky (!?)` archetype detection** (`mate_threat`/`sacrifice`/`fork`/`trap`), **brilliant underpromotion detection**, **1-tap Save All Mistakes to Blunder Notebook**, Coach principle cues, and fixed `_onRetryMove` promotion comparison.
-- **`v1.2.0` (Current — 30+ Repo Audit & 28 Real Bug Fixes):** Researched 30+ open-source chess repos (`lila`, `en-croissant`, `open-brilly-finder`, `Chess-Review`, `Brilliant-Chess`, `opening-gym`, `tabia`, `listudy`, `Chessbook`, `flawchess`, `blunderstudy`, `chessgy`, etc.). Fixed **28 real bugs**: official **Lichess Win% logistic accuracy & harmonic blend**, winDrop-based move classification, searched eval bars (not 0-ply static!) in Review & Coach, **2-ply quiescence search in Coach Mode**, exact pawn `promotion` checks everywhere (Review, Coach, Opening Trainer, Move Tree), knight underpromotions in Review, Opening Guide green arrow bound to `_playerSide` (not flipped `_orientation`), `_queryTree` async race guard, Drills Hub board lock during 420ms opponent reply, `Chess.com` `User-Agent`/`429`/draw parser/nested PGN stripper, `mounted` safety fix in importer, `StudioStore` safe `jsonDecode` + **SM-2 spaced-repetition scheduler**, `VoiceCoach` 25s watchdog + speech sanitizer, and `ChessMate Studio` comment polish.
-- **`v1.2.0` security cleanup:** Removed all 4 upstream Lichess public Firebase client keys (`lib/firebase_options.dart`, `lib/firebase_options_dev.dart`, `android/app/google-services.json`, `android/app/src/debug/google-services.json`) so GitHub Secret Scanning shows zero alerts; replaced with empty `--dart-define` stubs.
-- **`v1.2.0` (Current — `shadowblazeFX/ChessMate`):** Migrated standalone Flutter **ChessMate** app onto **`shadowblazeFX/ChessMate` `main`** (previous web app preserved safely on branch `legacy-web-backup`), updated `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` Sections 2 & 3 (Section 1 untouched), and triggered official **`v1.2.0`** APK release (`ChessMate-v1.2.0-*.apk`).
-- **`v0.34.0` (`ff227dc` on `shadowblazeFX/mobile`):** Rebranded Android app to standalone **`ChessMate`** (`com.shadowblazefx.chessmate`, guarded Firebase plugins). Upgraded `ChessReviewBoardScreen` to **11 Chess.com-style badges** incl. purple **`Tricky` (`!?`)**, white-bordered **Book icon**, **pulse-burst animations** (Brilliant/Great/Tricky), deeper **2-ply quiescence search**, and **green suggestion arrow directly on the board**. Rebuilt `OpeningRoadmapScreen` into **3 integrated tabs** (`Chapters` with mastery bars & inline Learn → Drill → Coach, `Move Tree` with live board + green arrow, `Explore & Deck`). Added `Tricky !?`, white-bordered Book pill, and green Opening Guide arrow to `CoachModeScreen`. Created `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md`.
-- **`v0.33.6` (`3ada3ca`, green):** Added `ChessReviewBoardScreen`, Dr. Wolf offline-first Coach Mode, Easy Opening Guide, 32 verified YouTube videos + live 8-channel RSS in `VideoLibraryScreen`, and persistent CI keystore via `actions/cache@v5`.
-- **`v0.33.5` (`b17f954`, green):** Fixed Coach voice cutoff (Android `AudioFocusRequest` + queued chunking), added Opening Tree & Lichess/Chess.com game fetcher, kept Learn tab video-free, switched to monotonic `versionCode = 100000 + run_number`.
-- **`v0.33.4` (`5ddf55f`, green):** Fixed online Lichess loading (`LICHESS_HOST=lichess.org`, `cronetHttpNoPlay=true`), added 26-line `opening_roadmap_data.dart`, `opening_roadmap_screen.dart`, `coach_mode_screen.dart`, 5-section Studio hub, and CI secret scan.
+
+- **`v1.3.0` (Current — Real Stockfish Review + Exact Video Animations + Voice Conflict Fixes):**
+  - Wired **bundled native `multistockfish` (`StockfishSpec.latest` / `StockfishSpec.light`)** directly into `ChessReviewBoardScreen` with **MultiPV=2 single-pass evaluation** (skipping book & forced single-legal positions, adaptive `55–95ms` movetime, clean fallback to quiescence engine).
+  - Ported exact **`Flopper1-1/chess-analyzer` `classify_modern`** (`calibrate_cp`, piecewise `expected_points_pct`, `raw_move_accuracy` anchors, 12 classifications including **`Forced` (`→`)**, `Brilliant` (`!!`), `Great` (`!`), `Best` (`★`), `Excellent`, `Good` (`✓`), `Book`, `Tricky` (`!?`), `Inaccuracy` (`?!`), `Mistake` (`?`), `Miss` (`✕`), `Blunder` (`??`)).
+  - Rebuilt `ChessReviewBoardScreen` to match the uploaded **Chess.com Game Review video** (ad-free, zero paywalls): **Loading screen** (Coach trivia bubble + bottom progress bar), **Summary Report** (spoken coach summary, interactive Eval Graph, boxed Accuracy & Est. Elo, expandable 12-row count table, phase checkmarks, Save Mistakes + Coach Mode, big green `Start Review`), **Move-by-Move screen** (top Coach bubble with inline mini badge + verdict + eval pill, colored square tint, pop-in white-bordered badges, expanding radial pulse + animated floating label pills, orange/green/blue arrows, auto-scrolling move strip with `<` / `>` chevrons, bottom bar with **`Show`/`Resume`** live PV playback, **`Retry`/`Best`**, **`Skills`** 5-tab progress sheet, and big green **`Next >`** button).
+  - **Fixed 5 voice-model conflicts & opening flow** across `MainActivity.kt`, `voice_coach.dart`, `coach_mode_screen.dart`, and `opening_roadmap_screen.dart`: `activeUtteranceGroup` discards stale flushed-utterance callbacks, mutual exclusion prevents `studio_ai` and `hd_voice` overlapping, `OpeningTrainerScreen` auto-demo now waits for voice `onDone` (+ dynamic fallback timeout) instead of cutting off narration at 3.4s, manual demo buttons pause auto-play, and leaving tabs/screens stops voice immediately.
+- **`v1.2.0` (`8566efe`, green):** Ported `Flopper1-1/chess-analyzer`, `vietan0/chess-game-review`, and `Ofir-Kabel/chess-coach` (Est. Elo, interactive Eval Graph, Opening/Middle/Endgame phase accuracy, deadzone eval bar, `fork_targets`, `Tricky !?` geometry guards, brilliant underpromotion, 1-tap Save All Mistakes, `_onRetryMove` promotion fix).
+- **`v1.1.0` (`bfa80b0`, green):** 30+ open-source chess repo audit, 25+ bug fixes (Lichess Win% curve, searched eval bars, quiescence Coach, promotion checks, `_querySeq` race guard, Chess.com UA/429/draw fixes, SM-2 drill scheduler).
+- **Security cleanup (`462458b`):** Removed all 4 upstream Lichess public Firebase client keys; strict CI secret scan passes with 0 exclusions.
+- **`v1.0.0` (`9ae3cb5`, green):** Standalone Flutter **ChessMate** migrated onto `shadowblazeFX/ChessMate` `main` (previous web app preserved safely on branch `legacy-web-backup`).

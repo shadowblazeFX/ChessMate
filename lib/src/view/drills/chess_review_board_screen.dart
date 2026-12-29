@@ -3,12 +3,17 @@ import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lichess_mobile/src/model/common/chess.dart';
+import 'package:lichess_mobile/src/model/engine/engine.dart';
+import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
+import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
 import 'package:lichess_mobile/src/service/move_feedback.dart';
 import 'package:lichess_mobile/src/service/opening_service.dart';
 import 'package:lichess_mobile/src/service/sound_service.dart';
+import 'package:lichess_mobile/src/service/weights_service.dart';
 import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
@@ -19,31 +24,67 @@ import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 11-type Chess.com-style move classification including Chess.com's new "Tricky" (!?) badge.
-enum ReviewMoveType {
-  brilliant('Brilliant', '!!', Color(0xFF1BADA6), Icons.auto_awesome),
-  great('Great', '!', Color(0xFF5B8BBF), Icons.priority_high_rounded),
-  tricky('Tricky', '!?', Color(0xFF9B51E0), Icons.bolt_rounded),
-  best('Best', '★', Color(0xFF629924), Icons.star_rounded),
-  excellent('Excellent', '✓', Color(0xFF7CB342), Icons.thumb_up_alt_rounded),
-  good('Good', '●', Color(0xFF8CA473), Icons.check_rounded),
-  book('Book', 'B', Color(0xFFA88865), Icons.menu_book_rounded),
-  inaccuracy('Inaccuracy', '?!', Color(0xFFE5A93B), Icons.help_outline_rounded),
-  mistake('Mistake', '?', Color(0xFFE58F2A), Icons.question_mark_rounded),
-  miss('Miss', '✕', Color(0xFFCA6B34), Icons.close_rounded),
-  blunder('Blunder', '??', Color(0xFFCA3431), Icons.warning_amber_rounded);
+int _fileOf(Square sq) => sq.value & 7;
+int _rankOf(Square sq) => sq.value >> 3;
 
-  const ReviewMoveType(this.label, this.symbol, this.color, this.icon);
+/// All 12 move classifications matching Chess.com's Game Review video &
+/// Flopper1-1/chess-analyzer `classify_modern`.
+enum ReviewMoveType {
+  brilliant('Brilliant', '!!', Color(0xFF1BADA6), Icons.auto_awesome_rounded, 'is brilliant'),
+  great('Great', '!', Color(0xFF5B8BBF), Icons.priority_high_rounded, 'is a great move'),
+  best('Best', '★', Color(0xFF81B64C), Icons.star_rounded, 'is the best move'),
+  excellent('Excellent', '✓', Color(0xFF81B64C), Icons.thumb_up_alt_rounded, 'is excellent'),
+  good('Good', '✓', Color(0xFF95B46A), Icons.check_rounded, 'is good'),
+  book('Book', 'B', Color(0xFFA88865), Icons.menu_book_rounded, 'is a book move'),
+  forced('Forced', '→', Color(0xFF6C8B58), Icons.arrow_forward_rounded, 'is forced'),
+  tricky('Tricky', '!?', Color(0xFF9B51E0), Icons.bolt_rounded, 'is a tricky move'),
+  inaccuracy('Inaccuracy', '?!', Color(0xFFE5A93B), Icons.help_outline_rounded, 'is an inaccuracy'),
+  mistake('Mistake', '?', Color(0xFFE58F2A), Icons.question_mark_rounded, 'is a mistake'),
+  miss('Miss', '✕', Color(0xFFEE6C4D), Icons.close_rounded, 'is a miss'),
+  blunder('Blunder', '??', Color(0xFFCA3431), Icons.warning_amber_rounded, 'is a blunder');
+
+  const ReviewMoveType(this.label, this.symbol, this.color, this.icon, this.verdictPhrase);
+
   final String label;
   final String symbol;
   final Color color;
   final IconData icon;
+  final String verdictPhrase;
 
   bool get isBook => this == ReviewMoveType.book;
+  bool get isForced => this == ReviewMoveType.forced;
+  bool get isBestStar => this == ReviewMoveType.best;
+  bool get isGoodCheck => this == ReviewMoveType.good || this == ReviewMoveType.excellent;
   bool get isCelebration =>
       this == ReviewMoveType.brilliant ||
       this == ReviewMoveType.great ||
       this == ReviewMoveType.tricky;
+  bool get showPillLabel =>
+      this == ReviewMoveType.brilliant ||
+      this == ReviewMoveType.great ||
+      this == ReviewMoveType.tricky ||
+      this == ReviewMoveType.miss ||
+      this == ReviewMoveType.blunder;
+  bool get isRetryable =>
+      this == ReviewMoveType.mistake ||
+      this == ReviewMoveType.miss ||
+      this == ReviewMoveType.blunder;
+}
+
+class _EvalResult {
+  const _EvalResult({
+    required this.bestMove,
+    required this.bestCp,
+    this.secondCp,
+    this.pv = const [],
+    this.mate,
+  });
+
+  final NormalMove? bestMove;
+  final int bestCp; // mover POV, calibrated (or +/- 10000+ for mate)
+  final int? secondCp; // mover POV
+  final List<NormalMove> pv;
+  final int? mate; // mover POV mate distance (positive = mover mates, negative = mated)
 }
 
 class _ReviewPly {
@@ -55,8 +96,12 @@ class _ReviewPly {
     required this.san,
     required this.type,
     required this.evalWhiteCp,
+    required this.mateWhite,
     required this.bestMove,
     required this.bestSan,
+    required this.secondMove,
+    required this.pvMoves,
+    required this.pvSan,
     required this.dropCp,
     required this.openingLabel,
     required this.explanation,
@@ -74,8 +119,12 @@ class _ReviewPly {
   final String san;
   final ReviewMoveType type;
   final int evalWhiteCp;
+  final int? mateWhite;
   final NormalMove? bestMove;
   final String? bestSan;
+  final NormalMove? secondMove;
+  final List<NormalMove> pvMoves;
+  final List<String> pvSan;
   final int dropCp;
   final String openingLabel;
   final String explanation;
@@ -86,13 +135,20 @@ class _ReviewPly {
   final String trickyTag;
 }
 
-/// 100% Chess.com-style Animated Game Review Board on official chessground!
-/// Features:
-/// - Deeper alpha-beta + capture quiescence search for far more accurate evaluations
-/// - All 11 move types including Chess.com's new purple "Tricky" (!?) badge
-/// - Crisp white-bordered Book icon badge & celebratory pulse-burst animations for Brilliant / Great / Tricky
-/// - Prominent green suggestion arrows right ON the board (never buried at the bottom)
-/// - Animated eval bar, accuracy %, key moments jumper, move scrubber, Retry Mistake & Voice Coach
+const List<String> _kReviewTrivia = [
+  'Checking every tactical shot and sacrifice with Stockfish NNUE...',
+  'The longest chess game theoretically possible is 5,949 moves.',
+  'Finding forced moves, hidden mates, and brilliant sacrifices...',
+  'A knight on the rim is dim — central pieces control more squares.',
+  'Calculating your Accuracy, Game Rating, and Opening/Endgame grades...',
+  'Almost ready! Preparing your move-by-move coach breakdown.',
+];
+
+/// Chess.com-style Animated Game Review powered by bundled native Stockfish NNUE
+/// (fast MultiPV=2 single-pass analysis with instant fallback) and
+/// Flopper1-1/chess-analyzer `classify_modern` rules.
+///
+/// 100% free, zero ads, zero paywalls.
 class ChessReviewBoardScreen extends ConsumerStatefulWidget {
   const ChessReviewBoardScreen({
     required this.whiteName,
@@ -142,31 +198,53 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
 class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     with TickerProviderStateMixin {
   ChessboardController? _controller;
+  final ScrollController _stripScroll = ScrollController();
+
   late final AnimationController _badgeAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 340),
+    duration: const Duration(milliseconds: 360),
   );
   late final AnimationController _pulseAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 950),
+  );
+  late final AnimationController _pillAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1450),
   );
 
   bool _analyzing = true;
+  bool _showSummary = true;
+  bool _expandExtraRows = false;
+  bool _usedStockfish = false;
+  String _engineLabel = 'Starting Stockfish NNUE...';
   double _progress = 0;
+  int _triviaIndex = 0;
+  Timer? _triviaTimer;
+
   List<_ReviewPly> _plies = const [];
   int _cursor = -1;
   Side _orientation = Side.white;
   bool _showEvalBar = true;
   bool _showBadges = true;
   bool _showGreenArrow = true;
-  bool _autoPlaying = false;
-  bool _voiceOn = false;
+  bool _voiceOn = true;
+
+  // "Show" PV playback state (matches uploaded Chess.com video)
+  bool _showingLine = false;
+  int _showStep = 0;
+  List<Position> _showPositions = const [];
+  List<NormalMove> _showMoves = const [];
+  List<String> _showSans = const [];
+  Timer? _showTimer;
+
+  // "Retry" state for Mistakes / Misses / Blunders
   bool _retryMode = false;
   String _retryFeedback = '';
-  Timer? _autoTimer;
 
-  int _whiteAccuracy = 80;
-  int _blackAccuracy = 80;
+  // Metrics
+  double _whiteAccuracy = 80.0;
+  double _blackAccuracy = 80.0;
   int _whiteElo = 1300;
   int _blackElo = 1300;
   int _wOpenAcc = 100;
@@ -181,14 +259,22 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   void initState() {
     super.initState();
     _orientation = widget.userSide;
+    _triviaTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
+      if (!mounted || !_analyzing) return;
+      setState(() => _triviaIndex = (_triviaIndex + 1) % _kReviewTrivia.length);
+    });
     _loadPrefsAndAnalyze();
   }
 
   @override
   void dispose() {
-    _autoTimer?.cancel();
+    _triviaTimer?.cancel();
+    _showTimer?.cancel();
+    VoiceCoach.stop();
+    _stripScroll.dispose();
     _badgeAnim.dispose();
     _pulseAnim.dispose();
+    _pillAnim.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -196,16 +282,122 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   Future<void> _loadPrefsAndAnalyze() async {
     final evalOn = await StudioStore.getReviewShowEvalBar();
     final badgesOn = await StudioStore.getReviewShowMoveBadges();
+    final voiceEnabled = await VoiceCoach.isEnabled();
     if (mounted) {
       setState(() {
         _showEvalBar = evalOn;
         _showBadges = badgesOn;
+        _voiceOn = voiceEnabled;
       });
     }
-    await _runAccurateReview();
+    await _runFastStockfishReview();
   }
 
-  // ---- Accurate Alpha-Beta + Capture Quiescence Engine ----
+  // ---- Flopper1-1/chess-analyzer calibration & expected-points math ----
+
+  static int _calibrateCp(int rawCp) {
+    if (rawCp.abs() >= 9000) return rawCp;
+    final sign = rawCp >= 0 ? 1 : -1;
+    final a = rawCp.abs().toDouble();
+    final scaled = a * 0.82 / (1.0 + a / 2400.0);
+    return (sign * scaled).round();
+  }
+
+  /// Rating-aware piecewise expected-points curve (0..100%) from Flopper1-1/chess-analyzer.
+  static double _expectedPointsPct(int cp, {double elo = 1800.0}) {
+    if (cp.abs() >= 9000) return cp > 0 ? 100.0 : 0.0;
+    final eloC = elo.clamp(1000.0, 3000.0);
+    final eloScale = 1.0 + 0.000548 * (eloC - 2000.0);
+    final x = cp.abs().toDouble();
+    double fx;
+    if (x <= 80.0) {
+      fx = 0.0054375 * x;
+    } else if (x <= 200.0) {
+      fx = 0.435 + 0.0085 * (x - 80.0);
+    } else if (x <= 500.0) {
+      fx = 1.455 + (1.78 / 300.0) * (x - 200.0);
+    } else {
+      fx = 3.235 + 0.0099 * (x - 500.0);
+    }
+    final signed = cp >= 0 ? (eloScale * fx) : -(eloScale * fx);
+    final z = signed.clamp(-40.0, 40.0);
+    return 100.0 / (1.0 + math.exp(-z));
+  }
+
+  /// Empirically trained expected-points loss (%) -> raw accuracy score (Flopper1-1/chess-analyzer).
+  static double _rawMoveAccuracy(
+    double lossPct, {
+    double? epBefore,
+    double? epAfter,
+    bool isBook = false,
+  }) {
+    if (isBook) return 100.0;
+    const anchors = <(double, double)>[
+      (0.0, 100.0),
+      (2.0, 78.0),
+      (5.0, 73.2),
+      (10.0, 30.0),
+      (15.0, 7.2),
+      (20.0, -15.8),
+      (30.0, -43.5),
+      (45.0, -78.0),
+      (100.0, -165.0),
+    ];
+    final loss = lossPct.clamp(0.0, 100.0);
+    double score = anchors.last.$2;
+    for (int i = 0; i < anchors.length - 1; i++) {
+      final (x0, y0) = anchors[i];
+      final (x1, y1) = anchors[i + 1];
+      if (loss <= x1) {
+        final t = (loss - x0) / math.max(1e-9, x1 - x0);
+        score = y0 + (y1 - y0) * t;
+        break;
+      }
+    }
+    final alreadyWon = (epAfter != null && epAfter >= 95.0) ||
+        (epBefore != null && epBefore >= 95.0 && epAfter != null && epAfter >= 85.0);
+    if (alreadyWon) {
+      score = math.max(55.0, score);
+    }
+    return score;
+  }
+
+  static double _gameAccuracyDouble(List<double> rawMoveScores) {
+    if (rawMoveScores.isEmpty) return 100.0;
+    final avg = rawMoveScores.reduce((a, b) => a + b) / rawMoveScores.length;
+    return avg.clamp(5.0, 100.0);
+  }
+
+  static int _estimatedElo(double accuracy) {
+    const anchors = <(double, double)>[
+      (0, 100),
+      (40, 250),
+      (50, 400),
+      (60, 550),
+      (68, 700),
+      (75, 1050),
+      (80, 1300),
+      (85, 1600),
+      (90, 1950),
+      (93, 2200),
+      (95, 2400),
+      (97, 2625),
+      (99, 2825),
+      (100, 2950),
+    ];
+    final x = accuracy.clamp(0.0, 100.0);
+    for (int i = 0; i < anchors.length - 1; i++) {
+      final (x0, y0) = anchors[i];
+      final (x1, y1) = anchors[i + 1];
+      if (x <= x1) {
+        final t = (x - x0) / math.max(1e-9, x1 - x0);
+        return (y0 + (y1 - y0) * t).round().clamp(100, 3000);
+      }
+    }
+    return 2950;
+  }
+
+  // ---- Fallback Fast Alpha-Beta + Capture Quiescence Engine ----
 
   static int _roleValue(Role r) {
     switch (r) {
@@ -241,107 +433,94 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
   }
 
-  static int _fileOf(Square sq) => sq.name.codeUnitAt(0) - 97;
-  static int _rankOf(Square sq) => sq.name.codeUnitAt(1) - 49;
+  static int _pstBonus(Role role, Square sq, Side side) {
+    final f = _fileOf(sq);
+    final r = side == Side.white ? _rankOf(sq) : 7 - _rankOf(sq);
+    final centerDist = (f - 3.5).abs() + (r - 3.5).abs();
+    switch (role) {
+      case Role.pawn:
+        return r * 6 + ((f >= 2 && f <= 5 && r >= 2 && r <= 5) ? 14 : 0);
+      case Role.knight:
+        return (24 - centerDist * 6).round();
+      case Role.bishop:
+        return (16 - centerDist * 3.5).round();
+      case Role.rook:
+        return r == 6 ? 16 : 0;
+      case Role.queen:
+        return (8 - centerDist * 1.5).round();
+      case Role.king:
+        return (r == 0 && (f <= 2 || f >= 6)) ? 24 : 0;
+    }
+  }
 
-  static int _evaluate(Position pos) {
+  static int _evaluateStatic(Position pos) {
     if (pos.isCheckmate) return pos.turn == Side.white ? -30000 : 30000;
     if (pos.isStalemate || pos.isInsufficientMaterial) return 0;
-
     int score = 0;
-    int nonPawn = 0;
-    int wBishops = 0;
-    int bBishops = 0;
-
-    for (final sq in Square.values) {
+    for (final sq in pos.board.occupied.squares) {
       final p = pos.board.pieceAt(sq);
       if (p == null) continue;
-      final base = _roleValue(p.role);
-      if (p.role != Role.pawn && p.role != Role.king) nonPawn += base;
-      if (p.role == Role.bishop) {
-        if (p.color == Side.white) {
-          wBishops++;
-        } else {
-          bBishops++;
-        }
-      }
-      final f = _fileOf(sq);
-      final r = _rankOf(sq);
-      final adv = p.color == Side.white ? r : 7 - r;
-      final center = (f - 3.5).abs() + (r - 3.5).abs();
-      int b = 0;
-      switch (p.role) {
-        case Role.pawn:
-          b = adv * 9 + ((f == 3 || f == 4) && adv >= 2 ? 16 : 0);
-          if (adv >= 5) b += (adv - 4) * 28; // Passed/advanced pawn push bonus
-        case Role.knight:
-          b = ((4.5 - center) * 11).round();
-          if (f == 0 || f == 7) b -= 12; // Knight on rim
-        case Role.bishop:
-          b = ((4.2 - center) * 7).round() + (adv >= 1 ? 10 : 0);
-        case Role.rook:
-          b = (adv == 6 ? 24 : 0) + ((f == 3 || f == 4) ? 10 : 0);
-        case Role.queen:
-          b = ((3.5 - center) * 2).round();
-          if (adv >= 2 && nonPawn > 4000) b -= 8; // Avoid premature queen wandering
-        case Role.king:
-          b = nonPawn <= 2600
-              ? ((4.0 - center) * 10).round()
-              : (adv == 0 && (f <= 2 || f >= 6) ? 34 : -adv * 12);
-      }
-      final t = base + b;
-      score += p.color == Side.white ? t : -t;
+      final val = _roleValue(p.role) + _pstBonus(p.role, sq, p.color);
+      score += p.color == Side.white ? val : -val;
     }
-
-    if (wBishops >= 2) score += 32;
-    if (bBishops >= 2) score -= 32;
-    if (pos.isCheck) score += pos.turn == Side.white ? -18 : 18;
+    if (pos.isCheck) score += pos.turn == Side.white ? -30 : 30;
     return score;
   }
 
-  static List<NormalMove> _orderedMoves(Position pos, {bool capturesOnly = false}) {
-    final moves = <NormalMove>[];
-    for (final entry in pos.legalMoves.entries) {
-      final isPawn = pos.board.roleAt(entry.key) == Role.pawn;
-      for (final to in entry.value.squares) {
-        final victim = pos.board.pieceAt(to);
-        final promo = isPawn &&
-            ((pos.turn == Side.white && to.rank == Rank.eighth) ||
-                (pos.turn == Side.black && to.rank == Rank.first));
-        if (capturesOnly && victim == null && !promo) continue;
-        if (promo) {
-          moves.add(NormalMove(from: entry.key, to: to, promotion: Role.queen));
-          moves.add(NormalMove(from: entry.key, to: to, promotion: Role.knight));
-        } else {
-          moves.add(NormalMove(from: entry.key, to: to));
-        }
-      }
+  static int _materialDiff(Position pos, Side side) {
+    int diff = 0;
+    for (final sq in pos.board.occupied.squares) {
+      final p = pos.board.pieceAt(sq);
+      if (p == null) continue;
+      final v = _roleValue(p.role);
+      diff += p.color == side ? v : -v;
     }
-    moves.sort((a, b) {
-      final va = pos.board.pieceAt(a.to);
-      final aa = pos.board.pieceAt(a.from);
-      final vb = pos.board.pieceAt(b.to);
-      final ab = pos.board.pieceAt(b.from);
-      final sa = (va != null && aa != null ? 10 * _roleValue(va.role) - _roleValue(aa.role) + 60 : 0) +
-          (a.promotion != null ? 800 : 0);
-      final sb = (vb != null && ab != null ? 10 * _roleValue(vb.role) - _roleValue(ab.role) + 60 : 0) +
-          (b.promotion != null ? 800 : 0);
-      return sb.compareTo(sa);
-    });
-    return moves;
+    return diff;
   }
 
-  // 1-ply quiescence search so hanging pieces aren't missed on the horizon!
+  static int _totalLegalMoves(Position pos) {
+    int n = 0;
+    for (final s in pos.legalMoves.values) {
+      n += s.size;
+    }
+    return n;
+  }
+
+  static List<NormalMove> _orderedMoves(Position pos, {bool capturesOnly = false}) {
+    final scored = <(NormalMove, int)>[];
+    for (final entry in pos.legalMoves.entries) {
+      final from = entry.key;
+      final mover = pos.board.pieceAt(from);
+      final isPawn = mover?.role == Role.pawn;
+      for (final to in entry.value.squares) {
+        final victim = pos.board.pieceAt(to);
+        final isPromo = isPawn && (to.rank == Rank.eighth || to.rank == Rank.first);
+        if (capturesOnly && victim == null && !isPromo) continue;
+        final mv = NormalMove(
+          from: from,
+          to: to,
+          promotion: isPromo ? Role.queen : null,
+        );
+        int prio = 0;
+        if (victim != null) prio += 1000 + _roleValue(victim.role) * 10 - _roleValue(mover?.role ?? Role.pawn);
+        if (isPromo) prio += 900;
+        if (_fileOf(to) >= 2 && _fileOf(to) <= 5 && _rankOf(to) >= 2 && _rankOf(to) <= 5) prio += 18;
+        scored.add((mv, prio));
+      }
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    return scored.map((e) => e.$1).toList(growable: false);
+  }
+
   static int _quiesce(Position pos, int alpha, int beta, int qDepth) {
-    final standPat = pos.turn == Side.white ? _evaluate(pos) : -_evaluate(pos);
+    final standPat = pos.turn == Side.white ? _evaluateStatic(pos) : -_evaluateStatic(pos);
     if (standPat >= beta) return beta;
     if (standPat > alpha) alpha = standPat;
     if (qDepth <= 0) return alpha;
-
-    final caps = _orderedMoves(pos, capturesOnly: true);
-    final lim = math.min(caps.length, 10);
-    for (int i = 0; i < lim; i++) {
-      final score = -_quiesce(pos.play(caps[i]), -beta, -alpha, qDepth - 1);
+    for (final mv in _orderedMoves(pos, capturesOnly: true)) {
+      if (!pos.isLegal(mv)) continue;
+      final next = pos.play(mv);
+      final score = -_quiesce(next, -beta, -alpha, qDepth - 1);
       if (score >= beta) return beta;
       if (score > alpha) alpha = score;
     }
@@ -349,120 +528,271 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }
 
   static int _negamax(Position pos, int depth, int alpha, int beta) {
-    if (pos.isCheckmate) return -30000 - depth;
+    if (pos.isCheckmate) return -30000 + (3 - depth);
     if (pos.isStalemate || pos.isInsufficientMaterial) return 0;
-    if (depth == 0) return _quiesce(pos, alpha, beta, 2);
-
-    final moves = _orderedMoves(pos);
-    final lim = math.min(moves.length, 24);
+    if (depth <= 0) return _quiesce(pos, alpha, beta, 2);
     int best = -40000;
-    for (int i = 0; i < lim; i++) {
-      final v = -_negamax(pos.play(moves[i]), depth - 1, -beta, -alpha);
-      if (v > best) best = v;
-      if (v > alpha) alpha = v;
+    for (final mv in _orderedMoves(pos)) {
+      if (!pos.isLegal(mv)) continue;
+      final score = -_negamax(pos.play(mv), depth - 1, -beta, -alpha);
+      if (score > best) best = score;
+      if (score > alpha) alpha = score;
       if (alpha >= beta) break;
     }
-    return best;
+    return best == -40000 ? _evaluateStatic(pos) : best;
   }
 
-  static (NormalMove?, int) _bestMoveFor(Position pos) {
+  static _EvalResult _fallbackEvalPosition(Position pos) {
     final moves = _orderedMoves(pos);
-    NormalMove? bestMv;
-    int bestScore = -40000;
-    final lim = math.min(moves.length, 28);
-    for (int i = 0; i < lim; i++) {
-      final mv = moves[i];
-      final score = -_negamax(pos.play(mv), 1, -40000, 40000);
-      if (score > bestScore) {
-        bestScore = score;
-        bestMv = mv;
+    if (moves.isEmpty) {
+      final cp = pos.isCheckmate ? -10000 : 0;
+      return _EvalResult(bestMove: null, bestCp: cp, mate: pos.isCheckmate ? 0 : null);
+    }
+    final scored = <(NormalMove, int)>[];
+    for (final mv in moves) {
+      if (!pos.isLegal(mv)) continue;
+      final s = -_negamax(pos.play(mv), 1, -40000, 40000);
+      scored.add((mv, s));
+    }
+    if (scored.isEmpty) return const _EvalResult(bestMove: null, bestCp: 0);
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    final best = scored.first;
+    final second = scored.length > 1 ? scored[1].$2 : null;
+    return _EvalResult(
+      bestMove: best.$1,
+      bestCp: best.$2.abs() >= 29000 ? (best.$2 > 0 ? 10000 : -10000) : best.$2,
+      secondCp: second == null ? null : (second.abs() >= 29000 ? (second > 0 ? 10000 : -10000) : second),
+      pv: [best.$1],
+      mate: best.$2.abs() >= 29000 ? (best.$2 > 0 ? 1 : -1) : null,
+    );
+  }
+
+  // ---- Real Bundled Native Stockfish NNUE MultiPV=2 Evaluator ----
+
+  Future<_EvalResult> _searchWithStockfish({
+    required Engine engine,
+    required List<UCIMove> uciMoves,
+    required Duration movetime,
+    required Object gameToken,
+  }) async {
+    UciInfo? pv1;
+    UciInfo? pv2;
+    final req = SearchRequest(
+      initialPosition: Chess.initial,
+      moves: IList(uciMoves),
+      variant: Variant.standard,
+      limit: SearchLimit.movetime(movetime),
+      multiPv: 2,
+      game: gameToken,
+    );
+    final search = engine.search(req);
+    final sub = search.infos.listen((info) {
+      if (info.multiPv == 1 && !info.isLowerBound && !info.isUpperBound) {
+        if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+      } else if (info.multiPv == 2) {
+        if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+      }
+    });
+    final bestUci = await search.bestMove.timeout(
+      movetime + const Duration(milliseconds: 900),
+      onTimeout: () {
+        search.stop();
+        return null;
+      },
+    );
+    await sub.cancel();
+
+    int scoreFromInfo(UciInfo? info) {
+      if (info == null) return 0;
+      if (info.mate != null) {
+        final m = info.mate!;
+        final dist = m.abs().clamp(0, 99);
+        return m > 0 ? (10000 - dist * 10) : (-10000 + dist * 10);
+      }
+      return _calibrateCp(info.cp ?? 0);
+    }
+
+    NormalMove? parseUci(String? raw) {
+      if (raw == null || raw.isEmpty) return null;
+      final parsed = Move.parse(raw);
+      return parsed is NormalMove ? parsed : null;
+    }
+
+    final pvMoves = <NormalMove>[];
+    if (pv1 != null) {
+      for (final u in pv1!.pv.take(7)) {
+        final m = parseUci(u);
+        if (m != null) pvMoves.add(m);
       }
     }
-    return (bestMv, bestScore);
+    final bestMv = (pvMoves.isNotEmpty ? pvMoves.first : null) ?? parseUci(bestUci);
+    return _EvalResult(
+      bestMove: bestMv,
+      bestCp: scoreFromInfo(pv1),
+      secondCp: pv2 != null ? scoreFromInfo(pv2) : null,
+      pv: pvMoves,
+      mate: pv1?.mate,
+    );
   }
 
-  static bool _createsTacticalThreat(Position before, Position after, NormalMove move) {
-    final movedNow = after.board.pieceAt(move.to);
-    if (movedNow == null) return false;
-    final victim = before.board.pieceAt(move.to);
-    // Routine recapture isn't "Tricky".
-    if (victim != null && _roleValue(victim.role) >= _roleValue(movedNow.role)) return false;
-    // Simple quiet pawn push usually isn't "Tricky" unless giving check.
-    if (movedNow.role == Role.pawn && !after.isCheck && victim == null) return false;
+  /// Exact Flopper1-1/chess-analyzer `classify_modern` ported to Dart (including `Forced`).
+  static ReviewMoveType _classifyModern({
+    required double loss,
+    required bool isBest,
+    required double playedWpAfter,
+    required double bestWp,
+    required double? secondWp,
+    required bool sacrifice,
+    required double wpBefore,
+    required bool underpromoBrilliant,
+    required bool isBook,
+    required bool isForced,
+    required int? cpBefore,
+    required int? cpAfter,
+    required int? bestCp,
+    required int? secondCp,
+    required bool isRecapture,
+    required bool inCheck,
+    required bool givesCheck,
+    required bool isEndgame,
+    required bool isCapture,
+    required bool isCheckmate,
+    required bool isTricky,
+    required int matDiffBefore,
+    required bool prevCritical,
+  }) {
+    if (isBook) return ReviewMoveType.book;
+    if (isForced) return ReviewMoveType.forced;
 
-    final opp = before.turn.opposite;
-    if (after.isCheck) return true;
-    int threats = 0;
-    for (final sq in attacks(movedNow, move.to, after.board.occupied).squares) {
-      final p = after.board.pieceAt(sq);
-      if (p != null && p.color == opp && (p.role == Role.king || _roleValue(p.role) >= 320)) {
-        final defended = after.board.attacksTo(sq, opp).squares.isNotEmpty;
-        if (!defended || _roleValue(p.role) > _roleValue(movedNow.role)) threats++;
+    double effLoss = math.max(0.0, loss);
+    const double excThresh = 2.0;
+    const double inaccThresh = 5.0;
+    const double mistThresh = 10.0;
+    const double blunThresh = 20.0;
+
+    // 1. Brilliant (!!): Sound Piece/Exchange Sacrifice or Tactical Underpromotion
+    if ((sacrifice || underpromoBrilliant) && effLoss <= 2.5) {
+      final notWorseAfter = playedWpAfter >= 46.5 && (cpAfter == null || cpAfter >= -35);
+      final onlyWinningTry = secondWp != null && (bestWp - secondWp) >= 15.0 && secondWp < 65.0;
+      final bestClearSac = isBest &&
+          matDiffBefore < 500 &&
+          secondCp != null &&
+          bestCp != null &&
+          (bestCp - secondCp) >= 40;
+      final notOverwhelming = ((wpBefore < 90.0 || bestClearSac) && (cpBefore == null || cpBefore < 600)) ||
+          onlyWinningTry;
+      final isCritical = wpBefore < 75.0 ||
+          (cpBefore != null && cpBefore < 250) ||
+          secondWp == null ||
+          secondWp < 82.0 ||
+          (bestWp - secondWp) >= 5.0 ||
+          bestClearSac;
+      if (notWorseAfter && notOverwhelming && isCritical) {
+        return ReviewMoveType.brilliant;
       }
     }
-    return threats >= 1;
-  }
 
-  /// Official Lichess Win% logistic curve (from lichess-org/lila AccuracyPercent.scala).
-  static double _winPct(int cp) {
-    final clamped = cp.clamp(-1500, 1500);
-    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * clamped)) - 1.0);
-  }
-
-  /// Official Lichess per-move accuracy % from winning-chance loss.
-  static double _moveAccFromWinDrop(double winDrop) {
-    if (winDrop <= 0.0) return 100.0;
-    return (103.1668 * math.exp(-0.04354 * winDrop) - 3.1669).clamp(0.0, 100.0);
-  }
-
-  /// Lichess-style blended game accuracy (harmonic + arithmetic mean) so one blunder
-  /// in an equal game counts fairly vs tiny inaccuracies in a dead-won endgame.
-  static int _gameAccuracy(List<double> moveAccs) {
-    if (moveAccs.isEmpty) return 100;
-    double arith = 0.0;
-    double harmDenom = 0.0;
-    for (final a in moveAccs) {
-      final safe = a.clamp(1.0, 100.0);
-      arith += safe;
-      harmDenom += 1.0 / safe;
+    // 2. Already-decided winning position protection
+    final missedForcedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 650);
+    if (!missedForcedMate &&
+        playedWpAfter >= 82.0 &&
+        bestWp >= 86.0 &&
+        (cpAfter == null || cpAfter >= 400) &&
+        effLoss < 12.0) {
+      effLoss = math.min(effLoss, 3.5);
     }
-    arith /= moveAccs.length;
-    final harm = moveAccs.length / harmDenom;
-    return ((arith * 0.55 + harm * 0.45)).round().clamp(12, 100);
-  }
 
-  /// Empirically calibrated Chess.com-scale rating estimate from game accuracy %
-  /// (anchors from Flopper1-1/chess-analyzer accuracy.py).
-  static int _estimatedElo(int accuracy) {
-    const anchors = <(double, double)>[
-      (0, 100),
-      (40, 250),
-      (50, 400),
-      (60, 550),
-      (68, 700),
-      (75, 1050),
-      (80, 1300),
-      (85, 1600),
-      (90, 1950),
-      (93, 2200),
-      (95, 2400),
-      (97, 2625),
-      (99, 2825),
-      (100, 2950),
-    ];
-    final x = accuracy.toDouble().clamp(0.0, 100.0);
-    for (int i = 0; i < anchors.length - 1; i++) {
-      final (x0, y0) = anchors[i];
-      final (x1, y1) = anchors[i + 1];
-      if (x <= x1) {
-        final t = (x - x0) / math.max(1e-9, x1 - x0);
-        return (y0 + (y1 - y0) * t).round().clamp(100, 3000);
+    // 3. Allowing forced checkmate from playable position
+    if (cpAfter != null && cpAfter <= -9000 && bestWp >= 22.0 && (bestCp == null || bestCp > -8000)) {
+      return ReviewMoveType.blunder;
+    }
+
+    // 4. Miss
+    if (missedForcedMate && effLoss >= 3.5 && playedWpAfter >= 42.0) {
+      return ReviewMoveType.miss;
+    }
+    final oppGift = (bestWp - wpBefore) >= 12.0 && bestWp >= 72.0 && (bestCp == null || bestCp >= 175);
+    if (oppGift && effLoss >= 10.0 && (playedWpAfter >= wpBefore - 8.0 || playedWpAfter >= 32.0)) {
+      return ReviewMoveType.miss;
+    }
+    if (effLoss > 8.0 &&
+        effLoss <= 22.0 &&
+        playedWpAfter >= 30.0 &&
+        playedWpAfter < 60.0 &&
+        bestWp >= 72.0 &&
+        (bestCp == null || bestCp >= 175)) {
+      return ReviewMoveType.miss;
+    }
+
+    // 5. Blunder vs Mistake boundary
+    if (effLoss > blunThresh) {
+      final stillAheadMid = playedWpAfter >= 50.8 && (cpAfter == null || cpAfter >= 10) && !isEndgame && effLoss <= blunThresh + 8.0;
+      final alreadyWorseEvasion = inCheck && bestWp < 43.0 && effLoss <= blunThresh + 6.0;
+      final moderateConcession = effLoss <= blunThresh + 2.8 && playedWpAfter >= 20.0 && !sacrifice;
+      if (stillAheadMid || alreadyWorseEvasion || moderateConcession) {
+        return ReviewMoveType.mistake;
+      }
+      return ReviewMoveType.blunder;
+    }
+
+    // 6. Tricky (!?)
+    final trickyMaxLoss = playedWpAfter >= 22.0 ? 11.0 : 9.0;
+    if (isTricky &&
+        !isBest &&
+        !isRecapture &&
+        effLoss >= 1.2 &&
+        effLoss <= trickyMaxLoss &&
+        playedWpAfter >= 20.0 &&
+        playedWpAfter <= 84.0) {
+      return ReviewMoveType.tricky;
+    }
+
+    if (effLoss > mistThresh) return ReviewMoveType.mistake;
+
+    // 7. Inaccuracy
+    final oppMistakeCheck = (bestWp - wpBefore) >= 7.0 && givesCheck && effLoss >= 1.45;
+    if (effLoss > inaccThresh || oppMistakeCheck) return ReviewMoveType.inaccuracy;
+
+    // 8. Great Move (!)
+    if (isBest && !isRecapture && !isCheckmate && (bestCp == null || bestCp < 9000)) {
+      final onlyDrawingHold = playedWpAfter >= 38.0 &&
+          playedWpAfter < 52.0 &&
+          wpBefore <= 46.0 &&
+          secondWp != null &&
+          secondWp <= 22.0 &&
+          (bestWp - secondWp) >= 16.0;
+      if (onlyDrawingHold) return ReviewMoveType.great;
+
+      final onlyWinningMove = playedWpAfter >= 75.0 &&
+          secondWp != null &&
+          secondWp < 55.0 &&
+          (bestWp - secondWp) >= 20.0;
+      if (onlyWinningMove) return ReviewMoveType.great;
+
+      if (playedWpAfter >= 45.5 && playedWpAfter < 99.0 && secondWp != null) {
+        final onlyGoodMove = (bestWp - secondWp) >= 15.0 && bestWp <= 95.0 && wpBefore < 88.0;
+        final sharpConversion = (bestWp - secondWp) >= 11.5 && secondWp < 56.0 && bestWp >= 50.0 && bestWp <= 92.0 && wpBefore < 76.0;
+        if (onlyGoodMove || sharpConversion) return ReviewMoveType.great;
+        if (wpBefore < 62.0 && secondWp < 62.0) {
+          final punishedError = (bestWp - wpBefore) >= 11.0 && (bestWp - secondWp) >= 3.0;
+          final savedLost = wpBefore < 32.0 && (bestWp - wpBefore) >= 20.0 && playedWpAfter >= 48.0;
+          final escapedDanger = wpBefore < 44.0 && playedWpAfter >= 51.0 && (bestWp - secondWp) >= 3.0;
+          final criticalFollowup = prevCritical && !isCapture && (bestCp == null || bestCp >= 0) && (bestWp - secondWp) >= 3.0 && secondWp < 47.5;
+          if (punishedError || savedLost || escapedDanger || criticalFollowup) {
+            return ReviewMoveType.great;
+          }
+        }
       }
     }
-    return 2950;
+
+    // 9. Best / Excellent / Good
+    if (isBest) return ReviewMoveType.best;
+    if (effLoss <= excThresh) return ReviewMoveType.excellent;
+    return ReviewMoveType.good;
   }
 
-  /// Detect true underpromotion brilliance (avoids queen stalemate or gives unique knight check/mate).
+  // ---- Tactical Geometry Helpers ----
+
   static bool _isBrilliantUnderpromotion(Position before, NormalMove move) {
     if (move.promotion == null || move.promotion == Role.queen) return false;
     final after = before.play(move);
@@ -476,8 +806,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return false;
   }
 
-  /// True fork targets (inspired by Ofir-Kabel/chess-coach explain.py):
-  /// enemy king, piece worth more than attacker, or undefended non-pawn piece.
   static int _forkTargetCount(Position after, Square fromSq) {
     final attacker = after.board.pieceAt(fromSq);
     if (attacker == null) return 0;
@@ -487,16 +815,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final t = after.board.pieceAt(sq);
       if (t == null || t.color == attacker.color) continue;
       final defended = after.board.attacksTo(sq, t.color).squares.isNotEmpty;
-      if (t.role == Role.king ||
-          (t.role != Role.pawn && (_roleValue(t.role) > ownVal || !defended))) {
+      if (t.role == Role.king || (t.role != Role.pawn && (_roleValue(t.role) > ownVal || !defended))) {
         hits++;
       }
     }
     return hits;
   }
 
-  /// Return Tricky (!?) archetype ('mate_threat'|'sacrifice'|'fork'|'trap'|'')
-  /// following Flopper1-1/chess-analyzer classify.py geometry guards.
+  static bool _createsTacticalThreat(Position before, Position after, NormalMove move) {
+    if (after.isCheck) return true;
+    final piece = after.board.pieceAt(move.to);
+    if (piece == null) return false;
+    final opp = before.turn.opposite;
+    for (final sq in attacks(piece, move.to, after.board.occupied).squares) {
+      final target = after.board.pieceAt(sq);
+      if (target != null && target.color == opp && target.role != Role.pawn) {
+        final defended = after.board.attacksTo(sq, opp).squares.isNotEmpty;
+        if (!defended || _roleValue(target.role) > _roleValue(piece.role)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   static String _trickyArchetype(Position before, Position after, NormalMove move) {
     final mover = before.board.pieceAt(move.from);
     if (mover == null) return '';
@@ -517,7 +859,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return '';
   }
 
-  /// Chess principle tag & 1-line lesson (adapted from Ofir-Kabel/chess-coach PRINCIPLES).
   static (String, String) _principleForPly({
     required Position before,
     required Position after,
@@ -532,106 +873,99 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final attacked = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     final defended = after.board.attacksTo(move.to, before.turn).squares.isNotEmpty;
     final pieceCount = before.board.occupied.squares.length;
-
     if (dropCp >= 9000 || (type == ReviewMoveType.blunder && after.isCheckmate)) {
       return ('King safety', 'Check every opponent forcing move before letting go of a piece.');
     }
+    if (type == ReviewMoveType.forced) {
+      return ('Only legal move', 'The position gave you no other legal reply.');
+    }
     if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
       if (attacked && !defended && mover != null && mover.role != Role.pawn) {
-        return ('Blunder check', 'Before every move, ask: can this piece be taken for free?');
+        return ('Free pieces', 'Before moving, check if any piece is left undefended.');
       }
       if (victim != null) {
-        return ('Count the exchange', 'Count total attackers vs defenders before trading material.');
+        return ('Count attackers', 'Count attackers versus defenders before trading.');
       }
       if (plyIndex < 16) {
-        return ('Opening principles', 'Develop knights and bishops, control the center, and castle early.');
+        return ('Opening principles', 'Develop knights and bishops, control the center, castle early.');
       }
       if (pieceCount <= 12) {
-        return ('Endgame technique', 'In the endgame activate your king and support passed pawns.');
+        return ('Endgame technique', 'Activate your king and push passed pawns.');
       }
-      return ('What does my opponent want?', 'After each opponent move, spot threats before launching your own plan.');
+      return ('Spot threats', 'After every opponent move, ask what it threatens.');
     }
     if (type == ReviewMoveType.miss) {
-      return ('Checks, captures, threats', 'Scan forcing checks, captures, and threats first on every turn.');
+      return ('Forcing moves', 'Scan checks, captures, and threats first every turn.');
     }
     if (type == ReviewMoveType.brilliant || type == ReviewMoveType.great) {
-      return ('Tactical vision', 'Forcing sacrifices and active checks often win on the spot.');
+      return ('Tactical vision', 'Forcing sacrifices and active checks win fast.');
     }
     if (type == ReviewMoveType.tricky) {
-      return ('Practical pressure', 'Posing tough threats forces the opponent to defend accurately.');
+      return ('Practical pressure', 'Posing tough threats tests your opponent\'s defense.');
     }
     if (_forkTargetCount(after, move.to) >= 2) {
-      return ('Look for double attacks', 'Attacking two high-value targets at once usually wins material.');
+      return ('Forks', 'Attacking two high-value targets at once wins material.');
     }
     if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
-      return ('Castle early', 'King tucked safely behind pawns and rook brought into play.');
+      return ('Castle early', 'King safe behind pawns and rook enters the fight.');
     }
     if (plyIndex < 16) {
-      return ('Opening principles', 'Build central harmony and develop pieces smoothly.');
+      return ('Opening principles', 'Develop harmoniously and fight for central squares.');
     }
     if (pieceCount <= 12) {
-      return ('Endgame technique', 'Keep your king active and coordinate pieces around passed pawns.');
+      return ('Endgame technique', 'Keep your king active and coordinate around passed pawns.');
     }
-    return ('Improve your worst piece', 'When there is no tactic, upgrade your least active piece.');
+    return ('Piece activity', 'Improve your least active piece when no tactic exists.');
   }
 
+  /// Color-coded arrows matching the uploaded Chess.com video:
+  /// - Orange for attacking/tactical threat lines
+  /// - Green for Best / forced suggestion arrow
+  /// - Blue for alternative/developing candidate
   Set<Shape> _buildHighlights({
     required Position before,
     required Position after,
     required NormalMove move,
     required NormalMove? bestMove,
+    required NormalMove? secondMove,
     required ReviewMoveType type,
   }) {
     final shapes = <Shape>{};
-    final movedNow = after.board.pieceAt(move.to);
-    final mySide = before.turn;
-    final oppSide = mySide.opposite;
-
-    if (type == ReviewMoveType.blunder ||
-        type == ReviewMoveType.mistake ||
-        type == ReviewMoveType.miss ||
-        type == ReviewMoveType.inaccuracy) {
+    if (_showBadges) {
       shapes.add(Circle(color: type.color, orig: move.to));
-      if (_showGreenArrow &&
-          bestMove != null &&
-          (bestMove.from != move.from || bestMove.to != move.to)) {
-        shapes.add(Arrow(color: ShapeColor.green.color, orig: bestMove.from, dest: bestMove.to));
+    }
+    if (type == ReviewMoveType.mistake ||
+        type == ReviewMoveType.blunder ||
+        type == ReviewMoveType.miss ||
+        type == ReviewMoveType.inaccuracy ||
+        type == ReviewMoveType.forced) {
+      if (_showGreenArrow && bestMove != null) {
+        shapes.add(Arrow(color: const Color(0xFF81B64C), orig: bestMove.from, dest: bestMove.to));
+      }
+      if (type == ReviewMoveType.inaccuracy && secondMove != null && secondMove != bestMove) {
+        shapes.add(Arrow(color: const Color(0xFF3E92CC), orig: secondMove.from, dest: secondMove.to));
       }
       return shapes;
     }
 
-    if (movedNow != null) {
-      int added = 0;
-      for (final sq in attacks(movedNow, move.to, after.board.occupied).squares) {
-        final f = _fileOf(sq);
-        final r = _rankOf(sq);
-        final target = after.board.pieceAt(sq);
-        if (target != null && target.color == oppSide) {
-          shapes.add(Circle(color: ShapeColor.yellow.color, orig: sq));
-          added++;
-        } else if (f >= 2 && f <= 5 && r >= 2 && r <= 5 && added < 3) {
-          shapes.add(Circle(color: ShapeColor.green.color, orig: sq));
-          added++;
+    final piece = after.board.pieceAt(move.to);
+    if (piece != null) {
+      final opp = before.turn.opposite;
+      int orangeCount = 0;
+      for (final sq in attacks(piece, move.to, after.board.occupied).squares) {
+        final t = after.board.pieceAt(sq);
+        if (t != null && t.color == opp && (t.role == Role.king || t.role == Role.queen || t.role == Role.rook)) {
+          if (orangeCount < 2) {
+            shapes.add(Arrow(color: const Color(0xFFF5A623), orig: move.to, dest: sq));
+            orangeCount++;
+          }
         }
-        if (added >= 4) break;
-      }
-    }
-
-    for (final sq in Square.values) {
-      final ally = before.board.pieceAt(sq);
-      if (ally == null || ally.color != mySide || ally.role == Role.king || sq == move.from) continue;
-      final attackedBefore = before.board.attacksTo(sq, oppSide).squares.isNotEmpty;
-      final defendedBefore = before.board.attacksTo(sq, mySide).squares.isNotEmpty;
-      final defendedAfter = after.board.attacksTo(sq, mySide).squares.isNotEmpty;
-      if (attackedBefore && !defendedBefore && defendedAfter) {
-        shapes.add(Arrow(color: ShapeColor.blue.color, orig: move.to, dest: sq));
-        break;
       }
     }
     return shapes;
   }
 
-  static String _friendlyExplanation({
+  String _friendlyExplanation({
     required Position before,
     required Position after,
     required NormalMove move,
@@ -642,68 +976,81 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }) {
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
-    final mySide = before.turn;
-    final oppSide = mySide.opposite;
-    final isCastling = mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() == 2;
-    final isAttacked = after.board.attacksTo(move.to, oppSide).squares.isNotEmpty;
-    final isDefended = after.board.attacksTo(move.to, mySide).squares.isNotEmpty;
-
-    if (after.isCheckmate) return 'Checkmate with $san! A clean, clinical finish.';
-    if (type == ReviewMoveType.book) return '$san is trusted opening theory — keeps your setup harmonious and active.';
+    final opp = before.turn.opposite;
+    final isAttacked = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
+    final isDefended = after.board.attacksTo(move.to, before.turn).squares.isNotEmpty;
+    if (after.isCheckmate) return 'Checkmate! $san finishes the game immediately.';
+    if (type == ReviewMoveType.forced) return 'There was only one legal move here — $san is forced.';
+    if (type == ReviewMoveType.book) return '$san follows solid opening theory and keeps your position harmonious.';
     if (type == ReviewMoveType.brilliant) {
-      return 'Brilliant!! $san is a bold tactical sacrifice that breaks the position open and seizes the initiative.';
+      return victim != null
+          ? 'Brilliant sacrifice! $san breaks open the position and leaves Black scrambling.'
+          : 'Brilliant! $san offers material for a decisive attack or forced win.';
     }
     if (type == ReviewMoveType.great) {
-      return 'Great find! $san discovers a sharp, crucial idea right at a turning point.';
+      return 'Great find! $san was the only critical move keeping full control.';
     }
     if (type == ReviewMoveType.tricky) {
-      return 'Tricky move! $san isn\'t the engine\'s quietest choice, yet it sets a nasty practical threat that is tough to defend over the board.';
+      return 'Tricky move! $san sets a sharp threat that is tough to handle over the board.';
     }
     if (type == ReviewMoveType.miss) {
-      return 'A missed chance — the opponent slipped, and the green arrow (${bestSan ?? "stronger line"}) kept the winning pressure.';
+      return 'Missed opportunity! Tap Show or follow the green arrow (${bestSan ?? "stronger line"}).';
     }
     if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
       if (isAttacked && !isDefended && mover != null && mover.role != Role.pawn) {
-        return 'Heads-up: $san leaves your ${_roleName(mover.role)} undefended on ${move.to.name}. Follow the green arrow (${bestSan ?? "safer move"}).';
+        return '$san leaves your ${_roleName(mover.role)} hanging on ${move.to.name}. ${bestSan != null ? "Best was $bestSan." : ""}';
       }
       final pawns = (dropCp / 100.0).toStringAsFixed(1);
-      return '$san drops about $pawns pawns of advantage. The green arrow highlights the stronger idea (${bestSan ?? "active defense"}).';
+      return '$san drops about $pawns pawns. ${bestSan != null ? "$bestSan was much stronger." : "Look for active defense."}';
     }
     if (type == ReviewMoveType.inaccuracy) {
-      return '$san is playable, though the green arrow (${bestSan ?? "tighter square"}) kept firmer control.';
+      return '$san is playable, though ${bestSan ?? "another square"} kept tighter control.';
     }
-    if (isCastling) return 'Smart castling! King tucked away safely and the rook enters the game.';
-    if (victim != null) return '$san wins the ${_roleName(victim.role)} on ${move.to.name} cleanly.';
-    if (after.isCheck) return '$san checks the king and takes the initiative.';
-    if (mover?.role == Role.knight || mover?.role == Role.bishop) {
-      return 'Great development — $san controls key central squares highlighted on the board.';
+    if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
+      return 'Smart castling — king tucked away and rook ready to join.';
     }
-    return '$san maintains strong coordination and controls the highlighted squares.';
+    if (after.isCheck) return '$san delivers check and keeps the initiative.';
+    if (victim != null) return '$san captures the ${_roleName(victim.role)} on ${move.to.name}.';
+    return '$san keeps your pieces coordinated and controls key squares.';
   }
 
-  Future<void> _runAccurateReview() async {
+  List<String> _pvToSan(Position start, List<NormalMove> pv) {
+    final out = <String>[];
+    Position p = start;
+    for (final mv in pv) {
+      if (!p.isLegal(mv)) break;
+      final res = p.makeSan(mv);
+      out.add(res.$2);
+      p = res.$1;
+    }
+    return out;
+  }
+
+  // ---- Main Fast Single-Pass Stockfish Review Pipeline ----
+
+  Future<void> _runFastStockfishReview() async {
     final openingService = ref.read(openingServiceProvider);
-    final result = <_ReviewPly>[];
+    final total = math.min(widget.sanMoves.length, 90);
+
+    // Pre-parse all moves cleanly so we can run 1 Stockfish search per ply!
+    final beforePositions = <Position>[];
+    final afterPositions = <Position>[];
+    final parsedMoves = <NormalMove>[];
+    final sans = <String>[];
+    final uciHistory = <UCIMove>[];
+    final inBookFlags = <bool>[];
+    final openingLabels = <String>[];
+
     Position pos = Chess.initial;
     String curOpening = widget.openingName;
-    final whiteMoveAccs = <double>[];
-    final blackMoveAccs = <double>[];
-    final wOpen = <double>[], wMid = <double>[], wEnd = <double>[];
-    final bOpen = <double>[], bMid = <double>[], bEnd = <double>[];
-    ReviewMoveType prevType = ReviewMoveType.good;
 
-    final total = math.min(widget.sanMoves.length, 90);
     for (int i = 0; i < total; i++) {
-      final rawSan = widget.sanMoves[i];
-      final parsed = pos.parseSan(rawSan);
+      final parsed = pos.parseSan(widget.sanMoves[i]);
       if (parsed is! NormalMove || !pos.isLegal(parsed)) break;
-
       final played = pos.makeSan(parsed);
       final after = played.$1;
-      final san = played.$2;
-
       bool inBook = false;
-      if (i < 16) {
+      if (i < 18) {
         try {
           final hit = await openingService.fetchFromFen(after.fen);
           if (hit != null) {
@@ -712,123 +1059,278 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           }
         } catch (_) {}
       }
+      beforePositions.add(pos);
+      afterPositions.add(after);
+      parsedMoves.add(parsed);
+      sans.add(played.$2);
+      uciHistory.add(parsed.uci);
+      inBookFlags.add(inBook);
+      openingLabels.add(curOpening);
+      pos = after;
+    }
 
-      final (bestMv, bestScoreForMover) = inBook ? (parsed, 0) : _bestMoveFor(pos);
-      final playedEvalForMover = inBook
-          ? (pos.turn == Side.white ? _evaluate(after) : -_evaluate(after))
-          : -_negamax(after, 1, -40000, 40000);
-      final drop = inBook ? 0 : math.max(0, bestScoreForMover - playedEvalForMover);
-      final winBefore = _winPct(bestScoreForMover);
-      final winAfter = _winPct(playedEvalForMover);
-      final winDrop = inBook ? 0.0 : math.max(0.0, winBefore - winAfter);
-      final sameBest = bestMv != null &&
-          bestMv.from == parsed.from &&
-          bestMv.to == parsed.to &&
-          bestMv.promotion == parsed.promotion;
+    final n = parsedMoves.length;
+    if (n == 0) {
+      if (!mounted) return;
+      setState(() {
+        _analyzing = false;
+        _showSummary = true;
+      });
+      return;
+    }
 
-      final mover = pos.board.pieceAt(parsed.from);
-      final victim = pos.board.pieceAt(parsed.to);
-      final isSac = mover != null &&
-          mover.role != Role.pawn &&
-          (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role));
-      final enemyTakes = after.board.attacksTo(parsed.to, pos.turn.opposite).squares.isNotEmpty;
-      final trickyTag = (!inBook && !sameBest) ? _trickyArchetype(pos, after, parsed) : '';
-      final trickyThreat = trickyTag.isNotEmpty;
-      final brilliantUnder = !inBook && winDrop <= 2.5 && _isBrilliantUnderpromotion(pos, parsed);
-      final notAlreadyCrushing = bestScoreForMover < 850 && bestScoreForMover > -450;
+    // Attempt to acquire bundled native Stockfish NNUE (or user's downloaded latest NNUE).
+    Engine? sfEngine;
+    ProviderSubscription<AsyncValue<Engine>>? engineSub;
+    try {
+      EngineSpec spec = const StockfishSpec.light();
+      try {
+        final nnueSvc = ref.read(stockfishNnueServiceProvider);
+        if (await nnueSvc.checkNNUEFile()) {
+          spec = StockfishSpec.latest(nnuePath: nnueSvc.nnueFile.path);
+        }
+      } catch (_) {}
+      engineSub = ref.listenManual(engineProvider(spec), (_, _) {});
+      sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 6));
+      _usedStockfish = !sfEngine.isDead;
+      if (mounted) {
+        setState(() => _engineLabel = spec is StockfishSpec && spec.nnuePath != null
+            ? 'Stockfish NNUE'
+            : 'Stockfish Light');
+      }
+    } catch (_) {
+      sfEngine = null;
+      _usedStockfish = false;
+      if (mounted) setState(() => _engineLabel = 'Fast Local Engine');
+    }
 
-      ReviewMoveType type;
-      if (inBook) {
-        type = ReviewMoveType.book;
-      } else if (brilliantUnder || (winDrop <= 1.2 && sameBest && isSac && enemyTakes && notAlreadyCrushing)) {
-        type = ReviewMoveType.brilliant;
-      } else if (winDrop <= 1.5 && sameBest && (after.isCheck || victim != null)) {
-        type = ReviewMoveType.great;
-      } else if (winDrop <= 2.0 && sameBest) {
-        type = ReviewMoveType.best;
-      } else if (winDrop >= 2.2 && winDrop <= 10.5 && trickyThreat) {
-        // Chess.com's new "Tricky" (!?) move classification!
-        type = ReviewMoveType.tricky;
-      } else if (winDrop <= 3.0) {
-        type = ReviewMoveType.excellent;
-      } else if (winDrop <= 6.0) {
-        type = ReviewMoveType.good;
-      } else if ((prevType == ReviewMoveType.blunder || prevType == ReviewMoveType.mistake) && winDrop >= 11.0) {
-        type = ReviewMoveType.miss;
-      } else if (winDrop <= 10.0) {
-        type = ReviewMoveType.inaccuracy;
-      } else if (winDrop <= 19.0) {
-        type = ReviewMoveType.mistake;
-      } else {
-        type = ReviewMoveType.blunder;
+    final gameToken = Object();
+    // Adaptive movetime for blazing-fast total review (~2-4 seconds for a full game!)
+    final movetimeMs = n > 56 ? 55 : (n > 34 ? 70 : 95);
+    final movetime = Duration(milliseconds: movetimeMs);
+
+    // Single pass: evaluate position before ply i (0..n), skipping book & forced single-legal positions!
+    final evals = List<_EvalResult?>.filled(n + 1, null);
+    try {
+      for (int i = 0; i < n; i++) {
+        if (!mounted) return;
+        final legalCount = _totalLegalMoves(beforePositions[i]);
+        final skipSearch = inBookFlags[i] || legalCount <= 1;
+        if (!skipSearch) {
+          if (sfEngine != null && !sfEngine.isDead) {
+            evals[i] = await _searchWithStockfish(
+              engine: sfEngine,
+              uciMoves: i == 0 ? const [] : uciHistory.sublist(0, i),
+              movetime: movetime,
+              gameToken: gameToken,
+            );
+          } else {
+            evals[i] = _fallbackEvalPosition(beforePositions[i]);
+          }
+        } else {
+          // Still seed book/forced with fast static eval so Eval Graph is smooth.
+          final st = beforePositions[i].turn == Side.white
+              ? _evaluateStatic(beforePositions[i])
+              : -_evaluateStatic(beforePositions[i]);
+          evals[i] = _EvalResult(
+            bestMove: parsedMoves[i],
+            bestCp: st,
+            pv: [parsedMoves[i]],
+          );
+        }
+        if (i % 2 == 0 || i == n - 1) {
+          if (!mounted) return;
+          setState(() => _progress = (i + 1) / (n + 1));
+          await Future<void>.delayed(Duration.zero);
+        }
       }
 
-      final bestSan = (!inBook && bestMv != null) ? pos.makeSan(bestMv).$2 : null;
-      // Use searched evaluation (with quiescence) so hanging pieces never lie on the eval bar!
-      final evalWhite = pos.turn == Side.white ? playedEvalForMover : -playedEvalForMover;
+      // Final position evaluation
+      if (mounted) {
+        final finalPos = afterPositions.last;
+        if (finalPos.isCheckmate) {
+          evals[n] = const _EvalResult(bestMove: null, bestCp: -10000, mate: 0);
+        } else if (finalPos.isStalemate || finalPos.isInsufficientMaterial) {
+          evals[n] = const _EvalResult(bestMove: null, bestCp: 0);
+        } else if (sfEngine != null && !sfEngine.isDead) {
+          evals[n] = await _searchWithStockfish(
+            engine: sfEngine,
+            uciMoves: uciHistory,
+            movetime: movetime,
+            gameToken: gameToken,
+          );
+        } else {
+          evals[n] = _fallbackEvalPosition(finalPos);
+        }
+      }
+    } finally {
+      try {
+        sfEngine?.stop();
+      } catch (_) {}
+      engineSub?.close();
+    }
+
+    if (!mounted) return;
+
+    // Build classified _ReviewPly list using single-pass reused evals
+    final result = <_ReviewPly>[];
+    final whiteMoveScores = <double>[];
+    final blackMoveScores = <double>[];
+    final wOpen = <double>[], wMid = <double>[], wEnd = <double>[];
+    final bOpen = <double>[], bMid = <double>[], bEnd = <double>[];
+    bool prevCritical = false;
+    Square? prevCaptureSq;
+
+    for (int i = 0; i < n; i++) {
+      final before = beforePositions[i];
+      final after = afterPositions[i];
+      final mv = parsedMoves[i];
+      final san = sans[i];
+      final inBook = inBookFlags[i];
+      final legalCount = _totalLegalMoves(before);
+      final isForced = !inBook && legalCount == 1;
+
+      final eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
+      final eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
+
+      final bestCp = eBefore.bestCp;
+      final secondCp = eBefore.secondCp;
+      final playedCp = after.isCheckmate ? 10000 : -eAfterOpp.bestCp;
+      final mateForMover = after.isCheckmate ? 0 : (eAfterOpp.mate != null ? -eAfterOpp.mate! : null);
+
+      final wpBeforePrev = i > 0 && evals[i - 1] != null
+          ? _expectedPointsPct(-(evals[i - 1]!.bestCp))
+          : _expectedPointsPct(bestCp);
+      final bestWp = _expectedPointsPct(bestCp);
+      final playedWpAfter = _expectedPointsPct(playedCp);
+      final secondWp = secondCp != null ? _expectedPointsPct(secondCp) : null;
+      final loss = inBook || isForced ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
+      final dropCp = inBook || isForced ? 0 : math.max(0, bestCp - playedCp);
+
+      final isBest = (eBefore.bestMove != null &&
+              eBefore.bestMove!.from == mv.from &&
+              eBefore.bestMove!.to == mv.to &&
+              eBefore.bestMove!.promotion == mv.promotion) ||
+          after.isCheckmate ||
+          (loss <= 0.15 && !inBook);
+
+      final mover = before.board.pieceAt(mv.from);
+      final victim = before.board.pieceAt(mv.to);
+      final isCapture = victim != null;
+      final isRecapture = isCapture && prevCaptureSq == mv.to;
+      final isSac = mover != null &&
+          mover.role != Role.pawn &&
+          (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role)) &&
+          after.board.attacksTo(mv.to, before.turn.opposite).squares.isNotEmpty;
+      final trickyTag = (!inBook && !isForced && !isBest) ? _trickyArchetype(before, after, mv) : '';
+      final isEndgame = before.board.occupied.squares.length <= 12 || i >= 52;
+      final isOpening = i < 16 && !isEndgame;
+
+      final type = _classifyModern(
+        loss: loss,
+        isBest: isBest,
+        playedWpAfter: playedWpAfter,
+        bestWp: bestWp,
+        secondWp: secondWp,
+        sacrifice: isSac,
+        wpBefore: wpBeforePrev,
+        underpromoBrilliant: _isBrilliantUnderpromotion(before, mv),
+        isBook: inBook,
+        isForced: isForced,
+        cpBefore: i > 0 ? -(evals[i - 1]?.bestCp ?? 0) : 0,
+        cpAfter: playedCp,
+        bestCp: bestCp,
+        secondCp: secondCp,
+        isRecapture: isRecapture,
+        inCheck: before.isCheck,
+        givesCheck: after.isCheck,
+        isEndgame: isEndgame,
+        isCapture: isCapture,
+        isCheckmate: after.isCheckmate,
+        isTricky: trickyTag.isNotEmpty,
+        matDiffBefore: _materialDiff(before, before.turn),
+        prevCritical: prevCritical,
+      );
+
+      final bestMv = inBook ? null : eBefore.bestMove;
+      final bestSan = (bestMv != null && before.isLegal(bestMv)) ? before.makeSan(bestMv).$2 : null;
+      final pvMoves = eBefore.pv.isNotEmpty ? eBefore.pv : (bestMv != null ? [bestMv] : <NormalMove>[]);
+      final pvSan = _pvToSan(before, pvMoves);
+      final evalWhite = before.turn == Side.white ? playedCp : -playedCp;
+      final mateWhite = mateForMover == null
+          ? null
+          : (before.turn == Side.white ? mateForMover : -mateForMover);
+
       final highlights = _buildHighlights(
-        before: pos,
+        before: before,
         after: after,
-        move: parsed,
+        move: mv,
         bestMove: bestMv,
+        secondMove: null,
         type: type,
       );
       final explanation = _friendlyExplanation(
-        before: pos,
+        before: before,
         after: after,
-        move: parsed,
+        move: mv,
         san: san,
         type: type,
         bestSan: bestSan,
-        dropCp: drop,
+        dropCp: dropCp,
       );
 
-      final mvAcc = inBook ? 100.0 : _moveAccFromWinDrop(winDrop);
-      final isEndgame = pos.board.occupied.squares.length <= 12 || i >= 52;
-      final isOpening = i < 16 && !isEndgame;
-      if (!inBook) {
-        if (pos.turn == Side.white) {
-          whiteMoveAccs.add(mvAcc);
-          if (isOpening) {
-            wOpen.add(mvAcc);
-          } else if (isEndgame) {
-            wEnd.add(mvAcc);
-          } else {
-            wMid.add(mvAcc);
-          }
+      final mvAcc = _rawMoveAccuracy(
+        loss,
+        epBefore: bestWp,
+        epAfter: playedWpAfter,
+        isBook: inBook || isForced,
+      );
+      if (before.turn == Side.white) {
+        whiteMoveScores.add(mvAcc);
+        if (isOpening) {
+          wOpen.add(mvAcc);
+        } else if (isEndgame) {
+          wEnd.add(mvAcc);
         } else {
-          blackMoveAccs.add(mvAcc);
-          if (isOpening) {
-            bOpen.add(mvAcc);
-          } else if (isEndgame) {
-            bEnd.add(mvAcc);
-          } else {
-            bMid.add(mvAcc);
-          }
+          wMid.add(mvAcc);
+        }
+      } else {
+        blackMoveScores.add(mvAcc);
+        if (isOpening) {
+          bOpen.add(mvAcc);
+        } else if (isEndgame) {
+          bEnd.add(mvAcc);
+        } else {
+          bMid.add(mvAcc);
         }
       }
+
       final principlePair = _principleForPly(
-        before: pos,
+        before: before,
         after: after,
-        move: parsed,
+        move: mv,
         type: type,
         plyIndex: i,
-        dropCp: drop,
+        dropCp: dropCp,
       );
 
       result.add(
         _ReviewPly(
           plyIndex: i,
-          before: pos,
+          before: before,
           after: after,
-          move: parsed,
+          move: mv,
           san: san,
           type: type,
           evalWhiteCp: evalWhite,
+          mateWhite: mateWhite,
           bestMove: bestMv,
           bestSan: bestSan,
-          dropCp: drop,
-          openingLabel: curOpening,
+          secondMove: null,
+          pvMoves: pvMoves,
+          pvSan: pvSan,
+          dropCp: dropCp,
+          openingLabel: openingLabels[i],
           explanation: explanation,
           highlights: highlights,
           moveAcc: mvAcc,
@@ -837,49 +1339,66 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           trickyTag: trickyTag,
         ),
       );
-      prevType = type;
-      pos = after;
 
-      if (i % 3 == 0) {
-        if (!mounted) return;
-        setState(() => _progress = (i + 1) / math.max(1, total));
-        await Future<void>.delayed(Duration.zero);
-      }
+      prevCritical = type == ReviewMoveType.great ||
+          type == ReviewMoveType.brilliant ||
+          type == ReviewMoveType.mistake ||
+          type == ReviewMoveType.blunder;
+      prevCaptureSq = isCapture ? mv.to : null;
     }
 
     if (!mounted) return;
+    final wAcc = _gameAccuracyDouble(whiteMoveScores);
+    final bAcc = _gameAccuracyDouble(blackMoveScores);
     setState(() {
       _plies = result;
       _analyzing = false;
+      _progress = 1.0;
+      _showSummary = true;
       _cursor = result.isEmpty ? -1 : 0;
-      _whiteAccuracy = _gameAccuracy(whiteMoveAccs);
-      _blackAccuracy = _gameAccuracy(blackMoveAccs);
-      _whiteElo = _estimatedElo(_whiteAccuracy);
-      _blackElo = _estimatedElo(_blackAccuracy);
-      _wOpenAcc = _gameAccuracy(wOpen);
-      _wMidAcc = _gameAccuracy(wMid);
-      _wEndAcc = _gameAccuracy(wEnd);
-      _bOpenAcc = _gameAccuracy(bOpen);
-      _bMidAcc = _gameAccuracy(bMid);
-      _bEndAcc = _gameAccuracy(bEnd);
+      _whiteAccuracy = wAcc;
+      _blackAccuracy = bAcc;
+      _whiteElo = _estimatedElo(wAcc);
+      _blackElo = _estimatedElo(bAcc);
+      _wOpenAcc = _gameAccuracyDouble(wOpen).round();
+      _wMidAcc = _gameAccuracyDouble(wMid).round();
+      _wEndAcc = _gameAccuracyDouble(wEnd).round();
+      _bOpenAcc = _gameAccuracyDouble(bOpen).round();
+      _bMidAcc = _gameAccuracyDouble(bMid).round();
+      _bEndAcc = _gameAccuracyDouble(bEnd).round();
       _mistakesSaved = false;
     });
     _syncBoard(playSound: false);
-    _triggerBadgeAnimation();
-  }
-
-  void _triggerBadgeAnimation() {
-    _badgeAnim.forward(from: 0);
-    final ply = _activePly;
-    if (ply != null && ply.type.isCelebration) {
-      _pulseAnim.forward(from: 0);
-    } else {
-      _pulseAnim.reset();
+    if (_voiceOn && result.isNotEmpty) {
+      VoiceCoach.speak(_summaryCoachLine(), force: false, interrupt: true);
     }
   }
 
+  String _summaryCoachLine() {
+    final userBril = _countType(widget.userSide, ReviewMoveType.brilliant);
+    final userGreat = _countType(widget.userSide, ReviewMoveType.great);
+    final userBlun = _countType(widget.userSide, ReviewMoveType.blunder);
+    if (userBril > 0) {
+      return 'Amazing! You found $userBril brilliant move${userBril == 1 ? "" : "s"} in this game. Let\'s review the key moments.';
+    }
+    if (userGreat > 0 && userBlun == 0) {
+      return 'Strong game! You played cleanly with $userGreat great move${userGreat == 1 ? "" : "s"}. Tap Start Review to inspect every turn.';
+    }
+    if (userBlun > 0) {
+      return 'Nice fight! I spotted $userBlun key blunder${userBlun == 1 ? "" : "s"} we can turn into wins. Let\'s step through them.';
+    }
+    return 'Solid game! Tap Start Review to walk through every move with Stockfish analysis.';
+  }
+
+  // ---- Navigation, Show Line (PV Playback), Retry & Animations ----
+
   _ReviewPly? get _activePly => (_cursor >= 0 && _cursor < _plies.length) ? _plies[_cursor] : null;
-  Position get _activePos => _activePly?.after ?? Chess.initial;
+  Position get _activePos {
+    if (_showingLine && _showStep >= 0 && _showStep < _showPositions.length) {
+      return _showPositions[_showStep];
+    }
+    return _activePly?.after ?? Chess.initial;
+  }
 
   void _syncBoard({bool playSound = true}) {
     final prefs = ref.read(boardPreferencesProvider);
@@ -888,7 +1407,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         ? (ply.before.turn == Side.white ? PlayerSide.white : PlayerSide.black)
         : PlayerSide.none;
     final pos = _retryMode && ply != null ? ply.before : _activePos;
-    final last = _retryMode ? null : ply?.move;
+    final last = _retryMode
+        ? null
+        : (_showingLine && _showStep > 0 && _showStep - 1 < _showMoves.length
+            ? _showMoves[_showStep - 1]
+            : ply?.move);
     final data = buildGameData(
       fen: pos.fen,
       variant: Variant.standard,
@@ -903,13 +1426,85 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     } else {
       _controller!.updatePosition(data, resetPremove: true);
     }
-    if (playSound && ply != null && !_retryMode) {
+    if (playSound && ply != null && !_retryMode && !_showingLine) {
       ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(ply.san, ply.move));
     }
     if (mounted) setState(() {});
   }
 
+  void _stopShowLine({bool sync = true}) {
+    _showTimer?.cancel();
+    if (!_showingLine) return;
+    setState(() {
+      _showingLine = false;
+      _showStep = 0;
+      _showPositions = const [];
+      _showMoves = const [];
+      _showSans = const [];
+    });
+    if (sync) _syncBoard(playSound: false);
+  }
+
+  void _startShowLine() {
+    final ply = _activePly;
+    if (ply == null) return;
+    final moves = ply.pvMoves.isNotEmpty
+        ? ply.pvMoves
+        : (ply.bestMove != null ? [ply.bestMove!] : <NormalMove>[]);
+    if (moves.isEmpty) return;
+
+    final positions = <Position>[ply.before];
+    final validMoves = <NormalMove>[];
+    final validSans = <String>[];
+    Position cur = ply.before;
+    for (final m in moves.take(6)) {
+      if (!cur.isLegal(m)) break;
+      final res = cur.makeSan(m);
+      validMoves.add(m);
+      validSans.add(res.$2);
+      positions.add(res.$1);
+      cur = res.$1;
+    }
+    if (validMoves.isEmpty) return;
+
+    setState(() {
+      _retryMode = false;
+      _retryFeedback = '';
+      _showingLine = true;
+      _showStep = 0;
+      _showPositions = positions;
+      _showMoves = validMoves;
+      _showSans = validSans;
+    });
+    _syncBoard(playSound: false);
+
+    _showTimer?.cancel();
+    _showTimer = Timer.periodic(const Duration(milliseconds: 950), (t) {
+      if (!mounted || !_showingLine) {
+        t.cancel();
+        return;
+      }
+      if (_showStep >= _showMoves.length) {
+        t.cancel();
+        return;
+      }
+      setState(() => _showStep += 1);
+      final mv = _showMoves[_showStep - 1];
+      ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(_showSans[_showStep - 1], mv));
+      _syncBoard(playSound: false);
+    });
+  }
+
+  void _startReviewFromSummary() {
+    VoiceCoach.stop();
+    setState(() => _showSummary = false);
+    if (_plies.isNotEmpty) {
+      _goTo(0, speak: _voiceOn);
+    }
+  }
+
   void _goTo(int nextCursor, {bool speak = false}) {
+    _stopShowLine(sync: false);
     final clamped = nextCursor.clamp(-1, _plies.length - 1);
     setState(() {
       _cursor = clamped;
@@ -918,29 +1513,36 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     });
     _syncBoard(playSound: clamped >= 0);
     _triggerBadgeAnimation();
+    _scrollStripTo(clamped);
     final ply = _activePly;
     if ((speak || _voiceOn) && ply != null) {
-      VoiceCoach.speak(ply.explanation, force: true, interrupt: true);
+      VoiceCoach.speak('${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}', force: true, interrupt: true);
     }
   }
 
-  void _toggleAutoPlay() {
-    if (_autoPlaying) {
-      _autoTimer?.cancel();
-      setState(() => _autoPlaying = false);
-      return;
+  void _scrollStripTo(int plyIndex) {
+    if (!_stripScroll.hasClients || plyIndex < 0) return;
+    final target = (plyIndex * 74.0 - 90.0).clamp(0.0, _stripScroll.position.maxScrollExtent);
+    _stripScroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _triggerBadgeAnimation() {
+    _badgeAnim.forward(from: 0);
+    final ply = _activePly;
+    if (ply != null && ply.type.isCelebration) {
+      _pulseAnim.forward(from: 0);
+    } else {
+      _pulseAnim.reset();
     }
-    if (_cursor >= _plies.length - 1) _goTo(-1);
-    setState(() => _autoPlaying = true);
-    _autoTimer = Timer.periodic(const Duration(milliseconds: 1450), (_) {
-      if (!mounted || !_autoPlaying) return;
-      if (_cursor >= _plies.length - 1) {
-        _autoTimer?.cancel();
-        setState(() => _autoPlaying = false);
-        return;
-      }
-      _goTo(_cursor + 1);
-    });
+    if (ply != null && ply.type.showPillLabel) {
+      _pillAnim.forward(from: 0);
+    } else {
+      _pillAnim.reset();
+    }
   }
 
   void _onRetryMove(Move rawMove) {
@@ -962,30 +1564,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       ref.read(soundServiceProvider).play(Sound.confirmation);
       setState(() {
         _retryMode = false;
-        _retryFeedback = 'Spot on! ${ply.bestSan ?? "That"} was the strongest move.';
+        _retryFeedback = 'Spot on! ${ply.bestSan ?? "That"} was the best move.';
       });
       _syncBoard(playSound: false);
       if (_voiceOn) VoiceCoach.speak(_retryFeedback, force: true, interrupt: true);
     } else {
       ref.read(soundServiceProvider).play(Sound.error);
       setState(() {
-        _retryFeedback = 'Good try — look for ${ply.bestSan ?? "a stronger move"}!';
+        _retryFeedback = 'Not quite — try ${ply.bestSan ?? "another move"} or tap Best.';
       });
       _syncBoard(playSound: false);
     }
   }
 
-  (double left, double top) _badgeOffsetForSquare(Square sq, double boardSize) {
+  (double left, double top) _squareOrigin(Square sq, double boardSize) {
     final cell = boardSize / 8.0;
     final f = _fileOf(sq);
     final r = _rankOf(sq);
     final col = _orientation == Side.white ? f : (7 - f);
     final row = _orientation == Side.white ? (7 - r) : r;
-    return ((col + 1) * cell - 20, row * cell - 4);
+    return (col * cell, row * cell);
   }
 
-  double _evalWhiteFrac(int cp) {
-    if (cp.abs() >= 9000) return cp > 0 ? 1.0 : 0.0;
+  double _evalWhiteFrac(int cp, int? mateWhite) {
+    if (mateWhite != null || cp.abs() >= 9000) return (mateWhite != null ? mateWhite > 0 : cp > 0) ? 1.0 : 0.0;
     final a = cp.abs().toDouble();
     if (a <= 15.0) return 0.5;
     double effPawns;
@@ -998,633 +1600,1238 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return (0.5 + effPawns * (0.45 / 4.0)).clamp(0.05, 0.95);
   }
 
-  String _formatEval(int cp) {
-    if (cp.abs() >= 29000) return cp > 0 ? 'M' : '-M';
+  String _formatEval(int cp, int? mateWhite) {
+    if (mateWhite != null) {
+      if (mateWhite == 0) return widget.resultLabel;
+      return mateWhite > 0 ? 'M${mateWhite.abs()}' : '-M${mateWhite.abs()}';
+    }
+    if (cp.abs() >= 9000) return cp > 0 ? 'M' : '-M';
     final v = cp / 100.0;
-    return v >= 0 ? '+${v.toStringAsFixed(1)}' : v.toStringAsFixed(1);
+    return v >= 0 ? '+${v.toStringAsFixed(2)}' : v.toStringAsFixed(2);
   }
 
   int _countType(Side side, ReviewMoveType type) {
     return _plies.where((p) => p.before.turn == side && p.type == type).length;
   }
 
+  Set<Shape> _activeShapes() {
+    if (_retryMode) return const {};
+    if (_showingLine) {
+      if (_showStep < _showMoves.length) {
+        final next = _showMoves[_showStep];
+        return {
+          Arrow(color: const Color(0xFFF5A623), orig: next.from, dest: next.to),
+        };
+      }
+      return const {};
+    }
+    final p = _activePly;
+    if (p == null) return const {};
+    return _buildHighlights(
+      before: p.before,
+      after: p.after,
+      move: p.move,
+      bestMove: p.bestMove,
+      secondMove: p.secondMove,
+      type: p.type,
+    );
+  }
+
+  void _openSkillsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF262421),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => _SkillsBottomSheet(
+        plies: _plies,
+        userSide: widget.userSide,
+        openAcc: widget.userSide == Side.white ? _wOpenAcc : _bOpenAcc,
+        midAcc: widget.userSide == Side.white ? _wMidAcc : _bMidAcc,
+        endAcc: widget.userSide == Side.white ? _wEndAcc : _bEndAcc,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(boardPreferencesProvider);
-    final ply = _activePly;
-    final evalCp = ply?.evalWhiteCp ?? 20;
-    final evalFrac = _evalWhiteFrac(evalCp);
-    final whiteBottom = _orientation == Side.white;
-    final keyMoments = _plies
-        .where(
-          (p) =>
-              p.type == ReviewMoveType.brilliant ||
-              p.type == ReviewMoveType.great ||
-              p.type == ReviewMoveType.tricky ||
-              p.type == ReviewMoveType.mistake ||
-              p.type == ReviewMoveType.miss ||
-              p.type == ReviewMoveType.blunder,
-        )
-        .toList();
-
     return PlatformScaffold(
       appBar: PlatformAppBar(
-        title: Text('${widget.platformLabel} Game Review'),
+        title: Text(_showSummary ? 'Game Review' : widget.openingName, overflow: TextOverflow.ellipsis),
         actions: [
+          if (!_analyzing && !_showSummary)
+            IconButton(
+              tooltip: 'Summary',
+              icon: const Icon(Icons.assessment_outlined),
+              onPressed: () {
+                _stopShowLine(sync: false);
+                setState(() => _showSummary = true);
+              },
+            ),
           IconButton(
-            tooltip: _showGreenArrow ? 'Hide Green Arrow' : 'Show Green Arrow',
-            icon: Icon(_showGreenArrow ? Icons.arrow_circle_right_outlined : Icons.block_outlined),
-            onPressed: () => setState(() => _showGreenArrow = !_showGreenArrow),
-          ),
-          IconButton(
-            tooltip: _voiceOn ? 'Mute Voice Review' : 'Read Explanations Aloud',
-            icon: Icon(_voiceOn ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+            tooltip: _voiceOn ? 'Mute Coach Voice' : 'Enable Coach Voice',
+            icon: Icon(_voiceOn ? Icons.volume_up_rounded : Icons.volume_off_rounded),
             onPressed: () {
               final next = !_voiceOn;
-              if (!next) VoiceCoach.stop();
               setState(() => _voiceOn = next);
+              VoiceCoach.setEnabled(next);
+              if (!next) VoiceCoach.stop();
             },
           ),
+          if (!_analyzing && !_showSummary)
+            IconButton(
+              tooltip: _showGreenArrow ? 'Hide Best Arrow' : 'Show Best Arrow',
+              icon: Icon(
+                _showGreenArrow ? Icons.assistant_direction_rounded : Icons.assistant_direction_outlined,
+                color: _showGreenArrow ? const Color(0xFF81B64C) : null,
+              ),
+              onPressed: () => setState(() => _showGreenArrow = !_showGreenArrow),
+            ),
+          if (!_analyzing && !_showSummary)
+            IconButton(
+              tooltip: 'Flip board',
+              icon: const Icon(Icons.swap_vert_rounded),
+              onPressed: () => setState(() => _orientation = _orientation.opposite),
+            ),
           IconButton(
-            tooltip: 'Toggle Evaluation Bar',
-            icon: Icon(_showEvalBar ? Icons.bar_chart_rounded : Icons.bar_chart_outlined),
-            onPressed: () async {
-              final next = !_showEvalBar;
-              await StudioStore.setReviewShowEvalBar(next);
-              if (mounted) setState(() => _showEvalBar = next);
-            },
-          ),
-          IconButton(
-            tooltip: 'Toggle On-Board Move Badges',
-            icon: Icon(_showBadges ? Icons.verified_rounded : Icons.verified_outlined),
-            onPressed: () async {
-              final next = !_showBadges;
-              await StudioStore.setReviewShowMoveBadges(next);
-              if (mounted) setState(() => _showBadges = next);
-            },
-          ),
-          IconButton(
-            tooltip: 'Piece Style',
-            icon: const Icon(Icons.extension_outlined),
+            tooltip: 'Board & Piece Style',
+            icon: const Icon(Icons.palette_outlined),
             onPressed: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
           ),
         ],
       ),
       body: _analyzing
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
+          ? _buildLoadingScreen()
+          : _showSummary
+              ? _buildSummaryScreen()
+              : _buildMoveReviewScreen(),
+    );
+  }
+
+  // ---- Screen 0: Video-Matched Loading Screen ----
+  Widget _buildLoadingScreen() {
+    final pct = (_progress * 100).round().clamp(0, 100);
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _CoachBubble(
+                  title: 'Coach Analysis',
+                  message: _kReviewTrivia[_triviaIndex],
+                  evalText: '$pct%',
+                  evalPositive: true,
+                ),
+                const SizedBox(height: 24),
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF81B64C).withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.psychology_alt_rounded, size: 46, color: Color(0xFF81B64C)),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  _engineLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Analyzing ${widget.sanMoves.length} moves with MultiPV=2...',
+                  style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: _progress > 0 ? _progress : null,
+                    minHeight: 10,
+                    backgroundColor: const Color(0xFF3A3733),
+                    color: const Color(0xFF81B64C),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$pct% complete',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---- Screen 1: Video-Matched Game Summary Report ----
+  Widget _buildSummaryScreen() {
+    final mainRows = [
+      ReviewMoveType.brilliant,
+      ReviewMoveType.great,
+      ReviewMoveType.best,
+      ReviewMoveType.mistake,
+      ReviewMoveType.miss,
+      ReviewMoveType.blunder,
+    ];
+    final extraRows = [
+      ReviewMoveType.excellent,
+      ReviewMoveType.good,
+      ReviewMoveType.book,
+      ReviewMoveType.forced,
+      ReviewMoveType.tricky,
+      ReviewMoveType.inaccuracy,
+    ];
+
+    final wWinsAcc = _whiteAccuracy >= _blackAccuracy;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+            children: [
+              _CoachBubble(
+                title: _usedStockfish ? 'Stockfish NNUE Review' : 'Fast Game Review',
+                message: _summaryCoachLine(),
+                evalText: widget.resultLabel,
+                evalPositive: true,
+                onSpeak: () => VoiceCoach.speak(_summaryCoachLine(), force: true, interrupt: true),
+              ),
+              const SizedBox(height: 12),
+
+              // Eval Graph
+              if (_plies.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF262421),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: _EvalGraph(
+                    plies: _plies,
+                    cursor: _cursor,
+                    onTapPly: (idx) {
+                      setState(() => _showSummary = false);
+                      _goTo(idx, speak: _voiceOn);
+                    },
+                  ),
+                ),
+              const SizedBox(height: 12),
+
+              // Side-by-side Players & Boxed Accuracy Pills (exact video layout!)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Running deep offline review...',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _PlayerAccuracyBox(
+                            name: widget.whiteName,
+                            accuracy: _whiteAccuracy,
+                            elo: _whiteElo,
+                            isWhite: true,
+                            highlight: wWinsAcc,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _PlayerAccuracyBox(
+                            name: widget.blackName,
+                            accuracy: _blackAccuracy,
+                            elo: _blackElo,
+                            isWhite: false,
+                            highlight: !wWinsAcc,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Checking Brilliant, Great, Tricky (!?), Book & Mistake swings',
-                      style: TextStyle(fontSize: 12),
-                      textAlign: TextAlign.center,
+                    const SizedBox(height: 12),
+                    const Divider(height: 1),
+                    const SizedBox(height: 8),
+                    for (final t in mainRows) _buildSummaryRow(t),
+                    if (_expandExtraRows) ...[
+                      for (final t in extraRows) _buildSummaryRow(t),
+                    ],
+                    InkWell(
+                      onTap: () => setState(() => _expandExtraRows = !_expandExtraRows),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _expandExtraRows ? 'Hide extra categories' : 'Show Book, Forced, Tricky & more',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF9E9B95)),
+                            ),
+                            Icon(
+                              _expandExtraRows ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                              size: 18,
+                              color: const Color(0xFF9E9B95),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    LinearProgressIndicator(value: _progress, minHeight: 6, color: const Color(0xFF629924)),
                   ],
                 ),
               ),
-            )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final evalW = _showEvalBar ? 22.0 : 0.0;
-                final boardSize = math.min(constraints.maxWidth - 22 - evalW, 420.0);
-                final badgePos = ply != null ? _badgeOffsetForSquare(ply.move.to, boardSize) : null;
+              const SizedBox(height: 10),
 
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 28),
+              // Opening / Tactics / Strategy / Endgame green checkmarks
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
                   children: [
-                    // Accuracy Header
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(widget.whiteName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                Text('$_whiteAccuracy% · Est. ~$_whiteElo', style: const TextStyle(fontSize: 11.5, color: Color(0xFF629924), fontWeight: FontWeight.w800)),
-                              ],
-                            ),
-                          ),
-                          Text(widget.resultLabel, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(widget.blackName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                Text('$_blackAccuracy% · Est. ~$_blackElo', style: const TextStyle(fontSize: 11.5, color: Color(0xFF3692E7), fontWeight: FontWeight.w800)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        ply?.openingLabel ?? widget.openingName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-
-                    // Board + Eval Bar + White-Bordered Animated Move Badge (with Pulse Ring for !! / ! / !?)
-                    if (_controller != null)
-                      Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_showEvalBar) ...[
-                              _ReviewEvalBar(
-                                height: boardSize,
-                                whiteFraction: evalFrac,
-                                label: _formatEval(evalCp),
-                                whiteBottom: whiteBottom,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            SizedBox(
-                              width: boardSize,
-                              height: boardSize,
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  BoardWidget(
-                                    size: boardSize,
-                                    orientation: _orientation,
-                                    controller: _controller!,
-                                    shapes: _retryMode ? const {} : (ply?.highlights ?? const {}),
-                                    settings: prefs
-                                        .toBoardSettings(Variant.standard, appBrightness: Theme.of(context).brightness)
-                                        .copyWith(enablePremoves: false, borderRadius: Styles.boardBorderRadius),
-                                    onMove: (move, {viaDragAndDrop}) => _onRetryMove(move),
-                                  ),
-                                  if (_showBadges && !_retryMode && ply != null && badgePos != null)
-                                    Positioned(
-                                      left: badgePos.$1.clamp(0.0, boardSize - 26),
-                                      top: badgePos.$2.clamp(0.0, boardSize - 26),
-                                      child: IgnorePointer(
-                                        child: SizedBox(
-                                          width: 30,
-                                          height: 30,
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              if (ply.type.isCelebration)
-                                                AnimatedBuilder(
-                                                  animation: _pulseAnim,
-                                                  builder: (context, _) {
-                                                    final t = _pulseAnim.value;
-                                                    return Transform.scale(
-                                                      scale: 1.0 + t * 1.4,
-                                                      child: Opacity(
-                                                        opacity: (1.0 - t).clamp(0.0, 1.0),
-                                                        child: Container(
-                                                          width: 26,
-                                                          height: 26,
-                                                          decoration: BoxDecoration(
-                                                            shape: BoxShape.circle,
-                                                            border: Border.all(color: ply.type.color, width: 3),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    );
-                                                  },
-                                                ),
-                                              ScaleTransition(
-                                                scale: CurvedAnimation(parent: _badgeAnim, curve: Curves.easeOutBack),
-                                                child: Container(
-                                                  width: 26,
-                                                  height: 26,
-                                                  decoration: BoxDecoration(
-                                                    color: ply.type.color,
-                                                    shape: BoxShape.circle,
-                                                    border: Border.all(color: Colors.white, width: 2.2),
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        blurRadius: ply.type.isCelebration ? 10 : 4,
-                                                        color: ply.type.isCelebration
-                                                            ? ply.type.color.withValues(alpha: 0.7)
-                                                            : Colors.black38,
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  alignment: Alignment.center,
-                                                  child: ply.type.isBook
-                                                      ? const Icon(Icons.menu_book_rounded, size: 13.5, color: Colors.white)
-                                                      : Text(
-                                                          ply.type.symbol,
-                                                          style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 9.5,
-                                                            fontWeight: FontWeight.w900,
-                                                          ),
-                                                        ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-
-                    if (_plies.isNotEmpty)
-                      Slider(
-                        value: (_cursor + 1).toDouble(),
-                        min: 0,
-                        max: _plies.length.toDouble(),
-                        divisions: _plies.length,
-                        label: ply != null ? '${(ply.plyIndex ~/ 2) + 1}. ${ply.san}' : 'Start',
-                        onChanged: (v) => _goTo(v.round() - 1),
-                      ),
-
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        IconButton.filledTonal(
-                          tooltip: 'Start',
-                          icon: const Icon(Icons.first_page_rounded),
-                          onPressed: _cursor >= 0 ? () => _goTo(-1) : null,
-                        ),
-                        IconButton.filledTonal(
-                          tooltip: 'Previous move',
-                          icon: const Icon(Icons.chevron_left_rounded),
-                          onPressed: _cursor >= 0 ? () => _goTo(_cursor - 1) : null,
-                        ),
-                        IconButton.filled(
-                          tooltip: _autoPlaying ? 'Pause' : 'Auto-review',
-                          icon: Icon(_autoPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                          onPressed: _toggleAutoPlay,
-                        ),
-                        IconButton.filledTonal(
-                          tooltip: 'Next move',
-                          icon: const Icon(Icons.chevron_right_rounded),
-                          onPressed: _cursor < _plies.length - 1 ? () => _goTo(_cursor + 1) : null,
-                        ),
-                        IconButton.filledTonal(
-                          tooltip: 'End',
-                          icon: const Icon(Icons.last_page_rounded),
-                          onPressed: _cursor < _plies.length - 1 ? () => _goTo(_plies.length - 1) : null,
-                        ),
-                        IconButton.outlined(
-                          tooltip: 'Flip board',
-                          icon: const Icon(Icons.flip_camera_android_outlined, size: 20),
-                          onPressed: () => setState(() => _orientation = _orientation.opposite),
-                        ),
+                        _PhasePill(label: 'Opening', w: _wOpenAcc, b: _bOpenAcc),
+                        const SizedBox(width: 6),
+                        _PhasePill(label: 'Middle', w: _wMidAcc, b: _bMidAcc),
+                        const SizedBox(width: 6),
+                        _PhasePill(label: 'Endgame', w: _wEndAcc, b: _bEndAcc),
                       ],
                     ),
-                    const SizedBox(height: 10),
-
-                    // Coach Explanation Card
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: (ply?.type.color ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.12),
-                        border: Border.all(
-                          color: (ply?.type.color ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.48),
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              if (ply != null) ...[
-                                Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: ply.type.color,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 1.6),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: ply.type.isBook
-                                      ? const Icon(Icons.menu_book_rounded, size: 12.5, color: Colors.white)
-                                      : Text(ply.type.symbol, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900)),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${(ply.plyIndex ~/ 2) + 1}${ply.plyIndex.isEven ? "." : "..."} ${ply.san} · ${ply.type.label}',
-                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: ply.type.color),
-                                ),
-                              ] else
-                                const Text('Starting Position', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                              const Spacer(),
-                              if (ply != null)
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Listen to explanation',
-                                  icon: const Icon(Icons.volume_up_outlined, size: 18),
-                                  onPressed: () => VoiceCoach.speak(ply.explanation, force: true, interrupt: true),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            _retryFeedback.isNotEmpty
-                                ? _retryFeedback
-                                : (_retryMode
-                                    ? 'Your turn! Find a stronger move on the board from this position.'
-                                    : (ply?.explanation ?? 'Tap Next or Play to walk through the game move by move.')),
-                            style: const TextStyle(fontSize: 13, height: 1.35),
-                          ),
-                          if (ply != null && !_retryMode) ...[
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '${ply.trickyTag.isNotEmpty ? "[${ply.trickyTag.toUpperCase()}] " : ""}${ply.principle}: ${ply.principleLesson}',
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.25),
-                              ),
-                            ),
-                          ],
-                          if (ply != null &&
-                              (ply.type == ReviewMoveType.blunder ||
-                                  ply.type == ReviewMoveType.mistake ||
-                                  ply.type == ReviewMoveType.miss)) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                FilledButton.tonalIcon(
-                                  icon: Icon(_retryMode ? Icons.close : Icons.replay_rounded, size: 16),
-                                  label: Text(_retryMode ? 'Cancel Retry' : 'Retry Mistake'),
-                                  onPressed: () {
-                                    setState(() {
-                                      _retryMode = !_retryMode;
-                                      _retryFeedback = '';
-                                    });
-                                    _syncBoard(playSound: false);
-                                  },
-                                ),
-                                OutlinedButton.icon(
-                                  icon: const Icon(Icons.psychology_alt_outlined, size: 16),
-                                  label: const Text('Open in Coach Mode'),
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      CoachModeScreen.buildRoute(
-                                        initialMoves: widget.sanMoves.take(ply.plyIndex).toList(),
-                                        initialSide: ply.before.turn,
-                                        focusOpeningTitle: ply.openingLabel,
-                                        enableOpeningGuide: true,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: const [
+                        _CheckCategory(label: 'Opening'),
+                        _CheckCategory(label: 'Tactics'),
+                        _CheckCategory(label: 'Strategy'),
+                      ],
                     ),
-
-                    // Interactive Evaluation Advantage Graph (inspired by vietan0/chess-game-review)
-                    if (_plies.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Text('Evaluation Graph', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                Spacer(),
-                                Text('Tap to jump', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            _EvalGraph(
-                              plies: _plies,
-                              cursor: _cursor,
-                              onTapPly: _goTo,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    // Phase Accuracy Breakdown (Opening / Middlegame / Endgame) + 1-Tap Save Mistakes
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              _PhasePill(label: 'Opening', w: _wOpenAcc, b: _bOpenAcc),
-                              const SizedBox(width: 6),
-                              _PhasePill(label: 'Middle', w: _wMidAcc, b: _bMidAcc),
-                              const SizedBox(width: 6),
-                              _PhasePill(label: 'Endgame', w: _wEndAcc, b: _bEndAcc),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              icon: Icon(_mistakesSaved ? Icons.check_rounded : Icons.bookmark_add_outlined, size: 16),
-                              label: Text(_mistakesSaved ? 'Mistakes Saved to Blunder Notebook!' : 'Save All Mistakes to Blunder Notebook'),
-                              onPressed: _mistakesSaved
-                                  ? null
-                                  : () async {
-                                      final bad = _plies.where((p) =>
-                                          p.before.turn == widget.userSide &&
-                                          (p.type == ReviewMoveType.blunder ||
-                                              p.type == ReviewMoveType.mistake ||
-                                              p.type == ReviewMoveType.miss));
-                                      int saved = 0;
-                                      for (final m in bad) {
-                                        await StudioStore.addBlunderNote({
-                                          'fen': m.before.fen,
-                                          'title': '${m.openingLabel} · Move ${(m.plyIndex ~/ 2) + 1}',
-                                          'note': 'Played ${m.san} (${m.type.label}). Best: ${m.bestSan ?? "?"}. Principle: ${m.principle}.',
-                                          'createdAt': DateTime.now().toIso8601String(),
-                                        });
-                                        saved++;
-                                      }
-                                      if (!mounted) return;
-                                      setState(() => _mistakesSaved = true);
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            saved > 0
-                                                ? 'Saved $saved mistake(s) to Blunder Notebook!'
-                                                : 'Clean game — no mistakes found to save!',
-                                          ),
-                                        ),
-                                      );
-                                    },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Compact 11-Type Summary Table (White vs Black)
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Column(
-                        children: [
-                          for (final t in ReviewMoveType.values)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 30,
-                                    child: Text(
-                                      '${_countType(Side.white, t)}',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: t.color),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Container(
-                                          width: 18,
-                                          height: 18,
-                                          decoration: BoxDecoration(
-                                            color: t.color,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(color: Colors.white, width: 1.2),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: t.isBook
-                                              ? const Icon(Icons.menu_book_rounded, size: 10, color: Colors.white)
-                                              : Text(t.symbol, style: const TextStyle(color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.bold)),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(t.label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                                      ],
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 30,
-                                    child: Text(
-                                      '${_countType(Side.black, t)}',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: t.color),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    if (keyMoments.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      const Text('Key Moments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        height: 36,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            for (final km in keyMoments)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ActionChip(
-                                  avatar: CircleAvatar(
-                                    radius: 9,
-                                    backgroundColor: km.type.color,
-                                    child: Text(km.type.symbol, style: const TextStyle(color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.bold)),
-                                  ),
-                                  label: Text('${(km.plyIndex ~/ 2) + 1}${km.plyIndex.isEven ? "." : "..."} ${km.san}', style: const TextStyle(fontSize: 11.5)),
-                                  onPressed: () => _goTo(km.plyIndex),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 12),
-                    const Text('All Moves (tap any move to jump)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 5,
-                      runSpacing: 5,
+                    const SizedBox(height: 8),
+                    Row(
                       children: [
-                        for (final p in _plies)
-                          InkWell(
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: () => _goTo(p.plyIndex),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: _cursor == p.plyIndex
-                                    ? p.type.color.withValues(alpha: 0.28)
-                                    : p.type.color.withValues(alpha: 0.10),
-                                border: Border.all(color: _cursor == p.plyIndex ? p.type.color : Colors.transparent),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${p.plyIndex.isEven ? "${(p.plyIndex ~/ 2) + 1}. " : ""}${p.san}${_showBadges ? " ${p.type.symbol}" : ""}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: _cursor == p.plyIndex ? FontWeight.w800 : FontWeight.w600,
-                                  color: p.type.color,
-                                ),
-                              ),
-                            ),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: Icon(_mistakesSaved ? Icons.check_rounded : Icons.bookmark_add_outlined, size: 16),
+                            label: Text(_mistakesSaved ? 'Saved!' : 'Save Mistakes'),
+                            onPressed: _mistakesSaved ? null : _saveAllMistakes,
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.psychology_alt_outlined, size: 16),
+                            label: const Text('Coach Mode'),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                CoachModeScreen.buildRoute(
+                                  initialMoves: widget.sanMoves.take(math.min(widget.sanMoves.length, 16)).toList(),
+                                  initialSide: widget.userSide,
+                                  focusOpeningTitle: widget.openingName,
+                                  enableOpeningGuide: true,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       ],
                     ),
                   ],
-                );
-              },
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Bottom pinned big green Start Review button
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+            child: SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF81B64C),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _plies.isEmpty ? null : _startReviewFromSummary,
+                child: const Text('Start Review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSummaryRow(ReviewMoveType t) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(t.label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+          ),
+          Expanded(
+            flex: 1,
+            child: Text(
+              '${_countType(Side.white, t)}',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.color),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: _ReviewBadgeCircle(type: t, size: 22),
+          ),
+          Expanded(
+            flex: 1,
+            child: Text(
+              '${_countType(Side.black, t)}',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveAllMistakes() async {
+    final bad = _plies.where((p) =>
+        p.before.turn == widget.userSide &&
+        (p.type == ReviewMoveType.blunder || p.type == ReviewMoveType.mistake || p.type == ReviewMoveType.miss));
+    int saved = 0;
+    for (final m in bad) {
+      await StudioStore.addBlunderNote({
+        'fen': m.before.fen,
+        'title': '${m.openingLabel} · Move ${(m.plyIndex ~/ 2) + 1}',
+        'note': 'Played ${m.san} (${m.type.label}). Best: ${m.bestSan ?? "?"}. Principle: ${m.principle}.',
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      saved++;
+    }
+    if (!mounted) return;
+    setState(() => _mistakesSaved = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved > 0 ? 'Saved $saved mistake(s) to Blunder Notebook!' : 'Clean game — no mistakes found!',
+        ),
+      ),
+    );
+  }
+
+  // ---- Screen 2: Video-Matched Move-by-Move Review Screen ----
+  Widget _buildMoveReviewScreen() {
+    final prefs = ref.watch(boardPreferencesProvider);
+    final ply = _activePly;
+    final evalCp = ply?.evalWhiteCp ?? 20;
+    final mateWhite = ply?.mateWhite;
+    final evalFrac = _evalWhiteFrac(evalCp, mateWhite);
+    final evalText = _formatEval(evalCp, mateWhite);
+    final whiteBottom = _orientation == Side.white;
+    final canRetry = ply != null && ply.type.isRetryable;
+
+    final pvLineText = _showingLine && _showSans.isNotEmpty
+        ? _showSans.take(_showStep == 0 ? 1 : _showStep).join(' ')
+        : null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxBoard = math.min(
+          constraints.maxWidth - (_showEvalBar ? 42.0 : 16.0),
+          constraints.maxHeight * 0.56,
+        );
+        final boardSize = maxBoard.clamp(220.0, 440.0);
+        final cell = boardSize / 8.0;
+        final sqOrigin = ply != null ? _squareOrigin(ply.move.to, boardSize) : null;
+        final onRightHalf = sqOrigin != null && sqOrigin.$1 > boardSize * 0.5;
+
+        return Column(
+          children: [
+            // Top Coach Bubble (exact video style: avatar + white rounded bubble + verdict + eval pill!)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              child: ply == null
+                  ? _CoachBubble(
+                      title: 'Starting Position',
+                      message: 'Tap Next to step through your game move by move.',
+                      evalText: '0.00',
+                      evalPositive: true,
+                    )
+                  : _CoachBubble(
+                      badgeType: _showingLine ? null : ply.type,
+                      title: _showingLine
+                          ? 'Best continuation'
+                          : '${ply.san} ${ply.type.verdictPhrase}',
+                      message: _retryFeedback.isNotEmpty
+                          ? _retryFeedback
+                          : (pvLineText ?? '${ply.explanation} (${ply.principle})'),
+                      evalText: evalText,
+                      evalPositive: mateWhite != null ? mateWhite >= 0 : evalCp >= 0,
+                      onSpeak: () => VoiceCoach.speak(
+                        '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
+                        force: true,
+                        interrupt: true,
+                      ),
+                    ),
+            ),
+
+            // Board + Left Eval Bar + Square Tint + Pop-in Badge + Expanding Label Pill
+            Expanded(
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_showEvalBar) ...[
+                      _ReviewEvalBar(
+                        height: boardSize,
+                        whiteFraction: evalFrac,
+                        label: mateWhite != null ? evalText : (evalCp / 100.0).abs().toStringAsFixed(1),
+                        whiteBottom: whiteBottom,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (_controller != null)
+                      SizedBox(
+                        width: boardSize,
+                        height: boardSize,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            BoardWidget(
+                              size: boardSize,
+                              orientation: _orientation,
+                              controller: _controller!,
+                              shapes: _activeShapes(),
+                              settings: prefs
+                                  .toBoardSettings(Variant.standard, appBrightness: Theme.of(context).brightness)
+                                  .copyWith(enablePremoves: false, borderRadius: Styles.boardBorderRadius),
+                              onMove: (move, {viaDragAndDrop}) => _onRetryMove(move),
+                            ),
+                            // Destination square colored tint overlay (matching video teal/green/orange highlight!)
+                            if (_showBadges && !_retryMode && !_showingLine && ply != null && sqOrigin != null)
+                              Positioned(
+                                left: sqOrigin.$1,
+                                top: sqOrigin.$2,
+                                width: cell,
+                                height: cell,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: ply.type.color.withValues(alpha: ply.type.isCelebration ? 0.38 : 0.24),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            // Pop-in white-bordered circular badge + pulse ring + floating pill label
+                            if (_showBadges && !_retryMode && !_showingLine && ply != null && sqOrigin != null)
+                              Positioned(
+                                left: (sqOrigin.$1 + cell - 20).clamp(0.0, boardSize - 28),
+                                top: (sqOrigin.$2 - 5).clamp(0.0, boardSize - 28),
+                                child: IgnorePointer(
+                                  child: SizedBox(
+                                    width: 30,
+                                    height: 30,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      alignment: Alignment.center,
+                                      children: [
+                                        if (ply.type.isCelebration)
+                                          AnimatedBuilder(
+                                            animation: _pulseAnim,
+                                            builder: (context, _) {
+                                              final t = _pulseAnim.value;
+                                              return Transform.scale(
+                                                scale: 1.0 + t * 1.45,
+                                                child: Opacity(
+                                                  opacity: (1.0 - t).clamp(0.0, 1.0),
+                                                  child: Container(
+                                                    width: 26,
+                                                    height: 26,
+                                                    decoration: BoxDecoration(
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(color: ply.type.color, width: 3),
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ScaleTransition(
+                                          scale: CurvedAnimation(parent: _badgeAnim, curve: Curves.easeOutBack),
+                                          child: _ReviewBadgeCircle(
+                                            type: ply.type,
+                                            size: 26,
+                                            glow: ply.type.isCelebration,
+                                          ),
+                                        ),
+                                        // Animated floating pill label (e.g. "Brilliant", "Great Move")
+                                        if (ply.type.showPillLabel)
+                                          Positioned(
+                                            right: onRightHalf ? 30 : null,
+                                            left: onRightHalf ? null : 30,
+                                            child: AnimatedBuilder(
+                                              animation: _pillAnim,
+                                              builder: (context, _) {
+                                                final v = _pillAnim.value;
+                                                final opacity = v < 0.15
+                                                    ? (v / 0.15)
+                                                    : (v > 0.78 ? ((1.0 - v) / 0.22) : 1.0);
+                                                final slide = (1.0 - math.min(1.0, v / 0.18)) * 8.0;
+                                                return Opacity(
+                                                  opacity: opacity.clamp(0.0, 1.0),
+                                                  child: Transform.translate(
+                                                    offset: Offset(onRightHalf ? slide : -slide, 0),
+                                                    child: Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                      decoration: BoxDecoration(
+                                                        color: ply.type.color,
+                                                        borderRadius: BorderRadius.circular(10),
+                                                        border: Border.all(color: Colors.white, width: 1.3),
+                                                        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 5)],
+                                                      ),
+                                                      child: Text(
+                                                        ply.type.label,
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 10.5,
+                                                          fontWeight: FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Horizontal Auto-Scrolling Move Strip with < and > chevrons (exact video style!)
+            Container(
+              height: 44,
+              color: const Color(0xFF211F1C),
+              child: Row(
+                children: [
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+                    icon: const Icon(Icons.chevron_left_rounded, color: Colors.white70),
+                    onPressed: _cursor >= 0 ? () => _goTo(_cursor - 1) : null,
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _stripScroll,
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _plies.length,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemBuilder: (context, idx) {
+                        final p = _plies[idx];
+                        final active = idx == _cursor;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _goTo(idx),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: active ? const Color(0xFF3E3B36) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: active ? p.type.color : Colors.transparent,
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (p.plyIndex.isEven)
+                                  Text(
+                                    '${(p.plyIndex ~/ 2) + 1}. ',
+                                    style: const TextStyle(fontSize: 11.5, color: Colors.white54),
+                                  ),
+                                _ReviewBadgeCircle(type: p.type, size: 15),
+                                const SizedBox(width: 4),
+                                Text(
+                                  p.san,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                                    color: active ? Colors.white : Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+                    icon: const Icon(Icons.chevron_right_rounded, color: Colors.white70),
+                    onPressed: _cursor < _plies.length - 1 ? () => _goTo(_cursor + 1) : null,
+                  ),
+                ],
+              ),
+            ),
+
+            // Pinned Bottom Action Bar: Show | Best/Retry | Skills | Green Next > / Resume pill button
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(8, 8, 12, 10),
+                color: const Color(0xFF1B1917),
+                child: Row(
+                  children: [
+                    _BottomBarIconBtn(
+                      icon: Icons.play_circle_outline_rounded,
+                      label: 'Show',
+                      active: _showingLine,
+                      onTap: () {
+                        if (_showingLine) {
+                          _stopShowLine();
+                        } else {
+                          _startShowLine();
+                        }
+                      },
+                    ),
+                    _BottomBarIconBtn(
+                      icon: canRetry ? Icons.replay_rounded : Icons.star_outline_rounded,
+                      label: canRetry ? 'Retry' : 'Best',
+                      color: canRetry ? const Color(0xFFE58F2A) : null,
+                      active: _retryMode,
+                      onTap: ply == null
+                          ? null
+                          : () {
+                              _stopShowLine(sync: false);
+                              if (canRetry) {
+                                setState(() {
+                                  _retryMode = !_retryMode;
+                                  _retryFeedback = _retryMode
+                                      ? 'Play a stronger move than ${ply.san} on the board!'
+                                      : '';
+                                });
+                                _syncBoard(playSound: false);
+                              } else {
+                                _startShowLine();
+                              }
+                            },
+                    ),
+                    _BottomBarIconBtn(
+                      icon: Icons.emoji_events_outlined,
+                      label: 'Skills',
+                      onTap: _openSkillsSheet,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _showingLine ? const Color(0xFF3E92CC) : const Color(0xFF81B64C),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () {
+                            if (_showingLine) {
+                              _stopShowLine();
+                            } else if (_cursor < _plies.length - 1) {
+                              _goTo(_cursor + 1, speak: _voiceOn);
+                            } else {
+                              setState(() => _showSummary = true);
+                            }
+                          },
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                _showingLine
+                                    ? 'Resume'
+                                    : (_cursor < _plies.length - 1 ? 'Next' : 'Summary'),
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                              ),
+                              if (!_showingLine) ...[
+                                const SizedBox(width: 4),
+                                const Icon(Icons.chevron_right_rounded, size: 20),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ---- Reusable Video-Matched UI Components ----
+
+class _ReviewBadgeCircle extends StatelessWidget {
+  const _ReviewBadgeCircle({required this.type, required this.size, this.glow = false});
+
+  final ReviewMoveType type;
+  final double size;
+  final bool glow;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderW = size >= 22 ? 2.0 : 1.1;
+    Widget inner;
+    if (type.isBook) {
+      inner = Icon(Icons.menu_book_rounded, size: size * 0.56, color: Colors.white);
+    } else if (type.isBestStar) {
+      inner = Icon(Icons.star_rounded, size: size * 0.62, color: Colors.white);
+    } else if (type.isForced) {
+      inner = Icon(Icons.arrow_forward_rounded, size: size * 0.60, color: Colors.white);
+    } else if (type.isGoodCheck) {
+      inner = Icon(Icons.check_rounded, size: size * 0.60, color: Colors.white);
+    } else {
+      inner = Text(
+        type.symbol,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.39,
+          fontWeight: FontWeight.w900,
+          height: 1.0,
+        ),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: type.color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: borderW),
+        boxShadow: glow
+            ? [BoxShadow(blurRadius: 10, color: type.color.withValues(alpha: 0.7))]
+            : (size >= 22 ? const [BoxShadow(blurRadius: 4, color: Colors.black38)] : null),
+      ),
+      alignment: Alignment.center,
+      child: inner,
+    );
+  }
+}
+
+class _CoachBubble extends StatelessWidget {
+  const _CoachBubble({
+    required this.title,
+    required this.message,
+    required this.evalText,
+    required this.evalPositive,
+    this.badgeType,
+    this.onSpeak,
+  });
+
+  final String title;
+  final String message;
+  final String evalText;
+  final bool evalPositive;
+  final ReviewMoveType? badgeType;
+  final VoidCallback? onSpeak;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          margin: const EdgeInsets.only(top: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF81B64C),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: const Icon(Icons.school_rounded, color: Colors.white, size: 24),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (badgeType != null) ...[
+                      _ReviewBadgeCircle(type: badgeType!, size: 19),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF1F1E1B),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: evalPositive ? const Color(0xFFEDEBE8) : const Color(0xFF2B2926),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        evalText,
+                        style: TextStyle(
+                          color: evalPositive ? const Color(0xFF1F1E1B) : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (onSpeak != null)
+                      InkWell(
+                        onTap: onSpeak,
+                        child: const Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Icon(Icons.volume_up_rounded, size: 17, color: Color(0xFF55534E)),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFF3E3C37), fontSize: 12, height: 1.25),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlayerAccuracyBox extends StatelessWidget {
+  const _PlayerAccuracyBox({
+    required this.name,
+    required this.accuracy,
+    required this.elo,
+    required this.isWhite,
+    required this.highlight,
+  });
+
+  final String name;
+  final double accuracy;
+  final int elo;
+  final bool isWhite;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: isWhite ? Colors.white : const Color(0xFF262421),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.grey.shade500),
+              ),
+              child: Icon(
+                Icons.person_rounded,
+                size: 16,
+                color: isWhite ? const Color(0xFF262421) : Colors.white,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: highlight ? const Color(0xFF81B64C).withValues(alpha: 0.22) : const Color(0xFF3E3B36),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: highlight ? const Color(0xFF81B64C) : Colors.transparent, width: 1.4),
+          ),
+          child: Column(
+            children: [
+              Text(
+                accuracy.toStringAsFixed(1),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: highlight ? const Color(0xFF9CD462) : Colors.white70,
+                ),
+              ),
+              Text(
+                'Est. $elo',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white60),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CheckCategory extends StatelessWidget {
+  const _CheckCategory({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 18,
+          height: 18,
+          decoration: const BoxDecoration(color: Color(0xFF81B64C), shape: BoxShape.circle),
+          child: const Icon(Icons.check_rounded, size: 13, color: Colors.white),
+        ),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+      ],
+    );
+  }
+}
+
+class _BottomBarIconBtn extends StatelessWidget {
+  const _BottomBarIconBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = active ? const Color(0xFF81B64C) : (color ?? Colors.white70);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: onTap == null ? Colors.white30 : c),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: onTap == null ? Colors.white30 : c,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillsBottomSheet extends StatefulWidget {
+  const _SkillsBottomSheet({
+    required this.plies,
+    required this.userSide,
+    required this.openAcc,
+    required this.midAcc,
+    required this.endAcc,
+  });
+
+  final List<_ReviewPly> plies;
+  final Side userSide;
+  final int openAcc;
+  final int midAcc;
+  final int endAcc;
+
+  @override
+  State<_SkillsBottomSheet> createState() => _SkillsBottomSheetState();
+}
+
+class _SkillsBottomSheetState extends State<_SkillsBottomSheet> {
+  int _tab = 2; // Default to Tactics like the video!
+  static const _tabs = ['Fundamentals', 'Openings', 'Tactics', 'Strategy', 'Endgame'];
+
+  @override
+  Widget build(BuildContext context) {
+    final userPlies = widget.plies.where((p) => p.before.turn == widget.userSide).toList();
+    final blunders = userPlies.where((p) => p.type == ReviewMoveType.blunder).length;
+    final bril = userPlies.where((p) => p.type == ReviewMoveType.brilliant).length;
+    final great = userPlies.where((p) => p.type == ReviewMoveType.great).length;
+    final tricky = userPlies.where((p) => p.type == ReviewMoveType.tricky).length;
+    final misses = userPlies.where((p) => p.type == ReviewMoveType.miss).length;
+
+    List<(String, double, String)> items;
+    switch (_tab) {
+      case 0:
+        items = [
+          ('Free Pieces Guarded', blunders == 0 ? 1.0 : 0.45, blunders == 0 ? 'Mastered' : '$blunders slipped'),
+          ('Checkmates Spotted', misses == 0 ? 1.0 : 0.6, misses == 0 ? 'Mastered' : '$misses missed'),
+          ('Move Consistency', (widget.openAcc + widget.midAcc) / 200.0, '${((widget.openAcc + widget.midAcc) / 2).round()}%'),
+        ];
+      case 1:
+        items = [
+          ('Opening Accuracy', widget.openAcc / 100.0, '${widget.openAcc}%'),
+          ('Book Theory Follow', userPlies.where((p) => p.type.isBook).length >= 3 ? 1.0 : 0.55, '${userPlies.where((p) => p.type.isBook).length} moves'),
+        ];
+      case 2:
+        items = [
+          ('Brilliant Sacrifices', bril > 0 ? 1.0 : 0.2, '$bril found'),
+          ('Great Critical Moves', great > 0 ? (great / 3).clamp(0.4, 1.0) : 0.25, '$great found'),
+          ('Tricky Threats', tricky > 0 ? (tricky / 2).clamp(0.4, 1.0) : 0.2, '$tricky posed'),
+          ('Tactical Conversions', misses == 0 ? 1.0 : 0.35, misses == 0 ? 'Clean' : '$misses missed'),
+        ];
+      case 3:
+        items = [
+          ('Middlegame Planning', widget.midAcc / 100.0, '${widget.midAcc}%'),
+          ('Avoiding Mistakes', userPlies.where((p) => p.type == ReviewMoveType.mistake).isEmpty ? 1.0 : 0.5, '${userPlies.where((p) => p.type == ReviewMoveType.mistake).length} mistakes'),
+        ];
+      default:
+        items = [
+          ('Endgame Technique', widget.endAcc / 100.0, '${widget.endAcc}%'),
+          ('King Activity', widget.endAcc >= 80 ? 0.9 : 0.5, widget.endAcc >= 80 ? 'Strong' : 'Improve'),
+        ];
+    }
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text('Skills Breakdown', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (int i = 0; i < _tabs.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(_tabs[i]),
+                        selected: _tab == i,
+                        selectedColor: const Color(0xFF81B64C),
+                        onSelected: (_) => setState(() => _tab = i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final (label, val, status) in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                        const Spacer(),
+                        Text(status, style: const TextStyle(color: Color(0xFF9CD462), fontWeight: FontWeight.w700, fontSize: 12)),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: val.clamp(0.05, 1.0),
+                        minHeight: 8,
+                        backgroundColor: const Color(0xFF3E3B36),
+                        color: const Color(0xFF81B64C),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1686,9 +2893,9 @@ class _ReviewEvalBar extends StatelessWidget {
   }
 }
 
-
 class _PhasePill extends StatelessWidget {
   const _PhasePill({required this.label, required this.w, required this.b});
+
   final String label;
   final int w;
   final int b;
@@ -1767,7 +2974,7 @@ class _EvalGraphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final bg = Paint()..color = const Color(0xFF262626);
+    final bg = Paint()..color = const Color(0xFF1F1D1A);
     final midY = size.height / 2;
     canvas.drawRRect(
       RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
@@ -1794,10 +3001,12 @@ class _EvalGraphPainter extends CustomPainter {
         ..color = Colors.grey.withValues(alpha: 0.45)
         ..strokeWidth = 1,
     );
+
     for (int i = 0; i < plies.length; i++) {
       final t = plies[i].type;
       if (t == ReviewMoveType.blunder ||
           t == ReviewMoveType.mistake ||
+          t == ReviewMoveType.miss ||
           t == ReviewMoveType.tricky ||
           t == ReviewMoveType.brilliant ||
           t == ReviewMoveType.great) {
@@ -1814,13 +3023,14 @@ class _EvalGraphPainter extends CustomPainter {
         );
       }
     }
+
     if (cursor >= 0 && cursor < plies.length) {
       final cx = plies.length == 1 ? size.width / 2 : (cursor / (plies.length - 1)) * size.width;
       canvas.drawLine(
         Offset(cx, 0),
         Offset(cx, size.height),
         Paint()
-          ..color = const Color(0xFF629924)
+          ..color = const Color(0xFF81B64C)
           ..strokeWidth = 2.0,
       );
     }

@@ -64,6 +64,7 @@ class MainActivity : FlutterActivity() {
   private var pendingLocalChunks: Int = 0
   private var isLocalSpeaking: Boolean = false
   private var lastUtteranceId: String? = null
+  private var activeUtteranceGroup: Long = 0L
   private val executor = Executors.newSingleThreadExecutor()
 
   // Fullscreen HTML5 / YouTube video overlay state
@@ -214,6 +215,7 @@ class MainActivity : FlutterActivity() {
   }
 
   private fun stopAllSpeech() {
+    activeUtteranceGroup += 1L
     releaseMediaPlayer()
     pendingLocalChunks = 0
     isLocalSpeaking = false
@@ -494,7 +496,13 @@ class MainActivity : FlutterActivity() {
         }
         tts?.setOnUtteranceProgressListener(
           object : UtteranceProgressListener() {
+            private fun isCurrentUtterance(utteranceId: String?): Boolean {
+              val id = utteranceId ?: return false
+              return id.startsWith("coach_${activeUtteranceGroup}_")
+            }
+
             override fun onStart(utteranceId: String?) {
+              if (!isCurrentUtterance(utteranceId)) return
               if (!isLocalSpeaking) {
                 isLocalSpeaking = true
                 emitTtsEvent("onSpeechStart")
@@ -502,6 +510,7 @@ class MainActivity : FlutterActivity() {
             }
 
             override fun onDone(utteranceId: String?) {
+              if (!isCurrentUtterance(utteranceId)) return
               pendingLocalChunks = (pendingLocalChunks - 1).coerceAtLeast(0)
               if (pendingLocalChunks == 0 || utteranceId == lastUtteranceId) {
                 pendingLocalChunks = 0
@@ -513,6 +522,7 @@ class MainActivity : FlutterActivity() {
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+              if (!isCurrentUtterance(utteranceId)) return
               pendingLocalChunks = (pendingLocalChunks - 1).coerceAtLeast(0)
               if (pendingLocalChunks == 0) {
                 isLocalSpeaking = false
@@ -522,6 +532,7 @@ class MainActivity : FlutterActivity() {
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+              if (!isCurrentUtterance(utteranceId)) return
               pendingLocalChunks = (pendingLocalChunks - 1).coerceAtLeast(0)
               if (pendingLocalChunks == 0) {
                 isLocalSpeaking = false
@@ -555,8 +566,12 @@ class MainActivity : FlutterActivity() {
           if (interrupt) {
             stopAllSpeech()
           } else {
-            // Do not cut off active cloud or local speech mid-sentence.
-            releaseMediaPlayer()
+            // Never kill an actively playing cloud utterance when non-interrupting local speech arrives.
+            val cloudActive = try { mediaPlayer?.isPlaying == true } catch (_: Exception) { false }
+            if (cloudActive) {
+              result.success("cloud_busy")
+              return@setMethodCallHandler
+            }
           }
           requestSpeechAudioFocus()
           val chosen = pickBestVoice(voiceName)
@@ -565,11 +580,16 @@ class MainActivity : FlutterActivity() {
           }
           tts?.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
           tts?.setPitch(pitch.coerceIn(0.7f, 1.3f))
-          val ts = System.currentTimeMillis()
           val isFirstFlush = interrupt || !isLocalSpeaking
+          if (isFirstFlush) {
+            activeUtteranceGroup += 1L
+            pendingLocalChunks = 0
+          }
+          val group = activeUtteranceGroup
+          val ts = System.currentTimeMillis()
           chunks.forEachIndexed { idx, chunk ->
             val mode = if (idx == 0 && isFirstFlush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val uid = "coach_${ts}_$idx"
+            val uid = "coach_${group}_${ts}_$idx"
             if (idx == chunks.lastIndex) lastUtteranceId = uid
             pendingLocalChunks += 1
             tts?.speak(chunk, mode, null, uid)
@@ -585,13 +605,18 @@ class MainActivity : FlutterActivity() {
           if (apiKey.isBlank() && endpoint.isBlank()) {
             result.error("NO_KEY", "Add your Gemini API key or Studio Voice URL in Voice Coach Settings.", null)
           } else {
+            // Stop local TTS immediately so cloud & local voices never collide during synthesis.
+            stopAllSpeech()
             synthesizeAndPlayCloud(text, voice, rate, apiKey, endpoint)
             result.success(true)
           }
         }
         "stop" -> {
+          val notifyDone = call.argument<Boolean>("notifyDone") ?: false
           stopAllSpeech()
-          emitTtsEvent("onSpeechDone")
+          if (notifyDone) {
+            emitTtsEvent("onSpeechDone")
+          }
           result.success(null)
         }
         else -> result.notImplemented()

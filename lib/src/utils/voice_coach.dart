@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +21,7 @@ class VoiceOption {
 
 class StudioVoicePersona {
   const StudioVoicePersona(this.id, this.title, this.subtitle);
+
   final String id;
   final String title;
   final String subtitle;
@@ -41,6 +43,7 @@ class _QueuedCloudUtterance {
     required this.apiKey,
     required this.endpoint,
   });
+
   final String text;
   final String persona;
   final double rate;
@@ -51,6 +54,9 @@ class _QueuedCloudUtterance {
 /// Professional Voice Coach supporting:
 /// 1. Studio AI Neural Voice (Gemini TTS 24kHz WAV via native MediaPlayer — queued cleanly)
 /// 2. Ranked HD Network/Neural Android Voices (sentence-chunked + queued so speech never cuts off)
+///
+/// Guarantees strict mutual exclusion between engines so two voices NEVER talk over each other,
+/// and supports scoped listener ownership so disposing one screen never breaks another.
 class VoiceCoach {
   VoiceCoach._();
 
@@ -66,8 +72,12 @@ class VoiceCoach {
 
   static bool _initialized = false;
   static bool _cloudPlaying = false;
+  static String _activeEngine = 'none'; // 'none' | 'hd' | 'cloud'
+  static int _speakSeq = 0;
   static Timer? _cloudWatchdog;
   static final List<_QueuedCloudUtterance> _cloudQueue = [];
+
+  static String? _listenerOwner;
   static void Function()? _onStart;
   static void Function()? _onDone;
   static void Function(String error)? _onError;
@@ -82,39 +92,49 @@ class VoiceCoach {
         case 'onSpeechDone':
           if (_cloudPlaying) {
             _cloudPlaying = false;
+            _cloudWatchdog?.cancel();
             if (_cloudQueue.isNotEmpty) {
               final next = _cloudQueue.removeAt(0);
               await _dispatchCloud(next);
               return;
             }
           }
+          _activeEngine = 'none';
           _onDone?.call();
         case 'onSpeechError':
           final msg = call.arguments is String ? call.arguments as String : 'Voice playback error.';
           _cloudPlaying = false;
+          _cloudWatchdog?.cancel();
           _onError?.call(msg);
           if (_cloudQueue.isNotEmpty) {
             final next = _cloudQueue.removeAt(0);
             await _dispatchCloud(next);
             return;
           }
+          _activeEngine = 'none';
           _onDone?.call();
       }
     });
   }
 
   static void setListeners({
+    String owner = 'global',
     void Function()? onStart,
     void Function()? onDone,
     void Function(String error)? onError,
   }) {
     _ensureHandler();
+    _listenerOwner = owner;
     _onStart = onStart;
     _onDone = onDone;
     _onError = onError;
   }
 
-  static void clearListeners() {
+  static void clearListeners({String? owner}) {
+    if (owner != null && _listenerOwner != null && _listenerOwner != owner) {
+      return;
+    }
+    _listenerOwner = null;
     _onStart = null;
     _onDone = null;
     _onError = null;
@@ -128,6 +148,7 @@ class VoiceCoach {
   static Future<void> setEnabled(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabled, value);
+    if (!value) await stop();
   }
 
   static Future<String> getMode() async {
@@ -138,6 +159,8 @@ class VoiceCoach {
   static Future<void> setMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kMode, mode);
+    // Cleanly stop active voice when switching models so both never overlap.
+    await stop();
   }
 
   static Future<double> getRate() async {
@@ -243,6 +266,7 @@ class VoiceCoach {
           final next = _cloudQueue.removeAt(0);
           _dispatchCloud(next);
         } else {
+          _activeEngine = 'none';
           _onDone?.call();
         }
       }
@@ -251,6 +275,7 @@ class VoiceCoach {
 
   static Future<void> _dispatchCloud(_QueuedCloudUtterance item) async {
     _cloudPlaying = true;
+    _activeEngine = 'cloud';
     _resetCloudWatchdog();
     try {
       await _channel.invokeMethod<void>('speakCloud', <String, dynamic>{
@@ -262,17 +287,21 @@ class VoiceCoach {
       });
     } on PlatformException catch (e) {
       _cloudPlaying = false;
+      _cloudWatchdog?.cancel();
+      _activeEngine = 'none';
       _onError?.call(e.message ?? 'Studio AI Voice unavailable.');
       _onDone?.call();
     } catch (e) {
       _cloudPlaying = false;
+      _cloudWatchdog?.cancel();
+      _activeEngine = 'none';
       _onError?.call('Studio AI Voice error: $e');
       _onDone?.call();
     }
   }
 
-  /// Speaks [text]. By default [interrupt] is false so rapid move explanations
-  /// are queued cleanly and NEVER cut each other off mid-sentence.
+  /// Speaks [text]. Guarantees mutual exclusion between Studio AI Voice and local HD TTS
+  /// so two voice models never collide.
   static Future<void> speak(
     String text, {
     double? rate,
@@ -280,24 +309,48 @@ class VoiceCoach {
     bool interrupt = false,
   }) async {
     _ensureHandler();
+    final seq = ++_speakSeq;
     final clean = text
         .replaceAll(RegExp(r'[`*_#~]+'), '')
         .replaceAll('!!', '')
         .replaceAll('!?', '')
         .replaceAll('?!', '')
         .replaceAll('??', '')
+        .replaceAll('→', 'to')
+        .replaceAll('✕', '')
+        .replaceAll('★', '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    if (clean.isEmpty) return;
+    if (clean.isEmpty) {
+      if (interrupt) _onDone?.call();
+      return;
+    }
     if (!force && !await isEnabled()) return;
+    if (seq != _speakSeq && interrupt) return;
 
     final effectiveRate = rate ?? await getRate();
     final mode = await getMode();
     final apiKey = await getApiKey();
     final endpoint = await getCustomEndpoint();
+    if (seq != _speakSeq && interrupt) return;
 
-    if (mode == 'studio_ai' && (apiKey.isNotEmpty || endpoint.isNotEmpty)) {
+    final useCloud = mode == 'studio_ai' && (apiKey.isNotEmpty || endpoint.isNotEmpty);
+
+    // If switching voice models while another is active, stop cleanly first.
+    if (useCloud && _activeEngine == 'hd') {
+      await _channel.invokeMethod<void>('stop').catchError((_) {});
+      _activeEngine = 'none';
+    } else if (!useCloud && _activeEngine == 'cloud') {
+      _cloudWatchdog?.cancel();
+      _cloudQueue.clear();
+      _cloudPlaying = false;
+      await _channel.invokeMethod<void>('stop').catchError((_) {});
+      _activeEngine = 'none';
+    }
+
+    if (useCloud) {
       final persona = await getStudioPersona();
+      if (seq != _speakSeq && interrupt) return;
       final item = _QueuedCloudUtterance(
         text: clean,
         persona: persona,
@@ -309,7 +362,7 @@ class VoiceCoach {
         _cloudQueue.clear();
         await _dispatchCloud(item);
       } else if (_cloudPlaying) {
-        if (_cloudQueue.length >= 3) _cloudQueue.removeAt(0);
+        if (_cloudQueue.length >= 2) _cloudQueue.removeAt(0);
         _cloudQueue.add(item);
       } else {
         await _dispatchCloud(item);
@@ -320,6 +373,8 @@ class VoiceCoach {
     try {
       final pitch = await getPitch();
       final voiceName = await getVoiceName();
+      if (seq != _speakSeq && interrupt) return;
+      _activeEngine = 'hd';
       await _channel.invokeMethod<void>('speak', <String, dynamic>{
         'text': clean,
         'rate': effectiveRate,
@@ -328,21 +383,27 @@ class VoiceCoach {
         'interrupt': interrupt,
       });
     } on MissingPluginException {
+      _activeEngine = 'none';
       _onError?.call('Voice engine unavailable on this platform.');
       _onDone?.call();
     } catch (_) {
+      _activeEngine = 'none';
       _onError?.call('Could not start voice coach.');
       _onDone?.call();
     }
   }
 
-  static Future<void> stop() async {
+  static Future<void> stop({bool notifyDone = false}) async {
     _ensureHandler();
+    _speakSeq++;
     _cloudWatchdog?.cancel();
     _cloudQueue.clear();
     _cloudPlaying = false;
+    _activeEngine = 'none';
     try {
-      await _channel.invokeMethod<void>('stop');
+      await _channel.invokeMethod<void>('stop', <String, dynamic>{
+        'notifyDone': notifyDone,
+      });
     } on MissingPluginException {
       // Ignore on unsupported platforms
     } catch (_) {
