@@ -11,7 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:sound_effect/sound_effect.dart';
 
 /// Maximum number of concurrent sounds that can be played.
-const _kMaxConcurrentStreams = 2;
+const _kMaxConcurrentStreams = 6;
 
 final _soundEffectPlugin = SoundEffect();
 
@@ -37,6 +37,14 @@ enum Sound() {
   learnStageStart,
   learnStageEnd,
   learnFailure,
+  // Original ChessMate review feedback chimes (preloaded in assets/sounds/standard).
+  reviewBrilliant,
+  reviewGreat,
+  reviewBest,
+  reviewBook,
+  reviewInaccuracy,
+  reviewMistake,
+  reviewBlunder,
 }
 
 /// A provider for [SoundService].
@@ -182,6 +190,30 @@ class SoundService(final Ref _ref) {
       _linuxSoundPlayer.play(sound.name, volume: finalVolume);
     } else {
       _soundEffectPlugin.play(sound.name, volume: finalVolume);
+    }
+  }
+
+  /// Ensures chess move & review feedback SFX are decoded and ready in memory
+  /// before stepping through or auto-playing Game Review (zero-latency playback).
+  Future<void> preloadReviewSounds() async {
+    try {
+      final theme = _ref.read(generalPreferencesProvider).soundTheme;
+      const reviewSounds = <Sound>{
+        Sound.move,
+        Sound.capture,
+        Sound.confirmation,
+        Sound.error,
+        Sound.reviewBrilliant,
+        Sound.reviewGreat,
+        Sound.reviewBest,
+        Sound.reviewBook,
+        Sound.reviewInaccuracy,
+        Sound.reviewMistake,
+        Sound.reviewBlunder,
+      };
+      await Future.wait(reviewSounds.map((s) => _loadSound(theme, s)));
+    } catch (e, st) {
+      _logger.warning('Failed to preload review sounds:', e, st);
     }
   }
 

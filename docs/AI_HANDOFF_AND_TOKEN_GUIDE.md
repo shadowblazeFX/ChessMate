@@ -62,21 +62,21 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v2.1.0`
+- **Current Version:** `v2.2.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.1.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.2.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v2.1.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v2.2.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
 
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com Video-Verified Game Review (`v2.1.0`)**: twin-sacrifice `equalOrDownSac`, equal/down forced-mate `mateSac`, unique forcing-mate `Great (!)`, forced-mate shortening `Inaccuracy (?!)`, custom `[FEN]` book guard, exchange/pawn-push/recapture sacs, deep post-move sacrifice confirmation + `exactTop` horizon protection, `pv2` bound filtering, strict `>= 20%` Blunder & `5–10%` Inaccuracy cutoffs, live depth badge (`D15`), CAPS2 accuracy, Game Rating, dynamic grades, forgiving Retry & `Key` jump |
-| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with matching `v2.1.0` Brilliant (`equalOrDownSac` + `mateSac`), unique forcing-mate `Great (!)`, forced-mate shortening `Inaccuracy (?!)`, strict Chess.com Expected Points cutoffs (`0/2/5/10/20%`), and passes real Coach Elo into Game Review |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Merged Chess.com + Lichess Game Review (`v2.2.0`)**: preloaded review feedback SFX, **true L-shaped Knight arrows** (`_KnightArrowPainter`), **Auto Mode** (`Auto`/`Pause` + Voice sync + speed toggle), **always-visible explanations** (color-aware + clean mate-drop text), **live vertical Eval Bar** + toggleable inline Eval Graph + clickable PV Best Line chip, direct **Lichess Analysis** bridge (`AnalysisOptions.pgn` preserving cursor & `[FEN]`), `pv1Fallback` + stronger movetimes + castling-normalized `exactTop`, strict Chess.com `Miss`/`Blunder` & indirect-sac fixes |
+| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with `v2.2.0` `pv1Fallback` fix, indirect pawn-sac false-positive fix, preloaded review feedback SFX chimes on player moves, and matching Chess.com Expected Points cutoffs (`0/2/5/10/20%`) |
 | `lib/src/view/drills/game_import_roadmap_screen.dart` | Parses & passes real **Lichess** & **Chess.com** `whiteElo` / `blackElo` ratings into Game Review |
 | `android/app/src/main/kotlin/org/lichess/mobileV2/MainActivity.kt` | **Free Hugging Face Kokoro-82M neural voice engine (`0 MB`, no API key, no account)**: primary CPU Space (`robinsaiworld-kokoro-tts-cpu`, fixed `/g/gradio_api/file=` -> `/gradio_api/file=` WAV download), automatic ZeroGPU backup (`remsky-kokoro-tts-zero`), SHA-256 local `.wav` caching, strict audio header validation, `AtomicLong` stale-request cancellation, and automatic Android TTS offline fallback |
 | `lib/src/utils/voice_coach.dart` | Defaults to **`hf_kokoro`** (`voice_coach_mode_v3`) mapping 4 distinct Kokoro voices (`Vishy -> bm_lewis`, `David -> am_michael`, `Maya -> af_heart`, `Viktor -> bm_george`) with mutual exclusion |
@@ -85,6 +85,7 @@
 | `lib/src/view/drills/coach_personas.dart` | 12 flat borderless vector badges, 4 Coach avatars, castling `visualMoveDestSquare(...)` fix |
 | `lib/src/view/settings/review_analysis_settings_screen.dart` | Merged `Review, Coach & Board Settings` hub |
 | `.github/workflows/release_apk.yml` | Strict secret scan (0 exclusions), monotonic `versionCode`, persistent CI signing keystore cache, `ChessMate-${TAG}-*.apk` release publisher |
+| `lib/src/service/sound_service.dart` | Preloads 7 original review feedback chimes (`reviewBrilliant`, `reviewGreat`, `reviewBest`, `reviewBook`, `reviewInaccuracy`, `reviewMistake`, `reviewBlunder`) with `maxStreams = 6` + `preloadReviewSounds()` |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This persistent handoff & low-token guide |
 
 ---
@@ -93,7 +94,19 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v2.1.0` (Current — Exact Chess.com Review Video Parity: Twin Sacrifices, Forced-Mate `!!`/`!` & Mate-Shortening `?!`):**
+- **`v2.2.0` (Current — Preloaded Brilliant/Feedback SFX, L-Shaped Knight Arrows, Auto Mode + Explanations, Lichess Analysis Merge & Review Bug Fixes):**
+  - **7 Original Preloaded Review Sound Effects (`.mp3` + `.aifc`, ~43 KB MP3):** Synthesized crisp sparkling `reviewBrilliant` arpeggio chime, `reviewGreat`, `reviewBest`, `reviewBook`, `reviewInaccuracy`, `reviewMistake`, and `reviewBlunder` in `assets/sounds/standard/`; bumped `SoundService` `_kMaxConcurrentStreams` `2 -> 6` and added `preloadReviewSounds()` called **before** Game Review & Coach Mode begin for zero-lag playback. Added SFX mute toggle in Review Settings.
+  - **True L-Shaped Knight Threat & Move Arrows:** Filtered all knight jumps out of straight `BoardWidget` arrows and rendered crisp rounded-elbow **L-shaped arrows** (`_KnightArrowPainter`, 2-square leg -> 90° bend -> 1-square leg -> arrowhead, shadow outlined, flip-aware) for orange threats, forks, green best moves, blue alternatives, and Show lines. Expanded threat highlights to K, Q, R, and undefended minor pieces.
+  - **Auto Mode & Always-Visible Explanations:** Added `Auto` / `Pause` button in the bottom bar + `Slow / Normal / Fast` speed setting in Review Menu. Syncs cleanly with Voice Coach (`onDone` + `11s` safety watchdog) or uses readable dwell times. Fixed Coach bubble so **every move** (including `Best`, `Excellent`, `Good`, `Book`, `Forced`, `Inaccuracy`) shows clear explanations!
+  - **Merged Lichess + Chess.com Review Experience:** Added direct **Open in Lichess Analysis** button (AppBar icon, Review Settings menu, and Summary screen) passing full clean PGN (`[White]`, `[Black]`, `[WhiteElo]`, `[BlackElo]`, `[Result]`, `[FEN]`) at the exact current move cursor (`AnalysisOptions.pgn`), restored the missing **live vertical Eval Bar** (`_VerticalEvalBar`), added a toggleable **inline Eval Graph**, clickable **Best line (PV)** chip, and detected opening subtitle in the AppBar.
+  - **Critical Accuracy & Glitch Fixes:**
+    - Fixed `pv1` missing-fallback bug in **both** Game Review & Play Coach (`pv1Fallback` prevents crushing positions from returning `0.00`).
+    - Upgraded default Stockfish movetimes (`fast 180ms`, `balanced 420ms`, `deep 700ms`, `ultra 1100ms`, forced moves `200ms`).
+    - Added castling-normalized `_sameMove(...)` comparison for `exactTop`.
+    - Fixed indirect pawn-push false-positive `Brilliant` bug (`!wasAttackedBefore || wasDefendedBefore || after.isCheck`).
+    - Aligned `Miss` vs `Blunder` (`>=25%` loss & `<25%` after = `Blunder`, tightened second `Miss` check to `>=10%`, `missedForcedMate < 600`).
+    - Fixed hardcoded `"leaves Black scrambling"` explanation bug (now uses real opponent color), fixed `"drops about 199.8 pawns"` on forced-mate blunders, fixed `onSpeak` missing `pitch`/`coachId`, sanitized preview board SAN, made Review Settings sheet scrollable, and renamed final-move button `'New Game'` -> `'Summary'`.
+- **`v2.1.0` (`43e5813`, run `52515268057`, green — Exact Chess.com Review Video Parity: Twin Sacrifices, Forced-Mate `!!`/`!` & Mate-Shortening `?!`):**
   - Verified frame-by-frame against the user's Chess.com Game Review screenrecording (`1. Ncb6+` through `9. Qa7#`, custom `[FEN]`) — now matches **9/9 White moves (`4 Brilliant, 2 Great, 3 Best`)** + Black `Forced` / `?!` shortening mate:
     - **Twin / Equal-or-Down Sacrifices (`!! Brilliant`):** Added `equalOrDownSac` (`matDiffBefore <= 200`, best/near-best `effLoss <= 1.2`, solid after) so twin knight sacrifices like `1. Ncb6+` (`+7.25` vs `#2 Nab6+ = +7.20`) award `!!` without spamming up-a-rook/queen positions.
     - **Forced-Mate Sacrifices (`!! Brilliant`):** Updated `mateSac` (`bestCp >= 9000`, `matDiffBefore <= 250 || secondCp < 8000`) so `4. Bf4+`, `5. Ra8+`, and `7. Ra8+` all award `!!`.

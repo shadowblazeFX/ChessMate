@@ -291,6 +291,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
           "Welcome! Let's play a game and I'll teach you strategy along the way. When you're ready, pick a color and let's begin.";
     }
     _loadPrefs();
+    unawaited(ref.read(soundServiceProvider).preloadReviewSounds());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncBoard();
@@ -360,7 +361,9 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _activeSearch?.stop();
     } catch (_) {}
     UciInfo? pv1;
+    UciInfo? pv1Fallback;
     UciInfo? pv2;
+    UciInfo? pv2Fallback;
     try {
       final req = SearchRequest(
         initialPosition: Chess.initial,
@@ -374,10 +377,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       final search = engine.search(req);
       _activeSearch = search;
       final sub = search.infos.listen((info) {
-        if (info.multiPv == 1 && !info.isLowerBound && !info.isUpperBound) {
-          if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+        if (info.multiPv == 1) {
+          if (!info.isLowerBound && !info.isUpperBound) {
+            if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+          } else if (pv1Fallback == null || info.depth >= pv1Fallback!.depth) {
+            pv1Fallback = info;
+          }
         } else if (info.multiPv == 2) {
-          if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+          if (!info.isLowerBound && !info.isUpperBound) {
+            if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+          } else if (pv2Fallback == null || info.depth >= pv2Fallback!.depth) {
+            pv2Fallback = info;
+          }
         }
       });
       final bestUci = await search.bestMove.timeout(
@@ -408,16 +419,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         return parsed is NormalMove ? parsed : null;
       }
 
-      final pv1First = pv1 != null && pv1!.pv.isNotEmpty ? pv1!.pv.first : null;
-      final pv2First = pv2 != null && pv2!.pv.isNotEmpty ? pv2!.pv.first : null;
+      final usePv1 = pv1 ?? pv1Fallback;
+      final usePv2 = pv2 ?? pv2Fallback;
+      final pv1First = usePv1 != null && usePv1.pv.isNotEmpty ? usePv1.pv.first : null;
+      final pv2First = usePv2 != null && usePv2.pv.isNotEmpty ? usePv2.pv.first : null;
       final bestMove = parseUci(bestUci) ?? parseUci(pv1First);
-      if (bestMove == null && pv1 == null) return null;
+      if (bestMove == null && usePv1 == null) return null;
       return _CoachEval(
         bestMove: bestMove,
-        bestCp: scoreFrom(pv1),
+        bestCp: scoreFrom(usePv1),
         secondMove: parseUci(pv2First),
-        secondCp: pv2 != null ? scoreFrom(pv2) : null,
-        mate: pv1?.mate,
+        secondCp: usePv2 != null ? scoreFrom(usePv2) : null,
+        mate: usePv1?.mate,
       );
     } catch (_) {
       return null;
@@ -993,7 +1006,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         if (defNow.isEmpty || minAtkNow + 100 < pVal) {
           final wasAtk = before.board.attacksTo(sq, opp).squares.isNotEmpty;
           final wasDef = before.board.attacksTo(sq, us).squares.isNotEmpty;
-          if (!wasAtk || wasDef || mover?.role == Role.pawn) {
+          if (!wasAtk || wasDef || after.isCheck) {
             realMaterialSac = true;
             break;
           }
@@ -1444,7 +1457,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     if (_interceptBlunders &&
         (quality == _MoveQuality.blunder || (quality == _MoveQuality.mistake && drop >= 210))) {
       _hadOpeningMistake = true;
-      ref.read(soundServiceProvider).play(Sound.error);
+      ref.read(soundServiceProvider).play(quality == _MoveQuality.blunder ? Sound.reviewBlunder : Sound.reviewMistake);
       setState(() {
         _pendingBlunder = _PendingBlunder(
           playerMove: candidate,
@@ -1487,6 +1500,23 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   }) {
     if (isPlayer) {
       ref.read(moveFeedbackServiceProvider).playedMove(SanMove(san, move));
+      final feedbackSound = switch (quality) {
+        _MoveQuality.brilliant => Sound.reviewBrilliant,
+        _MoveQuality.great => Sound.reviewGreat,
+        _MoveQuality.best => Sound.reviewBest,
+        _MoveQuality.book => Sound.reviewBook,
+        _MoveQuality.inaccuracy => Sound.reviewInaccuracy,
+        _MoveQuality.mistake => Sound.reviewMistake,
+        _MoveQuality.blunder => Sound.reviewBlunder,
+        _ => null,
+      };
+      if (feedbackSound != null) {
+        Future<void>.delayed(const Duration(milliseconds: 65), () {
+          if (mounted) {
+            ref.read(soundServiceProvider).play(feedbackSound, volume: 0.85);
+          }
+        });
+      }
     } else {
       ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(san, move));
     }

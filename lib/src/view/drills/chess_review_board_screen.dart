@@ -5,7 +5,9 @@ import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lichess_mobile/src/model/analysis/analysis_controller.dart';
 import 'package:lichess_mobile/src/model/common/chess.dart';
+import 'package:lichess_mobile/src/model/common/id.dart';
 import 'package:lichess_mobile/src/model/engine/engine.dart';
 import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
 import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
@@ -18,6 +20,7 @@ import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
+import 'package:lichess_mobile/src/view/analysis/analysis_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
@@ -301,7 +304,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   bool _showEvalBar = true;
   bool _showBadges = true;
   bool _showGreenArrow = true;
-    bool _voiceOn = true;
+  bool _feedbackSfxOn = true;
+  bool _showInlineGraph = false;
+  bool _voiceOn = true;
+  bool _autoPlay = false;
+  int _autoDelayMs = 2200; // Slow 3200 / Normal 2200 / Fast 1300
+  int _autoGen = 0;
+  Timer? _autoTimer;
+  Timer? _sfxTimer;
+  String _detectedOpening = '';
   CoachPersonality _coach = kCoachPersonalities.first;
   // "Show" tactical proof / PV playback state (matches uploaded Chess.com video)
   bool _showingLine = false;
@@ -341,12 +352,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       if (!mounted || !_analyzing) return;
       setState(() => _triviaIndex = (_triviaIndex + 1) % _kReviewTrivia.length);
     });
+    VoiceCoach.setListeners(
+      owner: 'game_review',
+      onDone: _onVoiceNarrationDone,
+      onError: (_) => _onVoiceNarrationDone(),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _controller != null) return;
       Position p = _startPosition;
       Move? last;
       for (final raw in widget.sanMoves) {
-        final mv = p.parseSan(raw.trim());
+        final cleaned = _sanitizeSan(raw);
+        if (cleaned.isEmpty || const {'1-0', '0-1', '1/2-1/2', '*', '½-½'}.contains(cleaned)) {
+          continue;
+        }
+        final mv = p.parseSan(cleaned);
         if (mv is NormalMove) {
           p = p.play(mv);
           last = mv;
@@ -375,6 +395,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   void dispose() {
     _triviaTimer?.cancel();
     _showTimer?.cancel();
+    _autoTimer?.cancel();
+    _sfxTimer?.cancel();
+    VoiceCoach.clearListeners(owner: 'game_review');
     VoiceCoach.stop();
     _stripScroll.dispose();
     _badgeAnim.dispose();
@@ -395,6 +418,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final arrowOn = await StudioStore.getReviewShowGreenArrow();
     final voiceEnabled = await VoiceCoach.isEnabled();
     final coachId = await StudioStore.getCoachStyle();
+    // Preload move + all 7 review feedback chimes into SoundPool RAM upfront for zero-lag playback!
+    await ref.read(soundServiceProvider).preloadReviewSounds();
     if (mounted) {
       setState(() {
         _coach = coachById(coachId);
@@ -694,6 +719,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     required Object gameToken,
   }) async {
     UciInfo? pv1;
+    UciInfo? pv1Fallback;
     UciInfo? pv2;
     UciInfo? pv2Fallback;
     final req = SearchRequest(
@@ -706,8 +732,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     );
     final search = engine.search(req);
     final sub = search.infos.listen((info) {
-      if (info.multiPv == 1 && !info.isLowerBound && !info.isUpperBound) {
-        if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+      if (info.multiPv == 1) {
+        if (!info.isLowerBound && !info.isUpperBound) {
+          if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+        } else if (pv1Fallback == null || info.depth >= pv1Fallback!.depth) {
+          pv1Fallback = info;
+        }
       } else if (info.multiPv == 2) {
         if (!info.isLowerBound && !info.isUpperBound) {
           if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
@@ -741,9 +771,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return parsed is NormalMove ? parsed : null;
     }
 
+    final usePv1 = pv1 ?? pv1Fallback;
     final pvMoves = <NormalMove>[];
-    if (pv1 != null) {
-      for (final u in pv1!.pv.take(7)) {
+    if (usePv1 != null) {
+      for (final u in usePv1.pv.take(7)) {
         final m = parseUci(u);
         if (m != null) pvMoves.add(m);
       }
@@ -754,12 +785,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     return _EvalResult(
       bestMove: bestMv,
       secondMove: secondMv,
-      bestCp: scoreFromInfo(pv1),
+      bestCp: scoreFromInfo(usePv1),
       secondCp: usePv2 != null ? scoreFromInfo(usePv2) : null,
       pv: pvMoves,
-      mate: pv1?.mate,
+      mate: usePv1?.mate,
       secondMate: usePv2?.mate,
-      depth: pv1?.depth ?? 0,
+      depth: usePv1?.depth ?? 0,
     );
   }
 
@@ -832,7 +863,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
 
     // 2. Already-decided winning position protection
-    final missedForcedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 650);
+    final missedForcedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 600);
     if (!missedForcedMate &&
         playedWpAfter >= 82.0 &&
         bestWp >= 86.0 &&
@@ -847,15 +878,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
 
     // 4. Miss (failed to punish opponent's blunder or missed forced mate)
-    if (missedForcedMate && effLoss >= 3.5 && playedWpAfter >= 42.0) {
+    //    If collapsing straight into a dead-lost position (>=25% loss & <25% after), it is a Blunder.
+    if (missedForcedMate && effLoss >= 3.0 && playedWpAfter >= 42.0) {
       return ReviewMoveType.miss;
     }
     final oppGift = oppSwing >= 12.0 && bestWp >= 68.0 && (bestCp == null || bestCp >= 160);
-    if (oppGift && effLoss >= 10.0 && (playedWpAfter >= oppPrevWp - 8.0 || playedWpAfter >= 32.0)) {
+    if (oppGift && effLoss >= 10.0 && !(effLoss >= 25.0 && playedWpAfter < 25.0) && (playedWpAfter >= oppPrevWp - 8.0 || playedWpAfter >= 32.0)) {
       return ReviewMoveType.miss;
     }
     if (oppSwing >= 8.0 &&
-        effLoss > 9.0 &&
+        effLoss >= 10.0 &&
         effLoss <= 22.0 &&
         playedWpAfter >= 30.0 &&
         playedWpAfter < 60.0 &&
@@ -1097,18 +1129,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return shapes;
     }
 
-    final piece = after.board.pieceAt(move.to);
+    final visualDest = visualMoveDestSquare(before, move);
+    final piece = after.board.pieceAt(visualDest);
     if (piece != null) {
       final opp = before.turn.opposite;
-      int orangeCount = 0;
-      for (final sq in attacks(piece, move.to, after.board.occupied).squares) {
+      final candidates = <(int, Square)>[];
+      for (final sq in attacks(piece, visualDest, after.board.occupied).squares) {
         final t = after.board.pieceAt(sq);
-        if (t != null && t.color == opp && (t.role == Role.king || t.role == Role.queen || t.role == Role.rook)) {
-          if (orangeCount < 2) {
-            shapes.add(Arrow(color: const Color(0xFFF5A623), orig: move.to, dest: sq));
-            orangeCount++;
-          }
+        if (t == null || t.color != opp) continue;
+        final defended = after.board.attacksTo(sq, opp).squares.isNotEmpty;
+        if (t.role == Role.king) {
+          candidates.add((100, sq));
+        } else if (t.role == Role.queen) {
+          candidates.add((80, sq));
+        } else if (t.role == Role.rook) {
+          candidates.add((60, sq));
+        } else if (t.role != Role.pawn && !defended) {
+          candidates.add((40, sq));
+        } else if (t.role == Role.pawn && !defended && type.isCelebration) {
+          candidates.add((20, sq));
         }
+      }
+      candidates.sort((a, b) => b.$1.compareTo(a.$1));
+      for (final item in candidates.take(2)) {
+        shapes.add(Arrow(color: const Color(0xFFF5A623), orig: visualDest, dest: item.$2));
       }
     }
     return shapes;
@@ -1170,7 +1214,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       if (defNow.isEmpty || minAtkNow + 100 < pVal) {
         final wasAttackedBefore = before.board.attacksTo(sq, opp).squares.isNotEmpty;
         final wasDefendedBefore = before.board.attacksTo(sq, us).squares.isNotEmpty;
-        if (!wasAttackedBefore || wasDefendedBefore || mover.role == Role.pawn) {
+        if (!wasAttackedBefore || wasDefendedBefore || after.isCheck) {
           if (_findSacrificeCapture(after, sq, opp) != null) {
             return (true, sq);
           }
@@ -1222,26 +1266,33 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
     final opp = before.turn.opposite;
+    final oppName = opp == Side.white ? 'White' : 'Black';
     final isAttacked = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     final isDefended = after.board.attacksTo(move.to, before.turn).squares.isNotEmpty;
     if (after.isCheckmate) return 'Checkmate! $san finishes the game immediately.';
     if (type == ReviewMoveType.forced) return 'There was only one legal move here — $san is forced.';
-    if (type == ReviewMoveType.book) return '$san follows solid opening theory and keeps your position harmonious.';
+    if (type == ReviewMoveType.book) return '$san follows solid opening theory and develops harmoniously.';
     if (type == ReviewMoveType.brilliant) {
       return victim != null
-          ? 'Brilliant sacrifice! $san breaks open the position and leaves Black scrambling.'
+          ? 'Brilliant sacrifice! $san breaks open the position and leaves $oppName scrambling.'
           : 'Brilliant! $san offers material for a decisive attack or forced win.';
     }
     if (type == ReviewMoveType.great) {
       return 'Great find! $san was the only critical move keeping full control.';
     }
     if (type == ReviewMoveType.tricky) {
-      return 'Tricky move! $san sets a sharp threat that is tough to handle over the board.';
+      return 'Tricky move! $san sets a sharp threat that tests $oppName over the board.';
     }
     if (type == ReviewMoveType.miss) {
-      return 'Missed opportunity! Tap Show or follow the green arrow (${bestSan ?? "stronger line"}).';
+      if (dropCp >= 9000) {
+        return 'Missed checkmate! ${bestSan != null ? "$bestSan led to a forced mate." : "A forcing mate was on the board."}';
+      }
+      return 'Missed opportunity! ${bestSan != null ? "$bestSan punished $oppName cleanly." : "Tap Show to see the stronger line."}';
     }
     if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
+      if (dropCp >= 9000) {
+        return '$san walks into a forced checkmate. ${bestSan != null ? "$bestSan kept you in the fight." : "Watch king safety."}';
+      }
       if (isAttacked && !isDefended && mover != null && mover.role != Role.pawn) {
         return '$san leaves your ${_roleName(mover.role)} hanging on ${move.to.name}. ${bestSan != null ? "Best was $bestSan." : ""}';
       }
@@ -1249,13 +1300,25 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return '$san drops about $pawns pawns. ${bestSan != null ? "$bestSan was much stronger." : "Look for active defense."}';
     }
     if (type == ReviewMoveType.inaccuracy) {
-      return '$san is playable, though ${bestSan ?? "another square"} kept tighter control.';
+      if (dropCp >= 10 && dropCp < 500 && bestSan == null) {
+        return '$san allows a faster mating net — keep resisting as long as possible.';
+      }
+      return '$san is playable, though ${bestSan != null ? "$bestSan kept tighter control" : "another square was more accurate"}.';
+    }
+    if (type == ReviewMoveType.best) {
+      if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
+        return 'Best move! Smart castling keeps your king safe and brings the rook into play.';
+      }
+      if (after.isCheck) return 'Best move! $san delivers check and keeps the initiative.';
+      if (victim != null) return 'Best move! $san wins the ${_roleName(victim.role)} on ${move.to.name}.';
+      return 'Best move! $san matches Stockfish's top choice.';
     }
     if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
       return 'Smart castling — king tucked away and rook ready to join.';
     }
     if (after.isCheck) return '$san delivers check and keeps the initiative.';
     if (victim != null) return '$san captures the ${_roleName(victim.role)} on ${move.to.name}.';
+    if (type == ReviewMoveType.excellent) return '$san is nearly as strong as the engine's top choice.';
     return '$san keeps your pieces coordinated and controls key squares.';
   }
 
@@ -1378,11 +1441,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
     final gameToken = Object();
     final int movetimeMs = switch (_depthMode) {
-      'fast' => 110,
-      'balanced' => 260,
-      'deep' => 500,
-      'ultra' => 900,
-      _ => 320,
+      'fast' => 180,
+      'balanced' => 420,
+      'deep' => 700,
+      'ultra' => 1100,
+      _ => 420,
     };
     final SearchLimit searchLimit = _depthMode == 'depth'
         ? SearchLimit.depth(_fixedDepth)
@@ -1403,10 +1466,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         if (!isInteriorBook) {
           if (sfEngine != null && !sfEngine.isDead) {
             final useLimit = legalCount <= 1
-                ? const SearchLimit.movetime(Duration(milliseconds: 80))
+                ? const SearchLimit.movetime(Duration(milliseconds: 200))
                 : searchLimit;
             final useTimeout = legalCount <= 1
-                ? const Duration(milliseconds: 1000)
+                ? const Duration(milliseconds: 1400)
                 : searchTimeout;
             evals[i] = await _searchWithStockfish(
               engine: sfEngine,
@@ -1516,9 +1579,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       var eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
 
       final exactTop = eBefore.bestMove != null &&
-          eBefore.bestMove!.from == mv.from &&
-          eBefore.bestMove!.to == mv.to &&
-          eBefore.bestMove!.promotion == mv.promotion;
+          _sameMove(before, eBefore.bestMove!, mv);
       final mover = before.board.pieceAt(mv.from);
       final victim = before.board.pieceAt(mv.to);
       final isCapture = victim != null;
@@ -1912,6 +1973,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       _wHasEnd = wEnd.isNotEmpty;
       _bHasMid = bMid.isNotEmpty;
       _bHasEnd = bEnd.isNotEmpty;
+      _detectedOpening = openingLabels.lastWhere(
+        (s) => s.trim().isNotEmpty,
+        orElse: () => widget.openingName,
+      );
       _mistakesSaved = false;
     });
     _syncBoard(playSound: false);
@@ -1974,6 +2039,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
     if (playSound && ply != null && !_retryMode && !_showingLine) {
       ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(ply.san, ply.move));
+      _playReviewFeedbackSfx(ply.type);
     }
     if (mounted) setState(() {});
   }
@@ -2068,7 +2134,163 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     _syncBoard(playSound: false);
   }
 
+  static bool _sameMove(Position pos, NormalMove a, NormalMove b) {
+    if (a.from == b.from && a.to == b.to && a.promotion == b.promotion) return true;
+    final normA = pos.normalizeMove(a);
+    final normB = pos.normalizeMove(b);
+    return normA is NormalMove &&
+        normB is NormalMove &&
+        normA.from == normB.from &&
+        normA.to == normB.to &&
+        normA.promotion == normB.promotion;
+  }
+
+  void _playReviewFeedbackSfx(ReviewMoveType type) {
+    _sfxTimer?.cancel();
+    if (!_feedbackSfxOn) return;
+    final sound = switch (type) {
+      ReviewMoveType.brilliant => Sound.reviewBrilliant,
+      ReviewMoveType.great => Sound.reviewGreat,
+      ReviewMoveType.tricky => Sound.reviewGreat,
+      ReviewMoveType.best => Sound.reviewBest,
+      ReviewMoveType.book => Sound.reviewBook,
+      ReviewMoveType.inaccuracy => Sound.reviewInaccuracy,
+      ReviewMoveType.mistake => Sound.reviewMistake,
+      ReviewMoveType.miss => Sound.reviewMistake,
+      ReviewMoveType.blunder => Sound.reviewBlunder,
+      _ => null,
+    };
+    if (sound == null) return;
+    final delayMs = type == ReviewMoveType.brilliant ? 55 : 70;
+    final vol = (type == ReviewMoveType.brilliant || type == ReviewMoveType.blunder) ? 0.92 : 0.78;
+    _sfxTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (mounted) {
+        ref.read(soundServiceProvider).play(sound, volume: vol);
+      }
+    });
+  }
+
+  void _stopAutoPlay({bool silent = false}) {
+    _autoTimer?.cancel();
+    _autoGen++;
+    if (!_autoPlay) return;
+    if (!silent && mounted) {
+      setState(() => _autoPlay = false);
+    } else {
+      _autoPlay = false;
+    }
+  }
+
+  void _toggleAutoPlay() {
+    if (_plies.isEmpty) return;
+    if (_autoPlay) {
+      _stopAutoPlay();
+      VoiceCoach.stop();
+      return;
+    }
+    _stopShowLine(sync: false);
+    setState(() {
+      _autoPlay = true;
+      _retryMode = false;
+      _retryFeedback = '';
+    });
+    final startIdx = _cursor >= _plies.length - 1 ? 0 : (_cursor < 0 ? 0 : _cursor + 1);
+    _goTo(startIdx, speak: _voiceOn, fromAuto: true);
+  }
+
+  void _scheduleAutoAdvance(int gen, {required bool waitForVoice}) {
+    _autoTimer?.cancel();
+    if (!_autoPlay || !mounted || gen != _autoGen) return;
+    if (_cursor >= _plies.length - 1) {
+      _stopAutoPlay();
+      return;
+    }
+    final ply = _activePly;
+    final extraMs = (ply != null && (ply.type.isCelebration || ply.type.isRetryable)) ? 850 : 0;
+    final waitMs = waitForVoice ? 11000 : (_autoDelayMs + extraMs);
+    _autoTimer = Timer(Duration(milliseconds: waitMs), () {
+      if (!_autoPlay || !mounted || gen != _autoGen || _showSummary || _showingLine || _retryMode) {
+        return;
+      }
+      if (_cursor < _plies.length - 1) {
+        _goTo(_cursor + 1, speak: _voiceOn, fromAuto: true);
+      } else {
+        _stopAutoPlay();
+      }
+    });
+  }
+
+  void _onVoiceNarrationDone() {
+    if (!_autoPlay || !mounted || _showSummary || _showingLine || _retryMode) return;
+    final gen = _autoGen;
+    _autoTimer?.cancel();
+    if (_cursor >= _plies.length - 1) {
+      _autoTimer = Timer(const Duration(milliseconds: 550), () {
+        if (mounted && gen == _autoGen) _stopAutoPlay();
+      });
+      return;
+    }
+    _autoTimer = Timer(const Duration(milliseconds: 480), () {
+      if (!_autoPlay || !mounted || gen != _autoGen || _showSummary || _showingLine || _retryMode) {
+        return;
+      }
+      _goTo(_cursor + 1, speak: _voiceOn, fromAuto: true);
+    });
+  }
+
+  String _buildFullPgn() {
+    final buf = StringBuffer();
+    buf.writeln('[Event "${widget.platformLabel} Review"]');
+    final safeWhite = widget.whiteName.replaceAll('"', "'");
+    final safeBlack = widget.blackName.replaceAll('"', "'");
+    buf.writeln('[White "$safeWhite"]');
+    buf.writeln('[Black "$safeBlack"]');
+    if (widget.whiteElo != null) buf.writeln('[WhiteElo "${widget.whiteElo}"]');
+    if (widget.blackElo != null) buf.writeln('[BlackElo "${widget.blackElo}"]');
+    final res = widget.resultLabel.trim();
+    buf.writeln('[Result "${res.isEmpty ? '*' : res}"]');
+    final fen = widget.initialFen?.trim();
+    if (fen != null && fen.isNotEmpty) {
+      buf.writeln('[SetUp "1"]');
+      buf.writeln('[FEN "$fen"]');
+    }
+    buf.writeln();
+    for (int i = 0; i < _plies.length; i++) {
+      final p = _plies[i];
+      if (i == 0 && p.before.turn == Side.black) {
+        buf.write('${p.before.fullmoves}... ${p.san} ');
+      } else if (p.before.turn == Side.white) {
+        buf.write('${p.before.fullmoves}. ${p.san} ');
+      } else {
+        buf.write('${p.san} ');
+      }
+    }
+    buf.write(res.isEmpty ? '*' : res);
+    return buf.toString();
+  }
+
+  void _openLichessAnalysis() {
+    _stopAutoPlay();
+    _stopShowLine(sync: false);
+    VoiceCoach.stop();
+    final pgn = _buildFullPgn();
+    final targetCursor = (_cursor + 1).clamp(0, _plies.length);
+    Navigator.of(context).push(
+      AnalysisScreen.buildRoute(
+        AnalysisOptions.pgn(
+          id: const StringId('chessmate_review_to_lichess'),
+          orientation: _orientation,
+          pgn: pgn,
+          variant: Variant.standard,
+          isComputerAnalysisAllowed: true,
+          initialMoveCursor: targetCursor,
+        ),
+      ),
+    );
+  }
+
   void _startReviewFromSummary() {
+    _stopAutoPlay(silent: true);
     VoiceCoach.stop();
     setState(() {
       _hasStartedReview = true;
@@ -2079,7 +2301,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
   }
 
-  void _goTo(int nextCursor, {bool speak = false}) {
+  void _goTo(int nextCursor, {bool speak = false, bool fromAuto = false}) {
+    if (!fromAuto) _stopAutoPlay(silent: true);
     _stopShowLine(sync: false);
     final clamped = nextCursor.clamp(-1, _plies.length - 1);
     setState(() {
@@ -2091,8 +2314,19 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     _triggerBadgeAnimation();
     _scrollStripTo(clamped);
     final ply = _activePly;
-    if ((speak || _voiceOn) && ply != null) {
-      VoiceCoach.speak('${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}', rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: true, interrupt: true);
+    final willSpeak = (speak || _voiceOn) && ply != null;
+    if (willSpeak) {
+      VoiceCoach.speak(
+        '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
+        rate: _coach.voiceRateFactor,
+        pitch: _coach.voicePitch,
+        coachId: _coach.id,
+        force: true,
+        interrupt: true,
+      );
+    }
+    if (fromAuto && _autoPlay) {
+      _scheduleAutoAdvance(_autoGen, waitForVoice: willSpeak);
     }
   }
 
@@ -2272,32 +2506,35 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
             onPressed: () {
+              _stopAutoPlay(silent: true);
               if (!_analyzing && !_showSummary) {
                 _stopShowLine(sync: false);
+                VoiceCoach.stop();
                 setState(() => _showSummary = true);
               } else {
                 Navigator.of(context).pop();
               }
             },
           ),
-          title: const Text('Game Review'),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Game Review', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              if (_detectedOpening.trim().isNotEmpty && !_analyzing)
+                Text(
+                  _detectedOpening,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: Colors.white60, fontWeight: FontWeight.w500),
+                ),
+            ],
+          ),
           actions: [
             IconButton(
-              tooltip: 'Coach Mode / Analysis',
-              icon: const Icon(Icons.search_rounded, color: Colors.white),
-              onPressed: _analyzing
-                  ? null
-                  : () {
-                      _stopShowLine(sync: false);
-                      Navigator.of(context).push(
-                        CoachModeScreen.buildRoute(
-                          initialMoves: widget.sanMoves.take(math.min(widget.sanMoves.length, 16)).toList(),
-                          initialSide: widget.userSide,
-                          focusOpeningTitle: widget.openingName,
-                          enableOpeningGuide: true,
-                        ),
-                      );
-                    },
+              tooltip: 'Open in Lichess Analysis Board',
+              icon: const Icon(Icons.biotech_rounded, color: Colors.white),
+              onPressed: _analyzing || _plies.isEmpty ? null : _openLichessAnalysis,
             ),
             if (!_analyzing)
               IconButton(
@@ -2322,9 +2559,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       backgroundColor: const Color(0xFF262421),
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: Column(
@@ -2391,7 +2629,35 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     },
             ),
             ListTile(
-              leading: Icon(_voiceOn ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: Colors.white),
+              leading: const Icon(Icons.biotech_rounded, color: Color(0xFF81B64C)),
+              title: const Text('Open in Lichess Analysis', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('Full Stockfish lines, Opening Explorer & study tools', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+              onTap: _plies.isEmpty
+                  ? null
+                  : () {
+                      Navigator.of(ctx).pop();
+                      _openLichessAnalysis();
+                    },
+            ),
+            ListTile(
+              leading: const Icon(Icons.school_outlined, color: Colors.white70),
+              title: const Text('Practice in Coach Mode', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _stopAutoPlay(silent: true);
+                _stopShowLine(sync: false);
+                Navigator.of(context).push(
+                  CoachModeScreen.buildRoute(
+                    initialMoves: widget.sanMoves.take(math.min(widget.sanMoves.length, 16)).toList(),
+                    initialSide: widget.userSide,
+                    focusOpeningTitle: _detectedOpening.isNotEmpty ? _detectedOpening : widget.openingName,
+                    enableOpeningGuide: true,
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(_voiceOn ? Icons.record_voice_over_rounded : Icons.voice_over_off_rounded, color: Colors.white),
               title: Text(_voiceOn ? 'Mute Coach Voice' : 'Enable Coach Voice', style: const TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -2399,6 +2665,45 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 setState(() => _voiceOn = next);
                 VoiceCoach.setEnabled(next);
                 if (!next) VoiceCoach.stop();
+              },
+            ),
+            ListTile(
+              leading: Icon(_feedbackSfxOn ? Icons.music_note_rounded : Icons.music_off_rounded, color: _feedbackSfxOn ? const Color(0xFF1BACA6) : Colors.white70),
+              title: Text(_feedbackSfxOn ? 'Mute Review Sound Effects' : 'Enable Review Sound Effects', style: const TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() => _feedbackSfxOn = !_feedbackSfxOn);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.speed_rounded, color: Colors.white70),
+              title: Text(
+                'Auto-Play Speed · ${_autoDelayMs <= 1400 ? "Fast" : (_autoDelayMs <= 2400 ? "Normal" : "Slow")}',
+                style: const TextStyle(color: Colors.white),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() {
+                  _autoDelayMs = _autoDelayMs == 2200 ? 1300 : (_autoDelayMs == 1300 ? 3200 : 2200);
+                });
+              },
+            ),
+            ListTile(
+              leading: Icon(_showEvalBar ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined, color: _showEvalBar ? const Color(0xFF81B64C) : Colors.white70),
+              title: Text(_showEvalBar ? 'Hide Eval Bar' : 'Show Eval Bar', style: const TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                final next = !_showEvalBar;
+                setState(() => _showEvalBar = next);
+                StudioStore.setReviewShowEvalBar(next);
+              },
+            ),
+            ListTile(
+              leading: Icon(_showInlineGraph ? Icons.show_chart_rounded : Icons.ssid_chart_rounded, color: _showInlineGraph ? const Color(0xFF81B64C) : Colors.white70),
+              title: Text(_showInlineGraph ? 'Hide Eval Graph' : 'Show Eval Graph', style: const TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() => _showInlineGraph = !_showInlineGraph);
               },
             ),
             ListTile(
@@ -2446,6 +2751,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               },
             ),
           ],
+          ),
         ),
       ),
     );
@@ -2733,21 +3039,43 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                   ),
                   const SizedBox(height: 8),
                 ],
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF81B64C),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 50,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white24),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.biotech_rounded, size: 19),
+                          onPressed: _plies.isEmpty ? null : _openLichessAnalysis,
+                          label: const Text('Lichess Analysis', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
                     ),
-                    onPressed: _plies.isEmpty ? null : _startReviewFromSummary,
-                    child: Text(
-                      _hasStartedReview ? 'Continue Review' : 'Start Review',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox(
+                        height: 50,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF81B64C),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: _plies.isEmpty ? null : _startReviewFromSummary,
+                          child: Text(
+                            _hasStartedReview ? 'Continue Review' : 'Start Review',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),
@@ -2908,23 +3236,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             ply.type == ReviewMoveType.blunder ||
             ply.type == ReviewMoveType.mistake) &&
         (ply.proofMoves.isNotEmpty || ply.pvMoves.isNotEmpty || ply.bestMove != null);
+    final pvHint = (!_showingLine && ply != null && ply.pvSan.isNotEmpty && ply.type != ReviewMoveType.book)
+        ? ply.pvSan.take(4).join(' ')
+        : '';
     final bubbleMsg = _retryFeedback.isNotEmpty
         ? _retryFeedback
         : (_showingLine
             ? (showNoteText ?? pvLineText ?? '')
-            : (ply != null &&
-                    (ply.type == ReviewMoveType.brilliant ||
-                        ply.type == ReviewMoveType.great ||
-                        ply.type == ReviewMoveType.tricky ||
-                        ply.type == ReviewMoveType.blunder ||
-                        ply.type == ReviewMoveType.mistake ||
-                        ply.type == ReviewMoveType.miss)
-                ? ply.explanation
-                : ''));
+            : (ply?.explanation ?? ''));
+    final rawShapes = _activeShapes();
+    final knightArrows = rawShapes
+        .whereType<Arrow>()
+        .where((a) => _isKnightJump(a.orig, a.dest))
+        .toList(growable: false);
+    final boardShapes = knightArrows.isEmpty
+        ? rawShapes
+        : rawShapes.where((s) => s is! Arrow || !_isKnightJump(s.orig, s.dest)).toSet();
+    final evalFrac = _evalWhiteFrac(evalCp, mateWhite);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final boardSize = math.min(constraints.maxWidth, constraints.maxHeight * 0.62);
+        final evalBarW = _showEvalBar ? 14.0 : 0.0;
+        final evalGap = _showEvalBar ? 4.0 : 0.0;
+        final maxBoardW = constraints.maxWidth - evalBarW - evalGap;
+        final boardSize = math.min(maxBoardW, constraints.maxHeight * (_showInlineGraph ? 0.50 : 0.60));
         final cell = boardSize / 8.0;
         final fromOrigin = ply != null ? _squareOrigin(ply.move.from, boardSize) : null;
         final sqOrigin = ply != null ? _squareOrigin(visualMoveDestSquare(ply.before, ply.move), boardSize) : null;
@@ -2933,12 +3268,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
               child: ply == null
                   ? _CoachBubble(
                       coach: _coach,
                       title: 'Starting Position',
-                      message: '',
+                      message: 'Tap Next or Auto to walk through every move with explanations.',
                       evalText: '0.00',
                       evalPositive: true,
                     )
@@ -2952,6 +3287,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       showActionLabel: hasInlineProof ? (_showingLine ? 'Hide' : 'Show') : null,
                       onShowAction: hasInlineProof
                           ? () {
+                              _stopAutoPlay(silent: true);
                               if (_showingLine) {
                                 _stopShowLine();
                               } else {
@@ -2965,31 +3301,97 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       onSpeak: () => VoiceCoach.speak(
                         '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
                         rate: _coach.voiceRateFactor,
+                        pitch: _coach.voicePitch,
+                        coachId: _coach.id,
                         force: true,
                         interrupt: true,
                       ),
                     ),
             ),
 
+            if (pvHint.isNotEmpty && !_retryMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    _stopAutoPlay(silent: true);
+                    _startShowLine(forceBestFromBefore: true);
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF262421),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Best line: $pvHint',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white60, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ),
+
+            if (_showInlineGraph && _plies.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF211F1C),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: _EvalGraph(
+                  plies: _plies,
+                  cursor: _cursor,
+                  onTapPly: (idx) => _goTo(idx, speak: _voiceOn),
+                ),
+              ),
+
             Expanded(
               child: Center(
                 child: _controller != null
-                    ? SizedBox(
-                        width: boardSize,
-                        height: boardSize,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            BoardWidget(
-                              size: boardSize,
-                              orientation: _orientation,
-                              controller: _controller!,
-                              shapes: _activeShapes(),
-                              settings: prefs
-                                  .toBoardSettings(Variant.standard, appBrightness: Brightness.dark)
-                                  .copyWith(enablePremoves: false, borderRadius: BorderRadius.zero),
-                              onMove: (move, {viaDragAndDrop}) => _onRetryMove(move),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_showEvalBar) ...[
+                            _VerticalEvalBar(
+                              height: boardSize,
+                              width: evalBarW,
+                              whiteFraction: evalFrac,
+                              flipped: _orientation == Side.black,
                             ),
+                            SizedBox(width: evalGap),
+                          ],
+                          SizedBox(
+                            width: boardSize,
+                            height: boardSize,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                BoardWidget(
+                                  size: boardSize,
+                                  orientation: _orientation,
+                                  controller: _controller!,
+                                  shapes: boardShapes,
+                                  settings: prefs
+                                      .toBoardSettings(Variant.standard, appBrightness: Brightness.dark)
+                                      .copyWith(enablePremoves: false, borderRadius: BorderRadius.zero),
+                                  onMove: (move, {viaDragAndDrop}) => _onRetryMove(move),
+                                ),
+                                if (knightArrows.isNotEmpty)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: _KnightArrowPainter(
+                                          arrows: knightArrows,
+                                          orientation: _orientation,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                             if (_showBadges && !_retryMode && !_showingLine && ply != null && fromOrigin != null)
                               Positioned(
                                 left: fromOrigin.$1,
@@ -3094,8 +3496,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
+                              ],
+                            ),
+                          ),
+                        ],
                       )
                     : const SizedBox.shrink(),
               ),
@@ -3206,10 +3610,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 child: Row(
                   children: [
                     _BottomBarIconBtn(
+                      icon: _autoPlay ? Icons.pause_circle_filled_rounded : Icons.play_circle_outline_rounded,
+                      label: _autoPlay ? 'Pause' : 'Auto',
+                      active: _autoPlay,
+                      onTap: _plies.isEmpty ? null : _toggleAutoPlay,
+                    ),
+                    _BottomBarIconBtn(
                       icon: Icons.search_rounded,
                       label: _showingLine ? 'Hide' : 'Show',
                       active: _showingLine,
                       onTap: () {
+                        _stopAutoPlay(silent: true);
                         if (_showingLine) {
                           _stopShowLine();
                         } else {
@@ -3218,14 +3629,14 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       },
                     ),
                     _BottomBarIconBtn(
-                      icon: Icons.search_outlined,
+                      icon: Icons.lightbulb_outline_rounded,
                       label: 'Best',
-                      onTap: ply == null ? null : () => _startShowLine(forceBestFromBefore: true),
-                    ),
-                    _BottomBarIconBtn(
-                      icon: Icons.star_rounded,
-                      label: 'Skills',
-                      onTap: _openSkillsSheet,
+                      onTap: ply == null
+                          ? null
+                          : () {
+                              _stopAutoPlay(silent: true);
+                              _startShowLine(forceBestFromBefore: true);
+                            },
                     ),
                     if (canRetry)
                       _BottomBarIconBtn(
@@ -3233,6 +3644,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                         label: 'Retry',
                         active: _retryMode,
                         onTap: () {
+                          _stopAutoPlay(silent: true);
                           _stopShowLine(sync: false);
                           setState(() {
                             _retryMode = !_retryMode;
@@ -3242,6 +3654,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                           });
                           _syncBoard(playSound: false);
                         },
+                      )
+                    else
+                      _BottomBarIconBtn(
+                        icon: Icons.star_rounded,
+                        label: 'Skills',
+                        onTap: _openSkillsSheet,
                       ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -3254,19 +3672,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                           onPressed: () {
+                            _stopAutoPlay(silent: true);
                             if (_showingLine) {
                               _stopShowLine();
                             } else if (_cursor < _plies.length - 1) {
                               _goTo(_cursor + 1, speak: _voiceOn);
                             } else {
+                              VoiceCoach.stop();
                               setState(() => _showSummary = true);
                             }
                           },
                           child: Text(
                             _showingLine
                                 ? 'Resume'
-                                : (isFinalMove ? 'New Game' : 'Next'),
-                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                                : (isFinalMove ? 'Summary' : 'Next'),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),
@@ -3722,7 +4142,7 @@ class _BottomBarIconBtn extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -4079,4 +4499,161 @@ class _EvalGraphPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _EvalGraphPainter oldDelegate) =>
       oldDelegate.cursor != cursor || oldDelegate.plies != plies;
+}
+
+
+bool _isKnightJump(Square orig, Square dest) {
+  final df = (_fileOf(dest) - _fileOf(orig)).abs();
+  final dr = (_rankOf(dest) - _rankOf(orig)).abs();
+  return (df == 1 && dr == 2) || (df == 2 && dr == 1);
+}
+
+class _VerticalEvalBar extends StatelessWidget {
+  const _VerticalEvalBar({
+    required this.height,
+    required this.width,
+    required this.whiteFraction,
+    required this.flipped,
+  });
+
+  final double height;
+  final double width;
+  final double whiteFraction;
+  final bool flipped;
+
+  @override
+  Widget build(BuildContext context) {
+    final wf = whiteFraction.clamp(0.04, 0.96);
+    final topColor = flipped ? const Color(0xFFF2F2F2) : const Color(0xFF1F1D1A);
+    final botColor = flipped ? const Color(0xFF1F1D1A) : const Color(0xFFF2F2F2);
+    final topFrac = flipped ? wf : (1.0 - wf);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: width,
+              height: height * topFrac,
+              color: topColor,
+            ),
+            Expanded(
+              child: Container(width: width, color: botColor),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Draws crisp L-shaped knight arrows (2-square leg + rounded 90° bend + 1-square leg + arrowhead)
+/// matching Chess.com's knight threat and move arrows while honoring board orientation.
+class _KnightArrowPainter extends CustomPainter {
+  const _KnightArrowPainter({
+    required this.arrows,
+    required this.orientation,
+  });
+
+  final List<Arrow> arrows;
+  final Side orientation;
+
+  Offset _center(Square sq, double cell) {
+    final f = _fileOf(sq);
+    final r = _rankOf(sq);
+    final col = orientation == Side.white ? f : (7 - f);
+    final row = orientation == Side.white ? (7 - r) : r;
+    return Offset((col + 0.5) * cell, (row + 0.5) * cell);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = size.width / 8.0;
+    final shaftW = (cell * 0.21).clamp(5.0, 12.0);
+    final headLen = (cell * 0.42).clamp(11.0, 22.0);
+    final headHalfW = (cell * 0.30).clamp(8.0, 16.0);
+    final cornerR = (cell * 0.22).clamp(5.0, 11.0);
+
+    for (final arrow in arrows) {
+      final p0 = _center(arrow.orig, cell);
+      final p2 = _center(arrow.dest, cell);
+      final dx = p2.dx - p0.dx;
+      final dy = p2.dy - p0.dy;
+
+      // Always run the long (2-square) leg first, then turn 90° along the 1-square leg.
+      final bool horizFirst = dx.abs() > dy.abs();
+      final Offset corner = horizFirst ? Offset(p2.dx, p0.dy) : Offset(p0.dx, p2.dy);
+
+      final v1 = corner - p0;
+      final v1Len = v1.distance;
+      final u1 = v1Len > 0 ? v1 / v1Len : Offset.zero;
+
+      final v2 = p2 - corner;
+      final v2Len = v2.distance;
+      final u2 = v2Len > 0 ? v2 / v2Len : Offset.zero;
+
+      final start = p0 + u1 * (cell * 0.26);
+      final endTip = p2 - u2 * (cell * 0.14);
+      final shaftEnd = endTip - u2 * (headLen * 0.86);
+      final r = math.min(cornerR, math.min(v1Len * 0.35, v2Len * 0.35));
+      final bendIn = corner - u1 * r;
+      final bendOut = corner + u2 * r;
+
+      final shaftPath = Path()
+        ..moveTo(start.dx, start.dy)
+        ..lineTo(bendIn.dx, bendIn.dy)
+        ..quadraticBezierTo(corner.dx, corner.dy, bendOut.dx, bendOut.dy)
+        ..lineTo(shaftEnd.dx, shaftEnd.dy);
+
+      final perp = Offset(-u2.dy, u2.dx);
+      final headPath = Path()
+        ..moveTo(endTip.dx, endTip.dy)
+        ..lineTo(shaftEnd.dx + perp.dx * headHalfW, shaftEnd.dy + perp.dy * headHalfW)
+        ..lineTo(shaftEnd.dx - perp.dx * headHalfW, shaftEnd.dy - perp.dy * headHalfW)
+        ..close();
+
+      final color = arrow.color.withValues(alpha: 0.90);
+      final shadowPaint = Paint()
+        ..color = Colors.black.withValues(alpha: 0.28)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = shaftW + 2.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final shaftPaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = shaftW
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final headShadowPaint = Paint()
+        ..color = Colors.black.withValues(alpha: 0.24)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeJoin = StrokeJoin.round;
+      final headPaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.fill;
+
+      canvas.drawPath(shaftPath, shadowPaint);
+      canvas.drawPath(headPath, headShadowPaint);
+      canvas.drawPath(shaftPath, shaftPaint);
+      canvas.drawPath(headPath, headPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _KnightArrowPainter oldDelegate) {
+    if (oldDelegate.orientation != orientation) return true;
+    if (oldDelegate.arrows.length != arrows.length) return true;
+    for (int i = 0; i < arrows.length; i++) {
+      final a = oldDelegate.arrows[i];
+      final b = arrows[i];
+      if (a.orig != b.orig || a.dest != b.dest || a.color != b.color) return true;
+    }
+    return false;
+  }
 }
