@@ -26,6 +26,8 @@ class _ImportedGame {
     required this.openingName,
     required this.eco,
     required this.sanMoves,
+    this.whiteElo,
+    this.blackElo,
   });
 
   final String id;
@@ -38,6 +40,8 @@ class _ImportedGame {
   final String openingName;
   final String eco;
   final List<String> sanMoves;
+  final int? whiteElo;
+  final int? blackElo;
 }
 
 class _OpeningMistakeFinding {
@@ -201,8 +205,12 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
       if (line.trim().isEmpty) continue;
       final m = jsonDecode(line) as Map<String, dynamic>;
       final players = m['players'] as Map<String, dynamic>? ?? {};
-      final wUser = ((players['white'] as Map?)?['user'] as Map?)?['name'] as String? ?? 'White';
-      final bUser = ((players['black'] as Map?)?['user'] as Map?)?['name'] as String? ?? 'Black';
+      final wPlayer = players['white'] as Map?;
+      final bPlayer = players['black'] as Map?;
+      final wUser = (wPlayer?['user'] as Map?)?['name'] as String? ?? 'White';
+      final bUser = (bPlayer?['user'] as Map?)?['name'] as String? ?? 'Black';
+      final wElo = (wPlayer?['rating'] as num?)?.toInt();
+      final bElo = (bPlayer?['rating'] as num?)?.toInt();
       final userSide = bUser.toLowerCase() == lowerUser ? Side.black : Side.white;
       final winner = m['winner'] as String?;
       final result = winner == null
@@ -227,6 +235,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
           openingName: opening?['name'] as String? ?? 'Opening',
           eco: opening?['eco'] as String? ?? '',
           sanMoves: sans,
+          whiteElo: wElo,
+          blackElo: bElo,
         ),
       );
     }
@@ -277,6 +287,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
       final black = m['black'] as Map<String, dynamic>? ?? {};
       final wName = white['username'] as String? ?? 'White';
       final bName = black['username'] as String? ?? 'Black';
+      final wElo = (white['rating'] as num?)?.toInt();
+      final bElo = (black['rating'] as num?)?.toInt();
       final userSide = bName.toLowerCase() == lowerUser ? Side.black : Side.white;
       final userResultRaw = (userSide == Side.white ? white['result'] : black['result']) as String? ?? '';
       final result = userResultRaw == 'win'
@@ -306,6 +318,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
           openingName: openingName,
           eco: _extractHeader(pgn, 'ECO'),
           sanMoves: sans,
+          whiteElo: wElo,
+          blackElo: bElo,
         ),
       );
     }
@@ -789,6 +803,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
                           userSide: g.userSide,
                           sanMoves: g.sanMoves,
                           platformLabel: g.platform,
+                          whiteElo: g.whiteElo,
+                          blackElo: g.blackElo,
                         ),
                       );
                     },
@@ -804,6 +820,8 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
                         userSide: g.userSide,
                         sanMoves: g.sanMoves,
                         platformLabel: g.platform,
+                        whiteElo: g.whiteElo,
+                        blackElo: g.blackElo,
                       ),
                     );
                   },

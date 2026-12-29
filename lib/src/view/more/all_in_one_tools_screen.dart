@@ -644,7 +644,7 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
   final _endpointCtrl = TextEditingController();
 
   bool _enabled = true;
-  String _mode = 'hd_voice'; // 'hd_voice' | 'studio_ai'
+  String _mode = 'hf_kokoro'; // 'hf_kokoro' | 'hd_voice' | 'studio_ai'
   double _rate = 1.0;
   double _pitch = 0.96;
   String _voiceName = '';
@@ -725,8 +725,9 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
           const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'hd_voice', icon: Icon(Icons.graphic_eq), label: Text('HD Neural Voice')),
-              ButtonSegment(value: 'studio_ai', icon: Icon(Icons.auto_awesome), label: Text('Studio AI (TTS)')),
+              ButtonSegment(value: 'hf_kokoro', icon: Icon(Icons.record_voice_over_rounded), label: Text('HF Kokoro')),
+              ButtonSegment(value: 'hd_voice', icon: Icon(Icons.graphic_eq), label: Text('Device')),
+              ButtonSegment(value: 'studio_ai', icon: Icon(Icons.auto_awesome), label: Text('Custom API')),
             ],
             selected: {_mode},
             onSelectionChanged: (sel) async {
@@ -736,7 +737,32 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
             },
           ),
           const SizedBox(height: 16),
-          if (_mode == 'studio_ai') ...[
+          if (_mode == 'hf_kokoro') ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Free Hugging Face Kokoro-82M (0 MB · No API Key · No Account)',
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Uses free CPU-hosted Kokoro-82M neural voices with automatic backup and local caching — falls back to Device TTS only if offline.',
+                      style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('• Coach Vishy → bm_lewis (calm, analytical)', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach David → am_michael (warm mentor)', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach Maya → af_heart (expressive female)', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach Viktor → bm_george (sharp British GM)', style: TextStyle(fontSize: 12.5)),
+                  ],
+                ),
+              ),
+            ),
+          ] else if (_mode == 'studio_ai') ...[
             Text('Studio AI Coach Persona (24kHz WAV)', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             ...kStudioVoicePersonas.map((p) {

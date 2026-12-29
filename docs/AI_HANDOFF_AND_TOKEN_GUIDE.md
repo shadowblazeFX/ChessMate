@@ -62,26 +62,28 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v1.9.0`
+- **Current Version:** `v2.0.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.9.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.0.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v1.9.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v2.0.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
 
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com Support–aligned Game Review (`v1.9.0`)**: raw Stockfish cp -> single rating-aware Expected Points curve, CAPS2-style exponential accuracy (50% volatility-weighted + 50% harmonic mean, **excluding Book & Forced moves**), rating-aware **Game Rating** row, separated `wpBefore` vs `oppPrevWp`, piece-based Opening/Middlegame/Endgame phase detection, tied top-move `isBest`, rating-scaled strict `Brilliant`/`Great`/`Miss`, forced `MultiPV>=2` on key moves, dynamic Summary `Opening`/`Tactics`/`Strategy` grades, smooth interior book eval interpolation, `#` checkmate label fix, forgiving `Retry` (accepts tied `secondMove`), and compact **`Key` Moments** jump button |
-| `lib/src/view/more/import_pgn_screen.dart` | Hardened PGN import (`PgnGame.parsePgn` + fallback + `[FEN]` custom positions + **`[WhiteElo]` / `[BlackElo]` rating parsing**) |
-| `lib/src/view/settings/review_analysis_settings_screen.dart` | Merged `Review, Coach & Board Settings` hub with clear `MultiPV=1` warning note |
-| `lib/src/view/drills/coach_personas.dart` | 12 pure flat borderless vector `FlatReviewBadge` circles matching Video 1, 4 custom-illustrated `CoachPersonality` avatars (`Coach Vishy`, `Coach David`, `Coach Maya`, `Coach Viktor`), plus `visualMoveDestSquare(...)` castling fix |
-| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach with unlocked pieces during caught blunder, Retry blunder `_lastQuality` fix, castling badge fix, rare `Tricky`, and per-coach voices |
-| `lib/src/utils/voice_coach.dart` & `MainActivity.kt` | Distinct per-coach neural/network Android voices (zero API key required; ready for offline `sherpa_onnx` Kokoro-82M / Piper upgrade in `v2.0.0`) |
-| `lib/src/view/settings/settings_screen.dart` | Consolidated top `ChessMate Review, Coach & Board` section |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com-aligned Game Review (`v2.0.0`)**: fixed exchange sacs (`victimVal + 100 < moverVal`), pawn-push & recapture sacs, deep post-move sacrifice confirmation + `exactTop` horizon protection (kills `Brilliant -> Mistake` bug!), `pv2` bound filtering, `secondWp < 82%` not-already-won check, strict `>= 20%` Blunder & `5–10%` Inaccuracy cutoffs, live reached Stockfish depth badge (`D15`), CAPS2 accuracy (excluding Book/Forced), Game Rating, dynamic grades, forgiving Retry & `Key` jump |
+| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with matching `v2.0.0` Brilliant (exchange/pawn/recapture/indirect sacs), rating-scaled Great, strict Chess.com Expected Points cutoffs (`0/2/5/10/20%`), and passes real Coach Elo into Game Review |
+| `lib/src/view/drills/game_import_roadmap_screen.dart` | Parses & passes real **Lichess** & **Chess.com** `whiteElo` / `blackElo` ratings into Game Review |
+| `android/app/src/main/kotlin/org/lichess/mobileV2/MainActivity.kt` | **Free Hugging Face Kokoro-82M neural voice engine (`0 MB`, no API key, no account)**: primary CPU Space (`robinsaiworld-kokoro-tts-cpu`, fixed `/g/gradio_api/file=` -> `/gradio_api/file=` WAV download), automatic ZeroGPU backup (`remsky-kokoro-tts-zero`), SHA-256 local `.wav` caching, strict audio header validation, `AtomicLong` stale-request cancellation, and automatic Android TTS offline fallback |
+| `lib/src/utils/voice_coach.dart` | Defaults to **`hf_kokoro`** (`voice_coach_mode_v3`) mapping 4 distinct Kokoro voices (`Vishy -> bm_lewis`, `David -> am_michael`, `Maya -> af_heart`, `Viktor -> bm_george`) with mutual exclusion |
+| `lib/src/view/more/all_in_one_tools_screen.dart` | `Voice Coach Studio` with **`HF Kokoro`** (default free neural), `Device`, and `Custom API` options |
+| `lib/src/view/more/import_pgn_screen.dart` | Hardened PGN import (`PgnGame.parsePgn` + `[FEN]` + `[WhiteElo]`/`[BlackElo]`) |
+| `lib/src/view/drills/coach_personas.dart` | 12 flat borderless vector badges, 4 Coach avatars, castling `visualMoveDestSquare(...)` fix |
+| `lib/src/view/settings/review_analysis_settings_screen.dart` | Merged `Review, Coach & Board Settings` hub |
 | `.github/workflows/release_apk.yml` | Strict secret scan (0 exclusions), monotonic `versionCode`, persistent CI signing keystore cache, `ChessMate-${TAG}-*.apk` release publisher |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This persistent handoff & low-token guide |
 
@@ -91,15 +93,16 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v1.9.0` (Current — Chess.com Support–Aligned Review Accuracy, CAPS2 Blending, Dynamic Grades & Key Moments):**
-  - **Eliminated double-damped eval math:** Removed pre-compression `_calibrateCp` inside `_searchWithStockfish` so raw Stockfish NNUE centipawns feed cleanly into a single rating-aware Expected Points logistic curve.
-  - **CAPS2-style accuracy (no Book/Forced inflation):** Switched to the exponential expected-points accuracy curve blended **50% volatility-weighted average + 50% harmonic mean**, excluding `Book` and `Forced` moves from player & phase averages.
-  - **Real `Game Rating` & PGN ratings:** Added `[WhiteElo]` / `[BlackElo]` parsing in `ImportPgnScreen`, added rating-aware `_estimatedGameRating(acc, oppElo, resultScore)`, and displayed the real **Game Rating** row right below **Accuracy** on the Summary screen.
-  - **Fixed `wpBefore` vs `oppPrevWp` baseline:** Separated true pre-move eval (`bestWp` / `bestCp`) from opponent-mistake swing detection (`oppPrevWp`) so `Brilliant`, `Great`, and `Miss` classify accurately.
-  - **Rating-scaled `Brilliant` / `Great` / `Miss` + tied `isBest`:** Kept strict real-sacrifice requirement (no fake `!!`), allowed nearly-best sacrifices scaled by Elo, accepted tied top-engine moves (`loss <= 0.05 && cpDrop <= 3`), and guaranteed `MultiPV >= 2` on non-forced review positions.
-  - **Piece-based Game Phase + real Summary grades:** Replaced `i >= 52` endgame bug with real piece/queen counts and replaced hardcoded green checkmarks on **Opening / Tactics / Strategy** with real dynamic grades (`Great`/`Good`/`Fair`/`Weak`).
-  - **Quality-of-life fixes:** Smooth linear interpolation for interior book evals (no graph spikes), `#` checkmate label instead of `*`, forgiving `Retry` (accepts essentially-tied `secondMove`), and compact **`Key`** jump button in the move ticker bar.
-  - **Open-source offline voice research completed:** Evaluated zero-API, zero-account models (`Kokoro-82M` and `Piper` via `sherpa_onnx`, plus `VoxSherpa TTS` standalone engine) — awaiting user's choice before wiring into `v2.0.0`.
+- **`v2.0.0` (Current — All 7 Brilliant / Criteria Fixes, Strict Chess.com Cutoffs, Free Hugging Face Kokoro-82M Voice & Real Elo/Depth):**
+  - **Fixed ALL 7 Brilliant (`!!`) blockers (Game Review + Play Coach):**
+    - Fixed exchange-sacrifice math bug (`victimVal + 180 >= moverVal` had blocked every Rook-for-Knight `320+180=500` & Rook-for-Bishop `335+180=515` sacrifice!) → now `victimVal + 100 < moverVal` and `minAttackerVal + 100 < moverVal`.
+    - Eliminated the `Brilliant -> Mistake` horizon bug: added deep post-move Stockfish confirmation (`650ms`) on candidate sacrifices when shallow `eAfterOpp` disagrees `> 3.0%`, AND protected Stockfish's own #1 move (`exactTop`) from being demoted by shallow post-move noise.
+    - Enabled **pawn-push discovered sacrifices** and **recapture sacrifices** (removed blind early exits).
+    - Filtered `pv2` bound flags (`!isLowerBound && !isUpperBound`) with fallback, loosened `mateSac` (`secondCp < 600`), accepted `(clearGapCp || clearGapWp)`, and checked `secondWp < 82.0` so sacrifices in winning-only lines count just like Chess.com!
+  - **Strict Chess.com Support Cutoffs Everywhere:** Removed Blunder softening (`>= 20%` EP loss is always `Blunder`) and early check-Inaccuracy bump (`5–10%` only); upgraded `Play Coach` to pure `0 / 2 / 5 / 10 / 20%` Expected Points thresholds.
+  - **Real Ratings & Live Engine Depth:** Passed real `whiteElo`/`blackElo` from **Lichess**, **Chess.com**, and **Coach Match** into Game Review, and displayed actual reached Stockfish depth (`· D15`) next to the eval pill.
+  - **Free Hugging Face Kokoro-82M Voice (DEFAULT — 0 MB, No API Key, No Account):** Wired verified live CPU-hosted Kokoro-82M Space (`robinsaiworld-kokoro-tts-cpu`, fixing Gradio 5.12's `/g/gradio_api/file=` proxy bug!) + ZeroGPU backup (`remsky-kokoro-tts-zero`) directly in `MainActivity.kt` with SHA-256 WAV caching, audio-header validation, request cancellation, and automatic offline Device TTS fallback. Distinct coach voices: `Vishy -> bm_lewis`, `David -> am_michael`, `Maya -> af_heart`, `Viktor -> bm_george`.
+- **`v1.9.0` (`b2c5737`, run `52504463371`, green):** Chess.com Support CAPS2 accuracy, rating-aware Game Rating, piece-based phases, dynamic Summary grades, forgiving Retry & `Key` jump.
 - **`v1.8.0` (`67995c0`, run `52486619542`, green):** Castling/retry/blunder fixes, manual clickable trap `Show` chips, hardened PGN + FEN review, rare `Tricky`, distinct no-API per-coach voices.
 - **`v1.7.0` (`523b7ee`, run `52478235208`, green):** Flat Video 1 vector badges, strict Brilliants w/ proof lines, 4 custom Coach avatars & merged settings.
 - **`v1.6.0` (`1614f90`, green):** Exact frame-by-frame matte dark UI match for both Game Review and Play Coach videos.

@@ -938,11 +938,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required bool isBook,
     required bool isTopMove,
     required bool usedStockfish,
+    int playerElo = 1200,
   }) {
     final dropCp = math.max(0, bestCp - playedCp);
     final wpBefore = _winProb(bestCp);
     final wpAfter = _winProb(playedCp);
     final wpDrop = math.max(0.0, wpBefore - wpAfter);
+    final secondWp = secondCp != null ? _winProb(secondCp) : null;
 
     if (isBook && wpDrop < 6.0 && dropCp < 65) return _MoveQuality.book;
 
@@ -950,45 +952,82 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final mover = before.board.pieceAt(move.from);
     final after = before.play(move);
     final opp = before.turn.opposite;
-    final enemyTakesMover = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
+    final us = before.turn;
     final moverVal = mover != null ? _roleValue(mover.role) : 0;
     final victimVal = victim != null ? _roleValue(victim.role) : 0;
-        // Strict real sacrifice check: only from real Stockfish search, never 2-ply heuristic!
-    final attackersOnMoved = after.board.attacksTo(move.to, opp).squares;
-    final defendersOnMoved = after.board.attacksTo(move.to, before.turn).squares;
-    int minAtkVal = 99999;
-    for (final asq in attackersOnMoved) {
-      final ap = after.board.pieceAt(asq);
-      if (ap != null) minAtkVal = math.min(minAtkVal, _roleValue(ap.role));
-    }
-    final realMaterialSac = usedStockfish &&
+
+    // 1. Direct piece/exchange sacrifice (fixed: allows Rook-for-Knight/Bishop & recapture sacs!)
+    bool realMaterialSac = false;
+    if (usedStockfish &&
         mover != null &&
         mover.role != Role.pawn &&
         mover.role != Role.king &&
-        enemyTakesMover &&
-        (defendersOnMoved.isEmpty || minAtkVal + 120 < moverVal) &&
-        (victimVal + 180 < moverVal);
-    final hasGap = secondCp != null && (bestCp - secondCp) >= 85;
-    final isMateSac = bestCp >= 9000 && secondCp != null && secondCp < 350;
+        victimVal + 100 < moverVal) {
+      final attackersOnMoved = after.board.attacksTo(move.to, opp).squares;
+      final defendersOnMoved = after.board.attacksTo(move.to, us).squares;
+      int minAtkVal = 99999;
+      for (final asq in attackersOnMoved) {
+        final ap = after.board.pieceAt(asq);
+        if (ap != null) minAtkVal = math.min(minAtkVal, _roleValue(ap.role));
+      }
+      if (attackersOnMoved.isNotEmpty && (defendersOnMoved.isEmpty || minAtkVal + 100 < moverVal)) {
+        realMaterialSac = true;
+      }
+    }
+    // 2. Indirect / pawn-push sacrifice leaving another piece hanging for compensation
+    if (usedStockfish && !realMaterialSac) {
+      for (final sq in after.board.occupied.squares) {
+        if (sq == move.to) continue;
+        final pc = after.board.pieceAt(sq);
+        if (pc == null || pc.color != us || pc.role == Role.pawn || pc.role == Role.king) continue;
+        final pVal = _roleValue(pc.role);
+        if (pVal <= victimVal + 100) continue;
+        final oppNow = after.board.attacksTo(sq, opp).squares;
+        if (oppNow.isEmpty) continue;
+        final defNow = after.board.attacksTo(sq, us).squares;
+        int minAtkNow = 99999;
+        for (final asq in oppNow) {
+          final ap = after.board.pieceAt(asq);
+          if (ap != null) minAtkNow = math.min(minAtkNow, _roleValue(ap.role));
+        }
+        if (defNow.isEmpty || minAtkNow + 100 < pVal) {
+          final wasAtk = before.board.attacksTo(sq, opp).squares.isNotEmpty;
+          final wasDef = before.board.attacksTo(sq, us).squares.isNotEmpty;
+          if (!wasAtk || wasDef || mover?.role == Role.pawn) {
+            realMaterialSac = true;
+            break;
+          }
+        }
+      }
+    }
+
+    final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.8 : 1.4);
+    final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 90);
+    final brilMinGapWp = playerElo < 1400 ? 3.5 : (playerElo < 2000 ? 5.0 : 6.5);
+    final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 13.5);
+    final clearGapCp = secondCp != null && (bestCp - secondCp) >= brilMinGapCp;
+    final clearGapWp = secondWp != null && (wpBefore - secondWp) >= brilMinGapWp;
+    final isMateSac = bestCp >= 9000 && (secondCp == null || secondCp < 600);
+    final notAlreadyWon = (wpBefore < 90.0 && bestCp < 650) || (secondWp != null && secondWp < 82.0);
     if (realMaterialSac &&
-        isTopMove &&
-        wpDrop <= 1.2 &&
-        wpAfter >= 47.0 &&
-        (isMateSac || (hasGap && wpBefore < 88.0 && bestCp < 520))) {
+        (isTopMove || wpDrop <= brilMaxLoss) &&
+        wpAfter >= 45.0 &&
+        (isMateSac || (notAlreadyWon && (clearGapCp || clearGapWp)))) {
       return _MoveQuality.brilliant;
     }
-    // Great move: only real Stockfish uniquely strong moves (no random checks/captures!)
+
+    // Great move (!): rating-scaled unique critical move
     if (usedStockfish &&
-        isTopMove &&
-        wpDrop <= 1.5 &&
-        secondCp != null &&
-        (bestCp - secondCp) >= 135 &&
-        wpBefore < 88.0 &&
+        (isTopMove || wpDrop <= 0.35) &&
+        secondWp != null &&
+        bestCp < 9000 &&
+        (wpBefore - secondWp) >= greatGap &&
+        notAlreadyWon &&
         wpAfter >= 46.0) {
       return _MoveQuality.great;
     }
 
-    if (isTopMove || (dropCp <= 12 && wpDrop <= 1.2)) {
+    if (isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate) {
       return _MoveQuality.best;
     }
 
@@ -1007,17 +1046,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         !isTopMove &&
         !isCapture &&
         threatHits >= 2 &&
-        dropCp >= 35 &&
-        dropCp <= 115 &&
+        wpDrop >= 2.0 &&
         wpDrop <= 7.5 &&
-        wpAfter >= 38.0) {
+        wpAfter >= 32.0 &&
+        wpAfter <= 80.0) {
       return _MoveQuality.tricky;
     }
 
-    if (wpDrop <= 2.5 || dropCp <= 25) return _MoveQuality.excellent;
-    if (wpDrop <= 5.5 || dropCp <= 55) return _MoveQuality.good;
-    if (wpDrop <= 10.5 || dropCp <= 120) return _MoveQuality.inaccuracy;
-    if (wpDrop <= 20.0 || dropCp <= 240) return _MoveQuality.mistake;
+    // Strict Chess.com Support Expected Points cutoffs (0 / 2 / 5 / 10 / 20%)
+    if (wpDrop <= 2.0) return _MoveQuality.excellent;
+    if (wpDrop <= 5.0) return _MoveQuality.good;
+    if (wpDrop <= 10.0) return _MoveQuality.inaccuracy;
+    if (wpDrop < 20.0) return _MoveQuality.mistake;
     return _MoveQuality.blunder;
   }
 
@@ -1363,6 +1403,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       isBook: isBook,
       isTopMove: sameAsBest,
       usedStockfish: usedSf,
+      playerElo: _level.elo,
     );
     final explanation = _explainMoveOutcome(
       before: beforePos,
@@ -2068,6 +2109,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         userSide: _playerSide,
         sanMoves: sans,
         platformLabel: 'Coach Match',
+        whiteElo: _playerSide == Side.white ? 1200 : _level.elo,
+        blackElo: _playerSide == Side.black ? 1200 : _level.elo,
       ),
     );
   }

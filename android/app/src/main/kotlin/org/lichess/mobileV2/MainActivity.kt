@@ -48,6 +48,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : FlutterActivity() {
   private val GESTURES_CHANNEL = "mobile.lichess.org/gestures_exclusion"
@@ -65,6 +66,7 @@ class MainActivity : FlutterActivity() {
   private var isLocalSpeaking: Boolean = false
   private var lastUtteranceId: String? = null
   private var activeUtteranceGroup: Long = 0L
+  private val hfRequestSeq = AtomicLong(0L)
   private val executor = Executors.newSingleThreadExecutor()
 
   // Fullscreen HTML5 / YouTube video overlay state
@@ -216,6 +218,7 @@ class MainActivity : FlutterActivity() {
 
   private fun stopAllSpeech() {
     activeUtteranceGroup += 1L
+    hfRequestSeq.incrementAndGet()
     releaseMediaPlayer()
     pendingLocalChunks = 0
     isLocalSpeaking = false
@@ -363,6 +366,281 @@ class MainActivity : FlutterActivity() {
       try {
         ttsChannel?.invokeMethod(method, args)
       } catch (_: Exception) {}
+    }
+  }
+
+  private fun kokoroVoiceForCoach(coachId: String?, requestedVoice: String?): String {
+    if (!requestedVoice.isNullOrBlank() && requestedVoice.contains("_")) {
+      return requestedVoice.trim()
+    }
+    return when (coachId?.lowercase(Locale.ROOT)) {
+      "tactical" -> "bm_lewis"   // Coach Vishy: calm, analytical
+      "mentor" -> "am_michael"   // Coach David: warm American mentor
+      "opening" -> "af_heart"    // Coach Maya: expressive female voice
+      "endgame" -> "bm_george"   // Coach Viktor: crisp British grandmaster
+      else -> "am_michael"
+    }
+  }
+
+  private fun isValidAudioBytes(bytes: ByteArray): Boolean {
+    if (bytes.size < 512) return false
+    val h0 = bytes[0].toInt() and 0xFF
+    val h1 = bytes[1].toInt() and 0xFF
+    val h2 = bytes[2].toInt() and 0xFF
+    val h3 = bytes[3].toInt() and 0xFF
+    val isRiff = h0 == 'R'.code && h1 == 'I'.code && h2 == 'F'.code && h3 == 'F'.code
+    val isId3 = h0 == 'I'.code && h1 == 'D'.code && h2 == '3'.code
+    val isOgg = h0 == 'O'.code && h1 == 'g'.code && h2 == 'g'.code && h3 == 'S'.code
+    val isFlac = h0 == 'f'.code && h1 == 'L'.code && h2 == 'a'.code && h3 == 'C'.code
+    val isMp3Sync = h0 == 0xFF && (h1 and 0xE0) == 0xE0
+    return isRiff || isId3 || isOgg || isFlac || isMp3Sync
+  }
+
+  private fun fetchHfGradioAudio(
+    baseUrl: String,
+    apiName: String,
+    text: String,
+    voice: String,
+    speed: Double,
+    reqId: Long,
+  ): ByteArray? {
+    if (hfRequestSeq.get() != reqId) return null
+    val postUrl = URL("$baseUrl/gradio_api/call/$apiName")
+    val postConn = (postUrl.openConnection() as HttpURLConnection).apply {
+      requestMethod = "POST"
+      connectTimeout = 9000
+      readTimeout = 12000
+      doOutput = true
+      setRequestProperty("Content-Type", "application/json")
+      setRequestProperty("User-Agent", "ChessMate/2.0")
+    }
+    val payload = JSONObject().apply {
+      put("data", JSONArray().put(text).put(voice).put(speed))
+    }.toString()
+    OutputStreamWriter(postConn.outputStream, Charsets.UTF_8).use { it.write(payload) }
+    val postCode = postConn.responseCode
+    val postBody = (if (postCode in 200..299) postConn.inputStream else postConn.errorStream)
+      ?.bufferedReader()?.use { it.readText() } ?: ""
+    postConn.disconnect()
+    if (postCode !in 200..299 || hfRequestSeq.get() != reqId) return null
+
+    val eventId = JSONObject(postBody).optString("event_id", "")
+    if (eventId.isBlank()) return null
+
+    val sseUrl = URL("$baseUrl/gradio_api/call/$apiName/$eventId")
+    val sseConn = (sseUrl.openConnection() as HttpURLConnection).apply {
+      requestMethod = "GET"
+      connectTimeout = 9000
+      readTimeout = 22000
+      setRequestProperty("Accept", "text/event-stream")
+      setRequestProperty("User-Agent", "ChessMate/2.0")
+    }
+    var audioUrl = ""
+    var audioPath = ""
+    var sawComplete = false
+    try {
+      sseConn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+        while (hfRequestSeq.get() == reqId) {
+          val line = reader.readLine() ?: break
+          if (line.startsWith("event: complete")) {
+            sawComplete = true
+          } else if (line.startsWith("event: error")) {
+            break
+          } else if (sawComplete && line.startsWith("data: ")) {
+            val arr = JSONArray(line.substring(6).trim())
+            if (arr.length() > 0) {
+              val item = arr.optJSONObject(0)
+              if (item != null) {
+                audioUrl = item.optString("url", "")
+                audioPath = item.optString("path", "")
+              }
+            }
+            break
+          }
+        }
+      }
+    } finally {
+      sseConn.disconnect()
+    }
+    if (hfRequestSeq.get() != reqId) return null
+    val candidates = linkedSetOf<String>()
+    if (audioUrl.isNotBlank()) {
+      // Fix Gradio 5.12 proxy quirk where /g/gradio_api/file= returns HTML instead of WAV
+      candidates.add(audioUrl.replace("/g/gradio_api/file=", "/gradio_api/file="))
+      candidates.add(audioUrl)
+    }
+    if (audioPath.isNotBlank()) {
+      candidates.add("$baseUrl/gradio_api/file=$audioPath")
+    }
+    for (cand in candidates) {
+      if (hfRequestSeq.get() != reqId) return null
+      try {
+        val dlConn = (URL(cand).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 8000
+          readTimeout = 15000
+          setRequestProperty("User-Agent", "ChessMate/2.0")
+        }
+        val code = dlConn.responseCode
+        val bytes = if (code in 200..299) dlConn.inputStream.use { it.readBytes() } else ByteArray(0)
+        dlConn.disconnect()
+        if (isValidAudioBytes(bytes)) return bytes
+      } catch (_: Exception) {}
+    }
+    return null
+  }
+
+  private fun speakLocalTtsDirect(
+    text: String,
+    rate: Float,
+    pitch: Float,
+    voiceName: String?,
+    coachId: String?,
+    interrupt: Boolean,
+  ) {
+    val chunks = splitIntoSpeechChunks(text)
+    if (chunks.isEmpty()) {
+      emitTtsEvent("onSpeechDone")
+      return
+    }
+    if (interrupt) stopAllSpeech()
+    requestSpeechAudioFocus()
+    val chosen = pickBestVoice(voiceName, coachId)
+    if (chosen != null) tts?.voice = chosen
+    tts?.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
+    tts?.setPitch(pitch.coerceIn(0.7f, 1.3f))
+    val isFirstFlush = interrupt || !isLocalSpeaking
+    if (isFirstFlush) {
+      activeUtteranceGroup += 1L
+      pendingLocalChunks = 0
+    }
+    val group = activeUtteranceGroup
+    val ts = System.currentTimeMillis()
+    chunks.forEachIndexed { idx, chunk ->
+      val mode = if (idx == 0 && isFirstFlush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+      val uid = "coach_${group}_${ts}_$idx"
+      if (idx == chunks.lastIndex) lastUtteranceId = uid
+      pendingLocalChunks += 1
+      tts?.speak(chunk, mode, null, uid)
+    }
+  }
+
+  private fun playCachedAudioFile(cacheFile: File, rate: Float, reqId: Long? = null) {
+    runOnUiThread {
+      if (reqId != null && hfRequestSeq.get() != reqId) return@runOnUiThread
+      try {
+        releaseMediaPlayer()
+        pendingLocalChunks = 0
+        isLocalSpeaking = false
+        try { tts?.stop() } catch (_: Exception) {}
+        requestSpeechAudioFocus()
+        val player = MediaPlayer().apply {
+          setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+              .build(),
+          )
+          setDataSource(cacheFile.absolutePath)
+          setOnPreparedListener { mp ->
+            if (reqId != null && hfRequestSeq.get() != reqId) {
+              releaseMediaPlayer()
+              return@setOnPreparedListener
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+              try {
+                mp.playbackParams = PlaybackParams().setSpeed(rate.coerceIn(0.75f, 1.45f))
+              } catch (_: Exception) {}
+            }
+            emitTtsEvent("onSpeechStart")
+            mp.start()
+          }
+          setOnCompletionListener {
+            releaseMediaPlayer()
+            abandonSpeechAudioFocus()
+            emitTtsEvent("onSpeechDone")
+          }
+          setOnErrorListener { _, _, _ ->
+            releaseMediaPlayer()
+            abandonSpeechAudioFocus()
+            emitTtsEvent("onSpeechError", "Audio playback failed.")
+            true
+          }
+          prepareAsync()
+        }
+        mediaPlayer = player
+      } catch (e: Exception) {
+        emitTtsEvent("onSpeechError", "Playback error: ${e.message}")
+      }
+    }
+  }
+
+  private fun synthesizeAndPlayHfKokoro(
+    text: String,
+    coachId: String?,
+    requestedVoice: String?,
+    rate: Float,
+    pitch: Float,
+    fallbackVoiceName: String?,
+  ) {
+    val reqId = hfRequestSeq.incrementAndGet()
+    val voice = kokoroVoiceForCoach(coachId, requestedVoice)
+    val speed = rate.toDouble().coerceIn(0.75, 1.35)
+    executor.execute {
+      try {
+        if (hfRequestSeq.get() != reqId) return@execute
+        val hashInput = "hf_kokoro_v1|$voice|$text"
+        val digest = MessageDigest.getInstance("SHA-256").digest(hashInput.toByteArray())
+        val cacheName = "hf_kokoro_" + digest.take(12).joinToString("") { "%02x".format(it) } + ".wav"
+        val cacheFile = File(cacheDir, cacheName)
+
+        if (cacheFile.exists() && cacheFile.length() > 512) {
+          val head = ByteArray(16)
+          cacheFile.inputStream().use { it.read(head) }
+          if (isValidAudioBytes(head + ByteArray(512))) {
+            playCachedAudioFile(cacheFile, 1.0f, reqId)
+            return@execute
+          } else {
+            cacheFile.delete()
+          }
+        }
+
+        // Primary: CPU-hosted Kokoro-82M Space (no ZeroGPU daily limit!)
+        // Backup: ZeroGPU Kokoro-82M Space
+        var bytes: ByteArray? = null
+        val spaces = listOf(
+          Pair("https://robinsaiworld-kokoro-tts-cpu.hf.space", "predict"),
+          Pair("https://remsky-kokoro-tts-zero.hf.space", "generate_speech_from_ui"),
+        )
+        for ((baseUrl, apiName) in spaces) {
+          if (hfRequestSeq.get() != reqId) return@execute
+          try {
+            bytes = fetchHfGradioAudio(baseUrl, apiName, text, voice, speed, reqId)
+            if (bytes != null && isValidAudioBytes(bytes)) break
+          } catch (_: Exception) {}
+        }
+
+        if (hfRequestSeq.get() != reqId) return@execute
+        if (bytes != null && isValidAudioBytes(bytes)) {
+          cacheFile.writeBytes(bytes)
+          playCachedAudioFile(cacheFile, 1.0f, reqId)
+        } else {
+          // Graceful offline/busy fallback so Coach never goes silent
+          runOnUiThread {
+            if (hfRequestSeq.get() == reqId) {
+              speakLocalTtsDirect(text, rate, pitch, fallbackVoiceName, coachId, interrupt = true)
+            }
+          }
+        }
+      } catch (_: Exception) {
+        if (hfRequestSeq.get() == reqId) {
+          runOnUiThread {
+            if (hfRequestSeq.get() == reqId) {
+              speakLocalTtsDirect(text, rate, pitch, fallbackVoiceName, coachId, interrupt = true)
+            }
+          }
+        }
+      }
     }
   }
 
@@ -636,6 +914,21 @@ class MainActivity : FlutterActivity() {
             tts?.speak(chunk, mode, null, uid)
           }
           result.success(chosen?.name ?: "default")
+        }
+        "speakHfKokoro" -> {
+          val text = call.argument<String>("text") ?: ""
+          val coachId = call.argument<String>("coachId")
+          val voice = call.argument<String>("voice")
+          val rate = (call.argument<Double>("rate") ?: 1.0).toFloat()
+          val pitch = (call.argument<Double>("pitch") ?: 1.0).toFloat()
+          val fallbackVoiceName = call.argument<String>("fallbackVoiceName")
+          if (text.isBlank()) {
+            result.success("empty")
+          } else {
+            stopAllSpeech()
+            synthesizeAndPlayHfKokoro(text, coachId, voice, rate, pitch, fallbackVoiceName)
+            result.success(true)
+          }
         }
         "speakCloud" -> {
           val text = call.argument<String>("text") ?: ""

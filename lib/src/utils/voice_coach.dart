@@ -62,7 +62,7 @@ class VoiceCoach {
 
   static const MethodChannel _channel = MethodChannel('mobile.lichess.org/tts');
   static const String _kEnabled = 'voice_coach_enabled';
-  static const String _kMode = 'voice_coach_mode_v2'; // 'studio_ai' | 'hd_voice'
+  static const String _kMode = 'voice_coach_mode_v3'; // 'hf_kokoro' | 'hd_voice' | 'studio_ai'
   static const String _kRate = 'voice_coach_rate';
   static const String _kPitch = 'voice_coach_pitch_v2';
   static const String _kVoiceName = 'voice_coach_voice_name_v2';
@@ -153,7 +153,7 @@ class VoiceCoach {
 
   static Future<String> getMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kMode) ?? 'hd_voice';
+    return prefs.getString(_kMode) ?? 'hf_kokoro';
   }
 
   static Future<void> setMode(String mode) async {
@@ -223,8 +223,19 @@ class VoiceCoach {
     await prefs.setString(_kEndpoint, url.trim());
   }
 
+  static String hfKokoroVoiceForCoach(String? coachId) => switch (coachId?.toLowerCase()) {
+        'tactical' => 'bm_lewis',
+        'mentor' => 'am_michael',
+        'opening' => 'af_heart',
+        'endgame' => 'bm_george',
+        _ => 'am_michael',
+      };
+
   static Future<String> activeEngineLabel() async {
     final mode = await getMode();
+    if (mode == 'hf_kokoro') {
+      return 'Free HF Kokoro · Neural';
+    }
     final key = await getApiKey();
     final endpoint = await getCustomEndpoint();
     if (mode == 'studio_ai' && (key.isNotEmpty || endpoint.isNotEmpty)) {
@@ -232,7 +243,7 @@ class VoiceCoach {
       return 'Studio AI Voice · $persona';
     }
     final name = await getVoiceName();
-    return name.isNotEmpty ? 'HD Voice · ${name.split('-').last}' : 'Auto HD Neural Voice';
+    return name.isNotEmpty ? 'Device Voice · ${name.split('-').last}' : 'Device Neural TTS';
   }
 
   static Future<List<VoiceOption>> getVoices() async {
@@ -336,13 +347,48 @@ class VoiceCoach {
     final endpoint = await getCustomEndpoint();
     if (seq != _speakSeq && interrupt) return;
 
+    final useHfKokoro = mode == 'hf_kokoro';
     final useCloud = mode == 'studio_ai' && (apiKey.isNotEmpty || endpoint.isNotEmpty);
 
+    // Guarantee mutual exclusion so two voice engines never overlap.
+    if (useHfKokoro) {
+      if (_activeEngine != 'none') {
+        _cloudWatchdog?.cancel();
+        _cloudQueue.clear();
+        _cloudPlaying = false;
+        await _channel.invokeMethod<void>('stop').catchError((_) {});
+        _activeEngine = 'none';
+      }
+      final effectivePitch = pitch ?? await getPitch();
+      final fallbackVoiceName = await getVoiceName();
+      if (seq != _speakSeq && interrupt) return;
+      try {
+        _activeEngine = 'hf';
+        await _channel.invokeMethod<void>('speakHfKokoro', <String, dynamic>{
+          'text': clean,
+          'coachId': coachId,
+          'voice': hfKokoroVoiceForCoach(coachId),
+          'rate': effectiveRate,
+          'pitch': effectivePitch,
+          'fallbackVoiceName': fallbackVoiceName,
+        });
+      } on MissingPluginException {
+        _activeEngine = 'none';
+        _onError?.call('Voice engine unavailable on this platform.');
+        _onDone?.call();
+      } catch (_) {
+        _activeEngine = 'none';
+        _onError?.call('Could not start Hugging Face voice.');
+        _onDone?.call();
+      }
+      return;
+    }
+
     // If switching voice models while another is active, stop cleanly first.
-    if (useCloud && _activeEngine == 'hd') {
+    if (useCloud && (_activeEngine == 'hd' || _activeEngine == 'hf')) {
       await _channel.invokeMethod<void>('stop').catchError((_) {});
       _activeEngine = 'none';
-    } else if (!useCloud && _activeEngine == 'cloud') {
+    } else if (!useCloud && (_activeEngine == 'cloud' || _activeEngine == 'hf')) {
       _cloudWatchdog?.cancel();
       _cloudQueue.clear();
       _cloudPlaying = false;

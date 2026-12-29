@@ -98,14 +98,18 @@ class _EvalResult {
     this.pv = const [],
     this.secondMove,
     this.mate,
+    this.secondMate,
+    this.depth = 0,
   });
 
   final NormalMove? bestMove;
   final NormalMove? secondMove;
-  final int bestCp; // mover POV, calibrated (or +/- 10000+ for mate)
+  final int bestCp; // mover POV, raw cp (or +/- 10000+ for mate)
   final int? secondCp; // mover POV
   final List<NormalMove> pv;
   final int? mate; // mover POV mate distance (positive = mover mates, negative = mated)
+  final int? secondMate;
+  final int depth; // actual Stockfish depth reached
 }
 
 class _ReviewPly {
@@ -137,6 +141,7 @@ class _ReviewPly {
     this.proofNotes = const [],
     this.isSacrifice = false,
     this.secondWpLoss,
+    this.depth = 0,
   });
 
   final int plyIndex;
@@ -166,6 +171,7 @@ class _ReviewPly {
   final List<String> proofNotes;
   final bool isSacrifice;
   final double? secondWpLoss;
+  final int depth;
 }
 
 const List<String> _kReviewTrivia = [
@@ -689,6 +695,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }) async {
     UciInfo? pv1;
     UciInfo? pv2;
+    UciInfo? pv2Fallback;
     final req = SearchRequest(
       initialPosition: _startPosition,
       moves: IList(uciMoves),
@@ -702,7 +709,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       if (info.multiPv == 1 && !info.isLowerBound && !info.isUpperBound) {
         if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
       } else if (info.multiPv == 2) {
-        if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+        if (!info.isLowerBound && !info.isUpperBound) {
+          if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+        } else if (pv2Fallback == null || info.depth >= pv2Fallback!.depth) {
+          pv2Fallback = info;
+        }
       }
     });
     final bestUci = await search.bestMove.timeout(
@@ -737,15 +748,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         if (m != null) pvMoves.add(m);
       }
     }
+    final usePv2 = pv2 ?? pv2Fallback;
     final bestMv = (pvMoves.isNotEmpty ? pvMoves.first : null) ?? parseUci(bestUci);
-    final secondMv = pv2 != null && pv2!.pv.isNotEmpty ? parseUci(pv2!.pv.first) : null;
+    final secondMv = usePv2 != null && usePv2.pv.isNotEmpty ? parseUci(usePv2.pv.first) : null;
     return _EvalResult(
       bestMove: bestMv,
       secondMove: secondMv,
       bestCp: scoreFromInfo(pv1),
-      secondCp: pv2 != null ? scoreFromInfo(pv2) : null,
+      secondCp: usePv2 != null ? scoreFromInfo(usePv2) : null,
       pv: pvMoves,
       mate: pv1?.mate,
+      secondMate: usePv2?.mate,
+      depth: pv1?.depth ?? 0,
     );
   }
 
@@ -795,19 +809,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 13.5);
     final oppSwing = bestWp - oppPrevWp;
 
-    // 1. Brilliant (!!): STRICT real piece/exchange sacrifice or tactical underpromotion.
-    // May be the best or nearly-best move (within rating-scaled loss), never in already-won games
-    // unless it forces mate, and never on ordinary defended pieces.
+    // 1. Brilliant (!!): Chess.com-aligned real piece/exchange sacrifice or tactical underpromotion.
+    // Checks that the move is best or nearly best, stays solid after, and that you were NOT
+    // already completely winning WITHOUT the sacrifice (secondWp < 82%).
     if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
-      final notWorseAfter = playedWpAfter >= 46.5 && (cpAfter == null || cpAfter >= -30);
-      final mateSac = bestCp != null && bestCp >= 9000 && secondCp != null && secondCp < 350;
+      final notWorseAfter = playedWpAfter >= 45.0 && (cpAfter == null || cpAfter >= -50);
+      final mateSac = bestCp != null && bestCp >= 9000 && (secondCp == null || secondCp < 600);
       final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
       final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
-      final notAlreadyWon = wpBefore < 88.0 &&
-          (cpBefore == null || cpBefore < 550) &&
-          (bestCp == null || bestCp < 550) &&
-          matDiffBefore < 450;
-      final soundSac = mateSac || (notAlreadyWon && clearGapCp && clearGapWp);
+      final notAlreadyWon = (wpBefore < 90.0 && (bestCp == null || bestCp < 650) && matDiffBefore < 500) ||
+          (secondWp != null && secondWp < 82.0);
+      final soundSac = mateSac || (notAlreadyWon && (clearGapCp || clearGapWp));
       if (notWorseAfter && (underpromoBrilliant || soundSac)) {
         return ReviewMoveType.brilliant;
       }
@@ -846,14 +858,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return ReviewMoveType.miss;
     }
 
-    // 5. Blunder vs Mistake boundary
-    if (effLoss > blunThresh) {
-      final stillAheadMid = playedWpAfter >= 50.8 && (cpAfter == null || cpAfter >= 10) && !isEndgame && effLoss <= blunThresh + 8.0;
-      final alreadyWorseEvasion = inCheck && bestWp < 43.0 && effLoss <= blunThresh + 6.0;
-      final moderateConcession = effLoss <= blunThresh + 2.8 && playedWpAfter >= 20.0 && !sacrifice;
-      if (stillAheadMid || alreadyWorseEvasion || moderateConcession) {
-        return ReviewMoveType.mistake;
-      }
+    // 5. Strict Chess.com Support Blunder cutoff: >= 20% Expected Points loss is ALWAYS Blunder
+    if (effLoss >= blunThresh) {
       return ReviewMoveType.blunder;
     }
 
@@ -871,9 +877,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
     if (effLoss > mistThresh) return ReviewMoveType.mistake;
 
-    // 7. Inaccuracy
-    final oppMistakeCheck = oppSwing >= 7.0 && givesCheck && effLoss >= 1.45;
-    if (effLoss > inaccThresh || oppMistakeCheck) return ReviewMoveType.inaccuracy;
+    // 7. Strict Chess.com Support Inaccuracy cutoff: 5% - 10% Expected Points loss
+    if (effLoss > inaccThresh) return ReviewMoveType.inaccuracy;
 
     // 8. Great Move (!): Unique critical move scaled by player rating
     if ((isBest || effLoss <= 0.35) &&
@@ -1100,43 +1105,42 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     NormalMove mv, {
     required bool isRecapture,
   }) {
-    if (isRecapture) return (false, null);
     final mover = before.board.pieceAt(mv.from);
-    if (mover == null || mover.role == Role.pawn || mover.role == Role.king) {
-      return (false, null);
-    }
+    if (mover == null) return (false, null);
     final victim = before.board.pieceAt(mv.to);
     final moverVal = _roleValue(mover.role);
     final victimVal = victim != null ? _roleValue(victim.role) : 0;
-    if (victimVal + 180 >= moverVal) return (false, null);
-
     final opp = before.turn.opposite;
     final us = before.turn;
 
-    final attackers = after.board.attacksTo(mv.to, opp).squares;
-    if (attackers.isNotEmpty) {
-      final defenders = after.board.attacksTo(mv.to, us).squares;
-      int minAttackerVal = 99999;
-      for (final sq in attackers) {
-        final ap = after.board.pieceAt(sq);
-        if (ap != null) {
-          final v = _roleValue(ap.role);
-          if (v < minAttackerVal) minAttackerVal = v;
+    // 1. Direct sacrifice of the moved piece (allows Rook-for-Knight/Bishop exchange sacs
+    //    AND recapture sacs when you capture a lower-value piece leaving yours hanging!).
+    if (mover.role != Role.pawn && mover.role != Role.king && victimVal + 100 < moverVal) {
+      final attackers = after.board.attacksTo(mv.to, opp).squares;
+      if (attackers.isNotEmpty) {
+        final defenders = after.board.attacksTo(mv.to, us).squares;
+        int minAttackerVal = 99999;
+        for (final sq in attackers) {
+          final ap = after.board.pieceAt(sq);
+          if (ap != null) {
+            final v = _roleValue(ap.role);
+            if (v < minAttackerVal) minAttackerVal = v;
+          }
         }
-      }
-      if (defenders.isEmpty || minAttackerVal + 120 < moverVal) {
-        if (_findSacrificeCapture(after, mv.to, opp) != null) {
+        final losingIfTaken = defenders.isEmpty || minAttackerVal + 100 < moverVal;
+        if (losingIfTaken && _findSacrificeCapture(after, mv.to, opp) != null) {
           return (true, mv.to);
         }
       }
     }
 
+    // 2. Indirect / pawn-push / discovered sacrifice leaving another piece hanging for compensation.
     for (final sq in after.board.occupied.squares) {
       if (sq == mv.to) continue;
       final p = after.board.pieceAt(sq);
       if (p == null || p.color != us || p.role == Role.pawn || p.role == Role.king) continue;
       final pVal = _roleValue(p.role);
-      if (pVal <= victimVal + 180) continue;
+      if (pVal <= victimVal + 100) continue;
       final oppNow = after.board.attacksTo(sq, opp).squares;
       if (oppNow.isEmpty) continue;
       final defNow = after.board.attacksTo(sq, us).squares;
@@ -1145,10 +1149,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         final ap = after.board.pieceAt(asq);
         if (ap != null) minAtkNow = math.min(minAtkNow, _roleValue(ap.role));
       }
-      if (defNow.isEmpty || minAtkNow + 120 < pVal) {
+      if (defNow.isEmpty || minAtkNow + 100 < pVal) {
         final wasAttackedBefore = before.board.attacksTo(sq, opp).squares.isNotEmpty;
         final wasDefendedBefore = before.board.attacksTo(sq, us).squares.isNotEmpty;
-        if (!wasAttackedBefore || wasDefendedBefore) {
+        if (!wasAttackedBefore || wasDefendedBefore || mover.role == Role.pawn) {
           if (_findSacrificeCapture(after, sq, opp) != null) {
             return (true, sq);
           }
@@ -1370,6 +1374,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         : Duration(milliseconds: movetimeMs + 1600);
 
     // Single pass: evaluate position before ply i (0..n), skipping book & forced single-legal positions!
+    // (sfEngine remains alive until after the classification loop for deep sacrifice confirmation.)
     final evals = List<_EvalResult?>.filled(n + 1, null);
     try {
       for (int i = 0; i < n; i++) {
@@ -1490,14 +1495,50 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final playerElo = before.turn == Side.white ? wBaseElo : bBaseElo;
 
       final eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
-      final eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
+      var eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
+
+      final exactTop = eBefore.bestMove != null &&
+          eBefore.bestMove!.from == mv.from &&
+          eBefore.bestMove!.to == mv.to &&
+          eBefore.bestMove!.promotion == mv.promotion;
+      final mover = before.board.pieceAt(mv.from);
+      final victim = before.board.pieceAt(mv.to);
+      final isCapture = victim != null;
+      final isRecapture = isCapture && prevCaptureSq == mv.to;
+      final sacInfo = _detectTrueSacrifice(before, after, mv, isRecapture: isRecapture);
+      final isSac = sacInfo.$1;
+      final sacSquare = sacInfo.$2;
 
       final bestCp = eBefore.bestCp;
       final secondCp = eBefore.secondCp;
-      final playedCp = after.isCheckmate ? 10000 : -eAfterOpp.bestCp;
-      final mateForMover = after.isCheckmate ? 0 : (eAfterOpp.mate != null ? -eAfterOpp.mate! : null);
-
+      int rawPlayedCp = after.isCheckmate ? 10000 : -eAfterOpp.bestCp;
       final bestWp = _expectedPointsPct(bestCp, elo: playerElo.toDouble());
+      final initialAfterWp = _expectedPointsPct(rawPlayedCp, elo: playerElo.toDouble());
+
+      // Deep confirmation for candidate sacrifices when shallow post-move search disagrees!
+      if (!inBook && !isForced && isSac && !after.isCheckmate && (bestWp - initialAfterWp) > 3.0) {
+        if (sfEngine != null && !sfEngine.isDead) {
+          try {
+            final recheck = await _searchWithStockfish(
+              engine: sfEngine,
+              uciMoves: uciHistory.sublist(0, i + 1),
+              limit: const SearchLimit.movetime(Duration(milliseconds: 650)),
+              timeout: const Duration(milliseconds: 2400),
+              multiPv: 1,
+              gameToken: gameToken,
+            );
+            eAfterOpp = recheck;
+            rawPlayedCp = -recheck.bestCp;
+          } catch (_) {}
+        }
+      }
+
+      // Never allow shallow post-move horizon noise to demote Stockfish's own #1 move (`exactTop`)
+      // into a Mistake or hide a Brilliant sacrifice!
+      final playedCp = (exactTop && !after.isCheckmate && rawPlayedCp < bestCp - 2)
+          ? bestCp
+          : rawPlayedCp;
+      final mateForMover = after.isCheckmate ? 0 : (eAfterOpp.mate != null ? -eAfterOpp.mate! : null);
       final oppPrevWp = i > 0 && evals[i - 1] != null
           ? _expectedPointsPct(-(evals[i - 1]!.bestCp), elo: playerElo.toDouble())
           : bestWp;
@@ -1507,19 +1548,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final loss = inBook || isForced ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
       final dropCp = inBook || isForced ? 0 : math.max(0, bestCp - playedCp);
 
-      final exactTop = eBefore.bestMove != null &&
-          eBefore.bestMove!.from == mv.from &&
-          eBefore.bestMove!.to == mv.to &&
-          eBefore.bestMove!.promotion == mv.promotion;
       final tiedTop = !inBook && !isForced && loss <= 0.05 && (bestCp - playedCp) <= 3;
       final isBest = exactTop || tiedTop || after.isCheckmate;
-      final mover = before.board.pieceAt(mv.from);
-      final victim = before.board.pieceAt(mv.to);
-      final isCapture = victim != null;
-      final isRecapture = isCapture && prevCaptureSq == mv.to;
-      final sacInfo = _detectTrueSacrifice(before, after, mv, isRecapture: isRecapture);
-      final isSac = sacInfo.$1;
-      final sacSquare = sacInfo.$2;
       final trickyTag = (!inBook && !isForced && !isBest) ? _trickyArchetype(before, after, mv) : '';
 
       // Piece-based game phase (Chess.com style — never labels move 27+ queen middlegames as Endgame)
@@ -1818,6 +1848,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           proofNotes: proofNotes,
           isSacrifice: isSac,
           secondWpLoss: secondWpLoss,
+          depth: eBefore.depth > 0 ? eBefore.depth : eAfterOpp.depth,
         ),
       );
       prevCritical = type == ReviewMoveType.great ||
@@ -2836,9 +2867,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final mateWhite = ply?.mateWhite;
     final isFinalMove = _cursor == _plies.length - 1 && _plies.isNotEmpty;
     final cleanResult = widget.resultLabel.trim();
-    final evalText = isFinalMove && cleanResult.isNotEmpty && cleanResult != '*'
+    final baseEvalText = isFinalMove && cleanResult.isNotEmpty && cleanResult != '*'
         ? cleanResult
         : _formatEval(evalCp, mateWhite);
+    final depthTag = (ply != null && ply.depth > 0 && ply.type != ReviewMoveType.book)
+        ? ' · D${ply.depth}'
+        : '';
+    final evalText = '$baseEvalText$depthTag';
     final canRetry = ply != null && ply.type.isRetryable;
 
     final showNoteText = _showingLine && _showNotes.isNotEmpty
