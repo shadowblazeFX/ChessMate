@@ -9,6 +9,7 @@ import 'package:lichess_mobile/src/model/analysis/analysis_controller.dart';
 import 'package:lichess_mobile/src/model/common/chess.dart';
 import 'package:lichess_mobile/src/model/common/id.dart';
 import 'package:lichess_mobile/src/model/engine/engine.dart';
+import 'package:lichess_mobile/src/model/engine/engine_budget.dart';
 import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
 import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
@@ -717,6 +718,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     required Duration timeout,
     required int multiPv,
     required Object gameToken,
+    int threads = 1,
   }) async {
     UciInfo? pv1;
     UciInfo? pv1Fallback;
@@ -727,6 +729,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       moves: IList(uciMoves),
       variant: Variant.standard,
       limit: limit,
+      threads: threads,
       multiPv: multiPv,
       game: gameToken,
     );
@@ -1311,14 +1314,14 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       }
       if (after.isCheck) return 'Best move! $san delivers check and keeps the initiative.';
       if (victim != null) return 'Best move! $san wins the ${_roleName(victim.role)} on ${move.to.name}.';
-      return 'Best move! $san matches Stockfish's top choice.';
+      return 'Best move! $san matches Stockfish\'s top choice.';
     }
     if (mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2) {
       return 'Smart castling — king tucked away and rook ready to join.';
     }
     if (after.isCheck) return '$san delivers check and keeps the initiative.';
     if (victim != null) return '$san captures the ${_roleName(victim.role)} on ${move.to.name}.';
-    if (type == ReviewMoveType.excellent) return '$san is nearly as strong as the engine's top choice.';
+    if (type == ReviewMoveType.excellent) return '$san is nearly as strong as the engine\'s top choice.';
     return '$san keeps your pieces coordinated and controls key squares.';
   }
 
@@ -1366,7 +1369,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final played = pos.makeSan(parsed);
       final after = played.$1;
       bool inBook = false;
-      if (bookActive && i < 24) {
+      if (bookActive && i < 30) {
         try {
           final hit = await openingService.fetchFromFen(after.fen);
           if (hit != null) {
@@ -1405,7 +1408,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return;
     }
 
-    // Attempt to acquire bundled native Stockfish NNUE (or user's downloaded latest NNUE).
+    // Use multi-core Stockfish threads (kept CONSTANT across the whole session so the engine
+    // never tears down/recreates its thread pool between moves).
+    final budget = ref.read(engineBudgetProvider);
+    final int reviewThreads = budget.analysisThreads(math.max(1, budget.maxCores - 1)).clamp(1, 4);
+
+    // Attempt to acquire bundled native Stockfish NNUE (full downloaded NNUE preferred, light fallback).
     Engine? sfEngine;
     ProviderSubscription<AsyncValue<Engine>>? engineSub;
     if (_enginePref != 'fast_local') {
@@ -1426,8 +1434,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           final name = spec is StockfishSpec && spec.nnuePath != null
               ? 'Stockfish NNUE'
               : 'Stockfish Light';
-          final depthTag = _depthMode == 'depth' ? 'D$_fixedDepth' : _depthMode.toUpperCase();
-          setState(() => _engineLabel = '$name · $depthTag · ${_multiPv}PV');
+          final depthTag = switch (_depthMode) {
+            'depth' => 'D$_fixedDepth',
+            'deep' => 'D16',
+            'ultra' => 'D18',
+            _ => _depthMode.toUpperCase(),
+          };
+          setState(() => _engineLabel = '$name · ${reviewThreads}T · $depthTag · ${_multiPv}PV');
         }
       } catch (_) {
         sfEngine = null;
@@ -1441,18 +1454,26 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
     final gameToken = Object();
     final int movetimeMs = switch (_depthMode) {
-      'fast' => 180,
-      'balanced' => 420,
-      'deep' => 700,
-      'ultra' => 1100,
-      _ => 420,
+      'fast' => 260,
+      'balanced' => 550,
+      'deep' => 1100,
+      'ultra' => 1600,
+      _ => 550,
     };
-    final SearchLimit searchLimit = _depthMode == 'depth'
-        ? SearchLimit.depth(_fixedDepth)
-        : SearchLimit.movetime(Duration(milliseconds: movetimeMs));
-    final Duration searchTimeout = _depthMode == 'depth'
-        ? const Duration(milliseconds: 5500)
-        : Duration(milliseconds: movetimeMs + 1600);
+    final SearchLimit searchLimit = switch (_depthMode) {
+      'depth' => SearchLimit.depth(_fixedDepth),
+      'deep' => const SearchLimit.depth(16),
+      'ultra' => const SearchLimit.depth(18),
+      _ => SearchLimit.movetime(Duration(milliseconds: movetimeMs)),
+    };
+    final Duration searchTimeout = switch (_depthMode) {
+      'depth' => const Duration(milliseconds: 7000),
+      'deep' => const Duration(milliseconds: 8000),
+      'ultra' => const Duration(milliseconds: 14000),
+      _ => Duration(milliseconds: movetimeMs + 2200),
+    };
+    final int confirmMs = math.max(950, math.min(1800, movetimeMs * 2));
+    int pass2Rechecks = 0;
 
     // Single pass: evaluate position before ply i (0..n), skipping book & forced single-legal positions!
     // (sfEngine remains alive until after the classification loop for deep sacrifice confirmation.)
@@ -1478,6 +1499,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               timeout: useTimeout,
               multiPv: legalCount <= 1 ? 1 : math.max(2, _multiPv),
               gameToken: gameToken,
+              threads: reviewThreads,
             );
           } else {
             evals[i] = _fallbackEvalPosition(beforePositions[i]);
@@ -1511,6 +1533,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             timeout: searchTimeout,
             multiPv: math.max(2, _multiPv),
             gameToken: gameToken,
+            threads: reviewThreads,
           );
         } else {
           evals[n] = _fallbackEvalPosition(finalPos);
@@ -1575,10 +1598,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final isForced = !inBook && legalCount == 1;
       final playerElo = before.turn == Side.white ? wBaseElo : bBaseElo;
 
-      final eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
+      var eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
       var eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
 
-      final exactTop = eBefore.bestMove != null &&
+      var exactTop = eBefore.bestMove != null &&
           _sameMove(before, eBefore.bestMove!, mv);
       final mover = before.board.pieceAt(mv.from);
       final victim = before.board.pieceAt(mv.to);
@@ -1588,26 +1611,61 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final isSac = sacInfo.$1;
       final sacSquare = sacInfo.$2;
 
-      final bestCp = eBefore.bestCp;
-      final secondCp = eBefore.secondCp;
+      var bestCp = eBefore.bestCp;
+      var secondCp = eBefore.secondCp;
       int rawPlayedCp = after.isCheckmate ? 10000 : -eAfterOpp.bestCp;
-      final bestWp = _expectedPointsPct(bestCp, elo: playerElo.toDouble());
+      var bestWp = _expectedPointsPct(bestCp, elo: playerElo.toDouble());
       final initialAfterWp = _expectedPointsPct(rawPlayedCp, elo: playerElo.toDouble());
+      final initialLoss = math.max(0.0, bestWp - initialAfterWp);
 
-      // Deep confirmation for candidate sacrifices when shallow post-move search disagrees!
-      if (!inBook && !isForced && isSac && !after.isCheckmate && (bestWp - initialAfterWp) > 3.0) {
+      // Chess.com-style Pass-2 deep confirmation (capped at 12 critical moves per game):
+      // Re-evaluates candidate sacrifices AND borderline Inaccuracy/Mistake/Blunder moves
+      // so shallow horizon noise never mislabels a Brilliant, Great, or Blunder!
+      final isBorderline = (initialLoss >= 3.8 && initialLoss <= 6.2) ||
+          (initialLoss >= 8.8 && initialLoss <= 11.4) ||
+          (initialLoss >= 18.2 && initialLoss <= 21.8);
+      final needsDeepSac = isSac && !after.isCheckmate && (initialLoss > 2.5 || eBefore.depth < 14);
+      final needsDeepBorderline = !isSac && !after.isCheckmate && isBorderline && eBefore.depth < 15;
+      if (!inBook && !isForced && (needsDeepSac || needsDeepBorderline) && pass2Rechecks < 12) {
         if (sfEngine != null && !sfEngine.isDead) {
+          pass2Rechecks++;
           try {
-            final recheck = await _searchWithStockfish(
-              engine: sfEngine,
-              uciMoves: uciHistory.sublist(0, i + 1),
-              limit: const SearchLimit.movetime(Duration(milliseconds: 650)),
-              timeout: const Duration(milliseconds: 2400),
-              multiPv: 1,
-              gameToken: gameToken,
-            );
-            eAfterOpp = recheck;
-            rawPlayedCp = -recheck.bestCp;
+            if (eBefore.depth < 15) {
+              final deepBefore = await _searchWithStockfish(
+                engine: sfEngine,
+                uciMoves: i == 0 ? const [] : uciHistory.sublist(0, i),
+                limit: SearchLimit.movetime(Duration(milliseconds: confirmMs)),
+                timeout: Duration(milliseconds: confirmMs + 2200),
+                multiPv: math.max(2, _multiPv),
+                gameToken: gameToken,
+                threads: reviewThreads,
+              );
+              if (deepBefore.depth >= eBefore.depth) {
+                eBefore = deepBefore;
+                evals[i] = deepBefore;
+                bestCp = deepBefore.bestCp;
+                secondCp = deepBefore.secondCp;
+                bestWp = _expectedPointsPct(bestCp, elo: playerElo.toDouble());
+                exactTop = deepBefore.bestMove != null &&
+                    _sameMove(before, deepBefore.bestMove!, mv);
+              }
+            }
+            if (eAfterOpp.depth < 15 && !after.isCheckmate) {
+              final recheck = await _searchWithStockfish(
+                engine: sfEngine,
+                uciMoves: uciHistory.sublist(0, i + 1),
+                limit: SearchLimit.movetime(Duration(milliseconds: confirmMs)),
+                timeout: Duration(milliseconds: confirmMs + 2200),
+                multiPv: 1,
+                gameToken: gameToken,
+                threads: reviewThreads,
+              );
+              if (recheck.depth >= eAfterOpp.depth) {
+                eAfterOpp = recheck;
+                evals[i + 1] = recheck;
+                rawPlayedCp = -recheck.bestCp;
+              }
+            }
           } catch (_) {}
         }
       }
@@ -1759,10 +1817,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             final refEval = await _searchWithStockfish(
               engine: sfEngine,
               uciMoves: [...uciHistory.sublist(0, i + 1), capMove.uci],
-              limit: const SearchLimit.movetime(Duration(milliseconds: 220)),
-              timeout: const Duration(milliseconds: 1400),
+              limit: const SearchLimit.movetime(Duration(milliseconds: 350)),
+              timeout: const Duration(milliseconds: 1800),
               multiPv: 1,
               gameToken: gameToken,
+              threads: reviewThreads,
             );
             refPv = refEval.pv;
           }

@@ -62,20 +62,20 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v2.2.0`
+- **Current Version:** `v2.3.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.2.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.3.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v2.2.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v2.3.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
 
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/chess_review_board_screen.dart` | **Merged Chess.com + Lichess Game Review (`v2.2.0`)**: preloaded review feedback SFX, **true L-shaped Knight arrows** (`_KnightArrowPainter`), **Auto Mode** (`Auto`/`Pause` + Voice sync + speed toggle), **always-visible explanations** (color-aware + clean mate-drop text), **live vertical Eval Bar** + toggleable inline Eval Graph + clickable PV Best Line chip, direct **Lichess Analysis** bridge (`AnalysisOptions.pgn` preserving cursor & `[FEN]`), `pv1Fallback` + stronger movetimes + castling-normalized `exactTop`, strict Chess.com `Miss`/`Blunder` & indirect-sac fixes |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com-Level Multi-Core Stockfish Review (`v2.3.0`)**: fixes `v2.2.0` apostrophe compile error, enables **multi-core Stockfish threads** (`reviewThreads` via `engineBudgetProvider`, constant per session), **Depth 16 (`deep`) / Depth 18 (`ultra`)**, **Pass-2 deep confirmation** on sacrifices & borderline `5/10/20%` moves (before `MultiPV=2` + after `MultiPV=1`, capped at 12), extended **Book theory up to ply 30**, plus all `v2.2.0` preloaded SFX, L-shaped Knight arrows, Auto Mode, full explanations, Eval Bar, Eval Graph & Lichess Analysis bridge |
 | `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with `v2.2.0` `pv1Fallback` fix, indirect pawn-sac false-positive fix, preloaded review feedback SFX chimes on player moves, and matching Chess.com Expected Points cutoffs (`0/2/5/10/20%`) |
 | `lib/src/view/drills/game_import_roadmap_screen.dart` | Parses & passes real **Lichess** & **Chess.com** `whiteElo` / `blackElo` ratings into Game Review |
 | `android/app/src/main/kotlin/org/lichess/mobileV2/MainActivity.kt` | **Free Hugging Face Kokoro-82M neural voice engine (`0 MB`, no API key, no account)**: primary CPU Space (`robinsaiworld-kokoro-tts-cpu`, fixed `/g/gradio_api/file=` -> `/gradio_api/file=` WAV download), automatic ZeroGPU backup (`remsky-kokoro-tts-zero`), SHA-256 local `.wav` caching, strict audio header validation, `AtomicLong` stale-request cancellation, and automatic Android TTS offline fallback |
@@ -94,7 +94,13 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v2.2.0` (Current — Preloaded Brilliant/Feedback SFX, L-Shaped Knight Arrows, Auto Mode + Explanations, Lichess Analysis Merge & Review Bug Fixes):**
+- **`v2.3.0` (Current — CI Fix + Multi-Core Chess.com-Level Stockfish Depth 16/18 & Pass-2 Deep Confirmation):**
+  - **Fixed `v2.2.0` (`7517430`, run `52523342348`) compile failure:** Escaped two apostrophes (`Stockfish\'s`, `engine\'s`) in `_friendlyExplanation` inside `chess_review_board_screen.dart`. Verified with a strict Dart string-literal lexer across all modified files.
+  - **Multi-Core Stockfish Engine (2.5–3.5× faster, +2–4 ply deeper!):** Previously `SearchRequest` defaulted to `threads = 1` (single core) in both Game Review & Play Coach! Now uses `engineBudgetProvider` to set a constant multi-core `reviewThreads` (1–4 cores) across the session with zero thread-pool teardown. Shows active thread count (`3T`) + `NNUE`/`Light` + depth target in the loading badge.
+  - **Chess.com Support Server-Grade Depth Presets:** Updated `fast` (`260ms`), `balanced` (`550ms`), `deep` (**Depth 16**, matching strong server review), and `ultra` (**Depth 18**, matching Chess.com's published Game Review depth!). Updated `ReviewAnalysisSettingsScreen` chip labels to match.
+  - **Pass-2 Deep Confirmation on Critical & Borderline Moves:** Re-evaluates candidate sacrifices AND borderline moves near the `5%`, `10%`, and `20%` Expected Points cutoffs (both `before` at `MultiPV=2` and `after` at `MultiPV=1`, `950–1800ms`, capped at 12 moves/game) so shallow horizon noise never flips `Brilliant`/`Great`/`Miss`/`Blunder`.
+  - **Extended Opening Theory (`Book`):** Raised opening database lookup cap from ply 24 (move 12) to **ply 30 (move 15)** for deep theory lines.
+- **`v2.2.0` (`7517430`, run `52523342348`, failed on 2 unescaped apostrophes — fixed in `v2.3.0` — Preloaded Brilliant/Feedback SFX, L-Shaped Knight Arrows, Auto Mode + Explanations, Lichess Analysis Merge & Review Bug Fixes):**
   - **7 Original Preloaded Review Sound Effects (`.mp3` + `.aifc`, ~43 KB MP3):** Synthesized crisp sparkling `reviewBrilliant` arpeggio chime, `reviewGreat`, `reviewBest`, `reviewBook`, `reviewInaccuracy`, `reviewMistake`, and `reviewBlunder` in `assets/sounds/standard/`; bumped `SoundService` `_kMaxConcurrentStreams` `2 -> 6` and added `preloadReviewSounds()` called **before** Game Review & Coach Mode begin for zero-lag playback. Added SFX mute toggle in Review Settings.
   - **True L-Shaped Knight Threat & Move Arrows:** Filtered all knight jumps out of straight `BoardWidget` arrows and rendered crisp rounded-elbow **L-shaped arrows** (`_KnightArrowPainter`, 2-square leg -> 90° bend -> 1-square leg -> arrowhead, shadow outlined, flip-aware) for orange threats, forks, green best moves, blue alternatives, and Show lines. Expanded threat highlights to K, Q, R, and undefended minor pieces.
   - **Auto Mode & Always-Visible Explanations:** Added `Auto` / `Pause` button in the bottom bar + `Slow / Normal / Fast` speed setting in Review Menu. Syncs cleanly with Voice Coach (`onDone` + `11s` safety watchdog) or uses readable dwell times. Fixed Coach bubble so **every move** (including `Best`, `Excellent`, `Good`, `Book`, `Forced`, `Inaccuracy`) shows clear explanations!

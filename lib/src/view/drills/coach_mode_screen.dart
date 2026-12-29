@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lichess_mobile/src/db/openings_database.dart';
 import 'package:lichess_mobile/src/model/common/chess.dart';
 import 'package:lichess_mobile/src/model/engine/engine.dart';
+import 'package:lichess_mobile/src/model/engine/engine_budget.dart';
 import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
 import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
@@ -365,11 +366,14 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     UciInfo? pv2;
     UciInfo? pv2Fallback;
     try {
+      final budget = ref.read(engineBudgetProvider);
+      final coachThreads = budget.offlineEvalThreads.clamp(1, 2);
       final req = SearchRequest(
         initialPosition: Chess.initial,
         moves: IList(uciMoves),
         variant: Variant.standard,
         limit: limit,
+        threads: coachThreads,
         multiPv: multiPv,
         options: options,
         game: _searchGameToken,
