@@ -3,13 +3,18 @@ import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lichess_mobile/src/db/openings_database.dart';
 import 'package:lichess_mobile/src/model/common/chess.dart';
+import 'package:lichess_mobile/src/model/engine/engine.dart';
+import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
+import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
 import 'package:lichess_mobile/src/service/move_feedback.dart';
 import 'package:lichess_mobile/src/service/opening_service.dart';
 import 'package:lichess_mobile/src/service/sound_service.dart';
+import 'package:lichess_mobile/src/service/weights_service.dart';
 import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
@@ -44,31 +49,59 @@ enum _CoachPersona {
 }
 
 enum _BotLevel {
-  beginner('Beginner', 1, 240),
-  club('Club', 2, 70),
-  strong('Strong', 2, 0);
+  newbie('newbie', 'New to Chess', 100, 0, 1, 80, 280, 'Just learning how pieces move'),
+  beginner('beginner', 'Beginner', 400, 1, 2, 100, 190, 'Friendly & forgiving'),
+  novice('novice', 'Novice', 600, 3, 3, 120, 130, 'Spots simple hangs'),
+  intermediate('intermediate', 'Intermediate', 900, 6, 4, 150, 85, 'Solid developing play'),
+  club('club', 'Club', 1200, 9, 6, 200, 45, 'Balanced tactical sparring'),
+  advanced('advanced', 'Advanced', 1600, 13, 8, 280, 15, 'Strong positional pressure'),
+  expert('expert', 'Expert', 2000, 17, 10, 360, 0, 'Sharp & accurate calculation'),
+  master('master', 'Master', 2400, 20, 13, 450, 0, 'Full Stockfish discipline');
 
-  const _BotLevel(this.label, this.depth, this.noiseCp);
+  const _BotLevel(
+    this.id,
+    this.label,
+    this.elo,
+    this.skillLevel,
+    this.depth,
+    this.movetimeMs,
+    this.noiseCp,
+    this.tagline,
+  );
+  final String id;
   final String label;
+  final int elo;
+  final int skillLevel;
   final int depth;
+  final int movetimeMs;
   final int noiseCp;
+  final String tagline;
+
+  static _BotLevel fromId(String id) {
+    for (final l in _BotLevel.values) {
+      if (l.id == id) return l;
+    }
+    return _BotLevel.club;
+  }
 }
 
 enum _MoveQuality {
-  brilliant('Brilliant', '!!', Color(0xFF1BADA6)),
-  great('Great', '!', Color(0xFF5B8BBF)),
-  tricky('Tricky', '!?', Color(0xFF9B51E0)),
-  book('Book', 'B', Color(0xFFA88865)),
-  best('Best', '★', Color(0xFF629924)),
-  good('Good', '✓', Color(0xFF81B64C)),
-  inaccuracy('Inaccuracy', '?!', Color(0xFFE5A93B)),
-  mistake('Mistake', '?', Color(0xFFE58F2A)),
-  blunder('Blunder', '??', Color(0xFFCA3431));
+  brilliant('Brilliant', '!!', Color(0xFF1BACA6), 'assets/images/review/brilliant.png'),
+  great('Great', '!', Color(0xFF5C8BB0), 'assets/images/review/great_find.png'),
+  tricky('Tricky', '!?', Color(0xFF7A66F4), 'assets/images/review/tricky.png'),
+  book('Book', 'B', Color(0xFFA58D6D), 'assets/images/review/book.png'),
+  best('Best', '★', Color(0xFF4CAF50), 'assets/images/review/best.png'),
+  excellent('Excellent', '++', Color(0xFF6FA84D), 'assets/images/review/excellent.png'),
+  good('Good', '+', Color(0xFF8FA86A), 'assets/images/review/good.png'),
+  inaccuracy('Inaccuracy', '?!', Color(0xFFE6C619), 'assets/images/review/inaccuracy.png'),
+  mistake('Mistake', '?', Color(0xFFE58F2A), 'assets/images/review/mistake.png'),
+  blunder('Blunder', '??', Color(0xFFCA3431), 'assets/images/review/blunder.png');
 
-  const _MoveQuality(this.label, this.symbol, this.color);
+  const _MoveQuality(this.label, this.symbol, this.color, this.assetPath);
   final String label;
   final String symbol;
   final Color color;
+  final String assetPath;
 }
 
 class _HistoryEntry {
@@ -109,6 +142,7 @@ class _PendingBlunder {
     required this.playerSan,
     required this.afterPlayer,
     required this.bestMove,
+    this.threatMove,
     required this.dropCp,
     required this.explanation,
     required this.quality,
@@ -118,9 +152,26 @@ class _PendingBlunder {
   final String playerSan;
   final Position afterPlayer;
   final NormalMove? bestMove;
+  final NormalMove? threatMove;
   final int dropCp;
   final String explanation;
   final _MoveQuality quality;
+}
+
+class _CoachEval {
+  const _CoachEval({
+    required this.bestMove,
+    required this.bestCp,
+    this.secondMove,
+    this.secondCp,
+    this.mate,
+  });
+
+  final NormalMove? bestMove;
+  final int bestCp; // mover POV
+  final NormalMove? secondMove;
+  final int? secondCp; // mover POV
+  final int? mate;
 }
 
 /// Dr. Wolf-style Live Coach Mode with:
@@ -183,11 +234,23 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   String _bookStyle = 'all'; // 'all' | 'solid' | 'sharp'
 
   bool _thinking = false;
+  bool _evaluating = false;
   int _evalWhiteCp = 20;
   _MoveQuality? _lastQuality;
   Move? _lastMove;
   NormalMove? _hintMove;
+  int _hintStage = 0; // 0 = no hint, 1 = gentle nudge, 2 = full arrow revealed
   _PendingBlunder? _pendingBlunder;
+
+  // Real bundled Stockfish engine (Latest NNUE when available, else bundled Light).
+  ProviderSubscription<AsyncValue<Engine>>? _sfSub;
+  Engine? _sfEngine;
+  Search? _activeSearch;
+  String _engineBadge = 'Loading Stockfish...';
+  bool _engineReady = false;
+  int _moveSeq = 0;
+  String _lastSpokenKey = '';
+  final Object _searchGameToken = Object();
 
   String _openingLabel = 'Starting position';
   String _openingKey = '';
@@ -195,8 +258,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   List<_BookBranch> _bookBranches = const [];
   final List<String> _sanLine = [];
   final List<_HistoryEntry> _history = [];
-  String _coachMessage =
-      'Ready to play! I will explain why each move helps or hurts your position after you play.';
+  String _coachMessage = 'Okay, have fun, and hopefully we can learn something here.';
   Timer? _botTimer;
   bool _hadOpeningMistake = false;
 
@@ -211,15 +273,157 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       if (!mounted) return;
       _syncBoard();
       _refreshOpeningAndBook();
+      unawaited(_initStockfish());
       if (_pos.turn != _playerSide && !_pos.isGameOver) {
         _scheduleBotMove();
       }
     });
   }
 
+  Future<void> _initStockfish() async {
+    try {
+      EngineSpec spec = const StockfishSpec.light();
+      try {
+        final nnueSvc = ref.read(stockfishNnueServiceProvider);
+        if (await nnueSvc.checkNNUEFile()) {
+          spec = StockfishSpec.latest(nnuePath: nnueSvc.nnueFile.path);
+        }
+      } catch (_) {
+        spec = const StockfishSpec.light();
+      }
+      if (!mounted) return;
+      final sub = ref.listenManual(engineProvider(spec), (_, _) {});
+      _sfSub = sub;
+      final engine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 7));
+      if (!mounted) {
+        sub.close();
+        _sfSub = null;
+        return;
+      }
+      _sfEngine = engine;
+      _engineReady = true;
+      final name = spec is StockfishSpec && spec.nnuePath != null ? 'SF NNUE' : 'SF Light';
+      setState(() => _engineBadge = name);
+      if (_pos.turn != _playerSide && !_pos.isGameOver && !_thinking && _history.isEmpty) {
+        _scheduleBotMove();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _engineReady = false;
+        _engineBadge = 'Local Engine';
+      });
+    }
+  }
+
+  List<UCIMove> _uciMovesUpToHistory([int? count]) {
+    final limit = count ?? _history.length;
+    final out = <UCIMove>[];
+    for (int i = 0; i < limit && i < _history.length; i++) {
+      out.add(_history[i].move.uci);
+    }
+    return out;
+  }
+
+  Future<_CoachEval?> _searchCoachStockfish({
+    required List<UCIMove> uciMoves,
+    required SearchLimit limit,
+    int multiPv = 2,
+    IMap<String, String> options = const IMapConst({}),
+    Duration timeout = const Duration(milliseconds: 1400),
+  }) async {
+    final engine = _sfEngine;
+    if (engine == null || !_engineReady) return null;
+    try {
+      _activeSearch?.stop();
+    } catch (_) {}
+    UciInfo? pv1;
+    UciInfo? pv2;
+    try {
+      final req = SearchRequest(
+        initialPosition: Chess.initial,
+        moves: IList(uciMoves),
+        variant: Variant.standard,
+        limit: limit,
+        multiPv: multiPv,
+        options: options,
+        game: _searchGameToken,
+      );
+      final search = engine.search(req);
+      _activeSearch = search;
+      final sub = search.infos.listen((info) {
+        if (info.multiPv == 1 && !info.isLowerBound && !info.isUpperBound) {
+          if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
+        } else if (info.multiPv == 2) {
+          if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
+        }
+      });
+      final bestUci = await search.bestMove.timeout(
+        timeout,
+        onTimeout: () {
+          try {
+            search.stop();
+          } catch (_) {}
+          return null;
+        },
+      );
+      await sub.cancel();
+      if (identical(_activeSearch, search)) _activeSearch = null;
+
+      int scoreFrom(UciInfo? info) {
+        if (info == null) return 0;
+        if (info.mate != null) {
+          final m = info.mate!;
+          final d = m.abs().clamp(0, 99);
+          return m > 0 ? (10000 - d * 10) : (-10000 + d * 10);
+        }
+        return info.cp ?? 0;
+      }
+
+      NormalMove? parseUci(String? raw) {
+        if (raw == null || raw.isEmpty) return null;
+        final parsed = Move.parse(raw);
+        return parsed is NormalMove ? parsed : null;
+      }
+
+      final pv1First = pv1 != null && pv1!.pv.isNotEmpty ? pv1!.pv.first : null;
+      final pv2First = pv2 != null && pv2!.pv.isNotEmpty ? pv2!.pv.first : null;
+      final bestMove = parseUci(bestUci) ?? parseUci(pv1First);
+      if (bestMove == null && pv1 == null) return null;
+      return _CoachEval(
+        bestMove: bestMove,
+        bestCp: scoreFrom(pv1),
+        secondMove: parseUci(pv2First),
+        secondCp: pv2 != null ? scoreFrom(pv2) : null,
+        mate: pv1?.mate,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static double _winProb(int cp) {
+    final clamped = cp.clamp(-2000, 2000);
+    return 100.0 / (1.0 + math.exp(-0.00368208 * clamped));
+  }
+
+  String _pickLine(List<String> pool) {
+    if (pool.isEmpty) return '';
+    if (pool.length == 1) return pool.first;
+    final candidates = pool.where((s) => s != _lastSpokenKey).toList();
+    final pick = candidates[_rng.nextInt(candidates.length)];
+    _lastSpokenKey = pick;
+    return pick;
+  }
+
   @override
   void dispose() {
+    _moveSeq++;
     _botTimer?.cancel();
+    try {
+      _activeSearch?.stop();
+    } catch (_) {}
+    _sfSub?.close();
     VoiceCoach.stop();
     _controller?.dispose();
     super.dispose();
@@ -261,6 +465,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
 
   Future<void> _loadPrefs() async {
     final styleId = await StudioStore.getCoachStyle();
+    final levelId = await StudioStore.getCoachLevelId();
     final autoVoice = await StudioStore.getCoachAutoVoice();
     final speakOpp = await StudioStore.getCoachSpeakOpponent();
     final evalBar = await StudioStore.getCoachShowEvalBar();
@@ -269,6 +474,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     if (!mounted) return;
     setState(() {
       _persona = _CoachPersona.fromId(styleId);
+      _level = _BotLevel.fromId(levelId);
       _autoVoice = autoVoice;
       _speakOpponent = speakOpp;
       _showEvalBar = evalBar;
@@ -284,6 +490,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       !_isViewingPast &&
       !_pos.isGameOver &&
       !_thinking &&
+      !_evaluating &&
       _pendingBlunder == null &&
       _pos.turn == _playerSide;
 
@@ -472,25 +679,19 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final oppSide = mySide.opposite;
 
     if (quality == _MoveQuality.blunder || quality == _MoveQuality.mistake) {
-      shapes.add(Circle(color: quality.color, orig: move.to));
       return shapes;
     }
 
-    // Highlight squares this move now CONTROLS (green = center control, yellow = enemy target).
-    if (movedNow != null) {
+    // Highlight key tactical targets with subtle arrows (no circles!).
+    if (movedNow != null && quality != _MoveQuality.book) {
       int n = 0;
       for (final sq in attacks(movedNow, move.to, after.board.occupied).squares) {
         final target = after.board.pieceAt(sq);
-        final f = _fileOf(sq);
-        final r = _rankOf(sq);
-        if (target != null && target.color == oppSide) {
-          shapes.add(Circle(color: ShapeColor.yellow.color, orig: sq));
-          n++;
-        } else if (f >= 2 && f <= 5 && r >= 2 && r <= 5 && n < 3) {
-          shapes.add(Circle(color: ShapeColor.green.color, orig: sq));
+        if (target != null && target.color == oppSide && (target.role == Role.king || _roleValue(target.role) >= 320)) {
+          shapes.add(Arrow(color: const Color(0xFFF5A623), orig: move.to, dest: sq));
           n++;
         }
-        if (n >= 4) break;
+        if (n >= 2) break;
       }
     }
 
@@ -692,40 +893,74 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   static _MoveQuality _classifyMove({
     required Position before,
     required NormalMove move,
-    required int dropCp,
+    required int bestCp,
+    required int playedCp,
+    required int? secondCp,
     required bool isBook,
     required bool isTopMove,
+    required bool usedStockfish,
   }) {
+    final dropCp = math.max(0, bestCp - playedCp);
+    final wpBefore = _winProb(bestCp);
+    final wpAfter = _winProb(playedCp);
+    final wpDrop = math.max(0.0, wpBefore - wpAfter);
+
+    if (isBook && wpDrop < 6.0 && dropCp < 65) return _MoveQuality.book;
+
     final victim = before.board.pieceAt(move.to);
     final mover = before.board.pieceAt(move.from);
-    final isSacrifice = mover != null &&
-        mover.role != Role.pawn &&
-        (victim == null || _roleValue(victim.role) + 120 < _roleValue(mover.role));
     final after = before.play(move);
-    final enemyTakesMover = after.board.attacksTo(move.to, before.turn.opposite).squares.isNotEmpty;
+    final opp = before.turn.opposite;
+    final enemyTakesMover = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
+    final moverVal = mover != null ? _roleValue(mover.role) : 0;
+    final victimVal = victim != null ? _roleValue(victim.role) : 0;
+    // Strict real sacrifice check: only from real Stockfish search, never 2-ply heuristic!
+    final realMaterialSac = usedStockfish &&
+        mover != null &&
+        mover.role != Role.pawn &&
+        mover.role != Role.king &&
+        enemyTakesMover &&
+        after.board.attacksTo(move.to, before.turn).squares.isEmpty &&
+        (victimVal + 180 < moverVal);
 
-    if (isBook && dropCp < 70) return _MoveQuality.book;
-    if (dropCp <= 10 && isTopMove && isSacrifice && enemyTakesMover) {
+    if (realMaterialSac &&
+        isTopMove &&
+        wpDrop <= 2.5 &&
+        wpAfter >= 46.5 &&
+        wpBefore < 90.0 &&
+        bestCp < 600) {
       return _MoveQuality.brilliant;
     }
-    if (dropCp <= 18 && isTopMove && (after.isCheck || victim != null)) {
+
+    // Great move: only real Stockfish finds uniquely strong moves (no random captures!)
+    if (usedStockfish &&
+        isTopMove &&
+        wpDrop <= 2.0 &&
+        ((secondCp != null && (bestCp - secondCp) >= 120 && wpBefore < 92.0) ||
+            (after.isCheck && wpAfter >= 52.0))) {
       return _MoveQuality.great;
     }
+
+    if (isTopMove || (dropCp <= 12 && wpDrop <= 1.2)) {
+      return _MoveQuality.best;
+    }
+
     final movedNow = after.board.pieceAt(move.to);
     final createsThreat = movedNow != null &&
         movedNow.role != Role.pawn &&
         (after.isCheck ||
             attacks(movedNow, move.to, after.board.occupied).squares.any((sq) {
               final t = after.board.pieceAt(sq);
-              return t != null && t.color == before.turn.opposite && _roleValue(t.role) >= 320;
+              return t != null && t.color == opp && _roleValue(t.role) >= 320;
             }));
-    if (!isBook && !isTopMove && dropCp >= 30 && dropCp <= 130 && createsThreat) {
+    if (!isBook && !isTopMove && dropCp >= 30 && dropCp <= 130 && createsThreat && wpAfter >= 35.0) {
       return _MoveQuality.tricky;
     }
-    if (dropCp <= 20 && isTopMove) return _MoveQuality.best;
-    if (dropCp <= 55) return _MoveQuality.good;
-    if (dropCp <= 120) return _MoveQuality.inaccuracy;
-    if (dropCp <= 240) return _MoveQuality.mistake;
+
+    if (wpDrop <= 2.5 || dropCp <= 25) return _MoveQuality.excellent;
+    if (wpDrop <= 5.5 || dropCp <= 55) return _MoveQuality.good;
+    if (wpDrop <= 10.5 || dropCp <= 120) return _MoveQuality.inaccuracy;
+    if (wpDrop <= 20.0 || dropCp <= 240) return _MoveQuality.mistake;
     return _MoveQuality.blunder;
   }
 
@@ -741,7 +976,6 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   }) {
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
-    final actor = isPlayer ? 'Your' : 'Opponent\'s';
     final oppSide = before.turn.opposite;
     final mySide = before.turn;
 
@@ -792,79 +1026,192 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final movedNowAttacked = _countAttackersOn(after, move.to, oppSide) > 0;
     final movedNowDefended = _countAttackersOn(after, move.to, mySide) > 0;
 
-    // 1. Bad moves (explain WHY without spoiling exact reply line!)
+    // Detect if player rescued an attacked piece by moving it out of danger!
+    final wasAttackedBefore = _countAttackersOn(before, move.from, oppSide) > 0;
+    final steppedToSafety = wasAttackedBefore && !movedNowAttacked && mover != null && mover.role != Role.pawn;
+
+    // Bot natural first-person thoughts (warm, conversational, never robotic!)
+    if (!isPlayer) {
+      if (after.isCheck) {
+        return _pickLine([
+          'Giving check with $san to test how you answer.',
+          'Throwing in a check with $san — watch your king options.',
+        ]);
+      }
+      if (victim != null) {
+        return _pickLine([
+          'I will scoop up that ${_roleName(victim.role)} on ${move.to.name}.',
+          'Taking the ${_roleName(victim.role)} with $san to keep the pressure up.',
+        ]);
+      }
+      if (mover?.role == Role.queen) {
+        return _pickLine([
+          'I think I will move my queen now and see how you react.',
+          'Getting my queen to a safer, more active spot.',
+        ]);
+      }
+      if (developed) {
+        return _pickLine([
+          'Developing another piece with $san and keeping an eye on the center.',
+          'I want to get my pieces coordinated before starting any attack.',
+        ]);
+      }
+      if (mover?.role == Role.pawn && isCenter) {
+        return _pickLine([
+          'I am trying to grab a little central space here.',
+          'Pushing $san to challenge your grip on the center.',
+        ]);
+      }
+      if (isCastling) {
+        return _pickLine([
+          'Tucking my king away nicely before the position opens up.',
+          'Safety first — castling and activating the rook.',
+        ]);
+      }
+      return _pickLine([
+        'Going with $san to keep things flexible.',
+        'Just quietly improving my position with $san.',
+        'I like $san here — let us see what you come up with.',
+      ]);
+    }
+
+    // 1. Bad moves (warm, human warning without leaking lines)
     if (quality == _MoveQuality.blunder || quality == _MoveQuality.mistake) {
-      final dropText = (dropCp / 100.0).toStringAsFixed(1);
-      if (movedNowAttacked && !movedNowDefended && mover != null && mover.role != Role.pawn) {
-        return 'Gentle heads-up: $san leaves ${actor.toLowerCase()} ${_roleName(mover.role)} on ${move.to.name} without a defender. Take a look at the highlighted square.';
+      if (movedNowAttacked && !movedNowDefended && mover != null) {
+        return _pickLine([
+          'Careful, I see a chance to take your undefended ${_roleName(mover.role)} on ${move.to.name}.',
+          'Hold on — your ${_roleName(mover.role)} on ${move.to.name} looks completely loose right now.',
+        ]);
       }
       if (after.board.attacksTo(after.board.kingOf(mySide) ?? move.to, oppSide).squares.isNotEmpty) {
-        return '${quality.label}! $san exposes the king to dangerous pressure.';
+        return _pickLine([
+          'Careful! $san lets me stir up real trouble around your king.',
+          'Whoa, that opens up lines toward your king. Want another look?',
+        ]);
       }
-      return 'Careful — $san softens your grip slightly (about $dropText pawns). Let us keep your pieces working together.';
+      return _pickLine([
+        'Hmm, $san gives me a real opening here. Want to try a safer idea?',
+        'Careful with $san — something stronger was sitting there.',
+      ]);
     }
 
     if (quality == _MoveQuality.inaccuracy) {
       if (defendedPiece.isEmpty && movedNowAttacked && !movedNowDefended) {
-        return 'Inaccuracy. $san creates an unprotected target on ${move.to.name} that could become awkward.';
+        return _pickLine([
+          'Playable, though your piece on ${move.to.name} could turn into a target later.',
+          '$san works, just keep an eye on ${move.to.name} so it does not get picked off.',
+        ]);
       }
-      return 'Inaccuracy. $san is playable, though a more active or safer square keeps stronger control.';
+      return _pickLine([
+        'Not bad, though there was a slightly more active way to keep the pressure on.',
+        '$san is okay, I think you could grab a bit more control here though.',
+      ]);
     }
 
-    // 2. Brilliant / Great moves (celebrate & describe theme — NO spoilers!)
+    // 2. Brilliant / Great moves (genuinely earned via Stockfish!)
     if (quality == _MoveQuality.brilliant) {
-      return 'Brilliant move! $san is a bold, calculated resource that rips open pressure and seizes the initiative.';
+      return _pickLine([
+        'Oh, what a find! $san is a genuinely brilliant sacrifice that keeps everything working together.',
+        'Brilliant! You really spotted something special with $san.',
+      ]);
     }
     if (quality == _MoveQuality.great) {
       if (highValueTargets >= 2) {
-        return 'Great move! $san launches a surprise double attack creating immediate tactical danger.';
+        return _pickLine([
+          'Great move! $san catches two big targets at once.',
+          'Sharp eye! $san hits multiple pieces and forces a tough reply.',
+        ]);
       }
-      if (after.isCheck) {
-        return 'Great move! $san keeps forcing pressure with check while staying well-coordinated.';
-      }
-      return 'Great move! $san spots a sharp advantage at the exact right moment.';
+      return _pickLine([
+        'Great move! $san finds the exact critical idea.',
+        'Nice calculation — $san was the one move that really stood out.',
+      ]);
     }
 
     if (quality == _MoveQuality.tricky) {
-      return 'Tricky move! $san poses a sharp practical threat — remember: ask what your opponent wants before replying.';
-    }
-    // 3. Book Opening Move
-    if (quality == _MoveQuality.book) {
-      final styleNote = _openingLabel != 'Starting position' ? ' in $_openingLabel' : '';
-      return 'Book move $san$styleNote. Solid theory fighting for space and harmony.';
+      return _pickLine([
+        'Ooh, tricky move with $san! That asks a sneaky question.',
+        'Sneaky idea — $san sets a practical trap.',
+      ]);
     }
 
-    // 4. Good / Best moves — rich positional/tactical reason!
+    // 3. Book Opening Move
+    if (quality == _MoveQuality.book) {
+      if (san == 'e4' && _history.isEmpty) return 'Best by test — controlling the center.';
+      if (san == 'd4' && _history.isEmpty) return 'Classic opening move, fighting for the center right away.';
+      final styleNote = _openingLabel != 'Starting position' ? ' in the $_openingLabel' : '';
+      return _pickLine([
+        'Solid theory with $san$styleNote.',
+        'Right out of the book$styleNote — I like it.',
+        'Clean developing theory$styleNote.',
+      ]);
+    }
+
+    // 4. Good / Best / Excellent moves — natural, warm coaching reactions!
     if (highValueTargets >= 2) {
-      return 'Strong surprise attack! $san hits multiple high-value targets at once.';
+      return _pickLine([
+        'Nice tactic! $san puts pressure on more than one target at once.',
+        'Oh, smart move — that creates a double threat.',
+      ]);
     }
     if (isCastling) {
-      return 'Smart move! $san tucks the king to safety and brings the rook into play.';
+      return _pickLine([
+        'Good call getting the king tucked away and bringing the rook out.',
+        'Nice and safe! Now your rook is ready to join the game.',
+      ]);
     }
-    if (victim != null) {
-      return '$san captures the ${_roleName(victim.role)} on ${move.to.name} cleanly and improves the material balance.';
+    if (steppedToSafety && mover != null) {
+      return _pickLine([
+        'You spotted the threat and stepped away. Very nice board awareness.',
+        'Good eye pulling your ${_roleName(mover.role)} out of danger.',
+      ]);
     }
     if (defendedPiece.isNotEmpty) {
-      return 'Solid defense! $san steps in to protect $defendedPiece.';
+      return _pickLine([
+        'You are not letting me have anything, good defense! I like that.',
+        'Smart defense — protecting $defendedPiece keeps your camp solid.',
+      ]);
+    }
+    if (victim != null) {
+      return _pickLine([
+        'Clean capture on ${move.to.name}.',
+        'Nice pickup — grabbing that ${_roleName(victim.role)} improves your position.',
+      ]);
     }
     if (after.isCheck) {
-      return '$san checks the king and grabs the tempo.';
+      return _pickLine([
+        'Nice check with $san — keeping the momentum on your side.',
+        'Checking the king and staying active, good stuff.',
+      ]);
     }
     if (firstTargetDesc.isNotEmpty && movedNowDefended) {
-      return 'Active move! $san puts fresh pressure on the $firstTargetDesc from a safe square.';
+      return _pickLine([
+        'Active play! Asking a question to the $firstTargetDesc from a safe spot.',
+        'I like how active $san is, putting pressure on the $firstTargetDesc.',
+      ]);
     }
     if (developed) {
-      return 'Nice developing move! $san controls key highlighted center squares and prepares smooth play.';
+      return _pickLine([
+        'Nice developing move! Getting another piece into the action.',
+        'Smooth development — your pieces are working nicely together.',
+      ]);
     }
     if (mover?.role == Role.pawn && isCenter) {
-      return '$san stakes out central space and opens useful diagonals.';
+      return _pickLine([
+        'Claiming nice central space with $san.',
+        'Good pawn push, opening lines for your pieces.',
+      ]);
     }
-    return 'Steady play with $san — your pieces stay connected and the highlighted squares are under your control.';
+    return _pickLine([
+      'Steady move with $san — keeping things well connected.',
+      'Nice quiet move, I like that patience.',
+      'Good choice! Everything stays solid and flexible.',
+    ]);
   }
 
   // ---- Move Handling & Opponent Turn ----
 
-  void _onPlayerMove(Move rawMove) {
+  Future<void> _onPlayerMove(Move rawMove) async {
     if (!_canPlayerMove || rawMove is! NormalMove) return;
     NormalMove candidate = rawMove;
     if (isPromotionPawnMove(_pos, candidate) && candidate.promotion == null) {
@@ -875,28 +1222,91 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       return;
     }
 
-    final playedTuple = _pos.makeSan(candidate);
+    final seq = ++_moveSeq;
+    final beforePos = _pos;
+    final playedTuple = beforePos.makeSan(candidate);
     final nextPos = playedTuple.$1;
     final san = playedTuple.$2;
     final isBook = _bookBranches.any((b) => _stripSan(b.san) == _stripSan(san));
+    final uciBefore = _uciMovesUpToHistory();
+    final uciAfter = <UCIMove>[...uciBefore, candidate.uci];
 
-    final (bestMv, bestScoreForMover) = _findBestMove(_pos, depth: 2);
-    final playedEvalForMover = -_negamax(nextPos, 1, -40000, 40000);
-    final drop = math.max(0, bestScoreForMover - playedEvalForMover);
+    // Show move immediately on board while Stockfish evaluates accurately!
+    setState(() {
+      _evaluating = true;
+      _hintMove = null;
+      _hintStage = 0;
+    });
+
+    // Real full-strength Stockfish MultiPV=2 evaluation (with clean fallback to local negamax)
+    NormalMove? bestMv;
+    int bestCp = 0;
+    int playedCp = 0;
+    int? secondCp;
+    NormalMove? threatMove;
+    bool usedSf = false;
+
+    if (_engineReady && _sfEngine != null) {
+      final beforeEval = await _searchCoachStockfish(
+        uciMoves: uciBefore,
+        limit: const SearchLimit.movetime(Duration(milliseconds: 140)),
+        multiPv: 2,
+      );
+      if (!mounted || seq != _moveSeq) return;
+      if (beforeEval != null) {
+        usedSf = true;
+        bestMv = beforeEval.bestMove;
+        bestCp = beforeEval.bestCp;
+        secondCp = beforeEval.secondCp;
+        final sameAsTop = bestMv != null &&
+            bestMv.from == candidate.from &&
+            bestMv.to == candidate.to &&
+            bestMv.promotion == candidate.promotion;
+        if (sameAsTop) {
+          playedCp = bestCp;
+        } else {
+          final afterEval = await _searchCoachStockfish(
+            uciMoves: uciAfter,
+            limit: const SearchLimit.movetime(Duration(milliseconds: 120)),
+            multiPv: 1,
+          );
+          if (!mounted || seq != _moveSeq) return;
+          if (afterEval != null) {
+            playedCp = -afterEval.bestCp;
+            threatMove = afterEval.bestMove;
+          } else {
+            playedCp = -_negamax(nextPos, 1, -40000, 40000);
+          }
+        }
+      }
+    }
+
+    if (!usedSf) {
+      final (fbBest, fbScore) = _findBestMove(beforePos, depth: 2);
+      bestMv = fbBest;
+      bestCp = fbScore;
+      playedCp = -_negamax(nextPos, 1, -40000, 40000);
+    }
+
+    if (!mounted || seq != _moveSeq) return;
+    final drop = math.max(0, bestCp - playedCp);
     final sameAsBest = bestMv != null &&
         bestMv.from == candidate.from &&
         bestMv.to == candidate.to &&
         bestMv.promotion == candidate.promotion;
 
     final quality = _classifyMove(
-      before: _pos,
+      before: beforePos,
       move: candidate,
-      dropCp: drop,
+      bestCp: bestCp,
+      playedCp: playedCp,
+      secondCp: secondCp,
       isBook: isBook,
       isTopMove: sameAsBest,
+      usedStockfish: usedSf,
     );
     final explanation = _explainMoveOutcome(
-      before: _pos,
+      before: beforePos,
       after: nextPos,
       move: candidate,
       san: san,
@@ -904,6 +1314,9 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       dropCp: drop,
       isPlayer: true,
     );
+    final evalWhiteAfter = beforePos.turn == Side.white ? playedCp : -playedCp;
+
+    setState(() => _evaluating = false);
 
     if (_interceptBlunders &&
         (quality == _MoveQuality.blunder || (quality == _MoveQuality.mistake && drop >= 210))) {
@@ -915,6 +1328,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
           playerSan: san,
           afterPlayer: nextPos,
           bestMove: bestMv,
+          threatMove: threatMove,
           dropCp: drop,
           explanation: explanation,
           quality: quality,
@@ -922,7 +1336,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         _hintMove = bestMv;
         _lastQuality = quality;
       });
-      _say('$explanation Want to take it back and try a safer idea?', interrupt: true);
+      _say(explanation, interrupt: true);
       _syncBoard();
       return;
     }
@@ -934,6 +1348,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       quality: quality,
       reason: explanation,
       isPlayer: true,
+      evalWhiteOverride: evalWhiteAfter,
     );
   }
 
@@ -944,13 +1359,15 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required _MoveQuality quality,
     required String reason,
     required bool isPlayer,
+    int? evalWhiteOverride,
   }) {
     if (isPlayer) {
       ref.read(moveFeedbackServiceProvider).playedMove(SanMove(san, move));
     } else {
       ref.read(moveFeedbackServiceProvider).replayedMove(SanMove(san, move));
     }
-    final evalNow = nextPos.turn == Side.white ? _negamax(nextPos, 0, -40000, 40000) : -_negamax(nextPos, 0, -40000, 40000);
+    final evalNow = evalWhiteOverride ??
+        (nextPos.turn == Side.white ? _negamax(nextPos, 0, -40000, 40000) : -_negamax(nextPos, 0, -40000, 40000));
     final cShapes = _buildControlHighlights(before: _pos, after: nextPos, move: move, quality: quality);
     setState(() {
       _reviewCursor = null;
@@ -971,6 +1388,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _lastMove = move;
       _lastQuality = quality;
       _hintMove = null;
+      _hintStage = 0;
       _pendingBlunder = null;
     });
     _syncBoard();
@@ -997,7 +1415,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _hintMove = best;
     });
     _say(
-      'Good instinct taking that back. Take a fresh look — focus on what is undefended.',
+      _pickLine([
+        'Okay, let us go back.',
+        'Good call taking another look — check what is undefended.',
+      ]),
       interrupt: true,
     );
     _syncBoard();
@@ -1018,64 +1439,79 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
 
   void _scheduleBotMove() {
     _botTimer?.cancel();
+    final seq = ++_moveSeq;
     setState(() => _thinking = true);
     _syncBoard();
-    _botTimer = Timer(const Duration(milliseconds: 650), () {
-      if (!mounted || _pos.isGameOver || _pos.turn == _playerSide) {
-        if (mounted) setState(() => _thinking = false);
+    _botTimer = Timer(const Duration(milliseconds: 520), () async {
+      if (!mounted || seq != _moveSeq || _pos.isGameOver || _pos.turn == _playerSide) {
+        if (mounted && seq == _moveSeq) setState(() => _thinking = false);
         return;
       }
 
+      final beforePos = _pos;
       NormalMove? chosenMove;
       bool isBookMove = false;
-      // In Opening Guide mode, steer the opponent along real book lines so user drills real openings!
-      if (_openingGuide && _bookBranches.isNotEmpty) {
+      int? sfEvalWhite;
+
+      // In Opening Guide mode, steer the opponent along real book lines during early moves!
+      if (_openingGuide && _history.length < 10 && _bookBranches.isNotEmpty) {
         final filtered = _filteredBookBranches();
         if (filtered.isNotEmpty) {
           final pick = filtered[_rng.nextInt(math.min(3, filtered.length))];
-          final parsed = _pos.parseSan(pick.san);
-          if (parsed is NormalMove && _pos.isLegal(parsed)) {
+          final parsed = beforePos.parseSan(pick.san);
+          if (parsed is NormalMove && beforePos.isLegal(parsed)) {
             chosenMove = parsed;
             isBookMove = true;
           }
         }
       }
 
-      final (bestMv, bestScoreForMover) = _findBestMove(
-        _pos,
-        depth: _level.depth,
-        noiseCp: _level.noiseCp,
-      );
-      chosenMove ??= bestMv;
+      // Strength-adjusted Stockfish reply using official UCI Skill Level (0..20)
+      if (chosenMove == null && _engineReady && _sfEngine != null) {
+        final SearchLimit limit = _level.skillLevel <= 6
+            ? SearchLimit.depth(_level.depth)
+            : SearchLimit.movetime(Duration(milliseconds: _level.movetimeMs));
+        final sfReply = await _searchCoachStockfish(
+          uciMoves: _uciMovesUpToHistory(),
+          limit: limit,
+          multiPv: 1,
+          options: IMap({'Skill Level': '${_level.skillLevel}'}),
+        );
+        if (!mounted || seq != _moveSeq) return;
+        if (sfReply?.bestMove != null && beforePos.isLegal(sfReply!.bestMove!)) {
+          chosenMove = sfReply.bestMove;
+          sfEvalWhite = beforePos.turn == Side.white ? sfReply.bestCp : -sfReply.bestCp;
+        }
+      }
+
       if (chosenMove == null) {
-        if (mounted) setState(() => _thinking = false);
+        final (fbBest, _) = _findBestMove(
+          beforePos,
+          depth: math.min(2, _level.depth),
+          noiseCp: _level.noiseCp,
+        );
+        chosenMove = fbBest;
+      }
+
+      if (chosenMove == null) {
+        if (mounted && seq == _moveSeq) setState(() => _thinking = false);
         _checkGameOver();
         return;
       }
 
-      final played = _pos.makeSan(chosenMove);
-      final afterEval = -_negamax(played.$1, 1, -40000, 40000);
-      final drop = math.max(0, bestScoreForMover - afterEval);
-      final quality = _classifyMove(
-        before: _pos,
-        move: chosenMove,
-        dropCp: drop,
-        isBook: isBookMove,
-        isTopMove: bestMv != null &&
-            bestMv.from == chosenMove.from &&
-            bestMv.to == chosenMove.to &&
-            bestMv.promotion == chosenMove.promotion,
-      );
+      final played = beforePos.makeSan(chosenMove);
+      final quality = isBookMove ? _MoveQuality.book : _MoveQuality.good;
       final reason = _explainMoveOutcome(
-        before: _pos,
+        before: beforePos,
         after: played.$1,
         move: chosenMove,
         san: played.$2,
         quality: quality,
-        dropCp: drop,
+        dropCp: 0,
         isPlayer: false,
       );
 
+      if (!mounted || seq != _moveSeq) return;
       setState(() => _thinking = false);
       _commitMove(
         move: chosenMove,
@@ -1084,6 +1520,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         quality: quality,
         reason: reason,
         isPlayer: false,
+        evalWhiteOverride: sfEvalWhite,
       );
     });
   }
@@ -1095,24 +1532,180 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       StudioStore.recordOpeningPractice(_openingKey, struggled: _hadOpeningMistake);
     }
     String msg;
+    final bool playerWon;
     if (_pos.isCheckmate) {
       final winner = _pos.turn == Side.white ? Side.black : Side.white;
-      msg = winner == _playerSide
-          ? 'Checkmate! Well played — you converted your coaching game cleanly.'
-          : 'Checkmate! Great learning game — tap New Game to try again.';
+      playerWon = winner == _playerSide;
+      msg = playerWon
+          ? _pickLine([
+              'You win, nice one! Shall we have another go?',
+              'Checkmate! Really well played — ready for a rematch?',
+            ])
+          : _pickLine([
+              'Checkmate! Good fight though — let us review the turning point together.',
+              'Got you that time! Ready for another round?',
+            ]);
     } else if (_pos.isStalemate) {
-      msg = 'Stalemate — the game ends in a draw.';
+      playerWon = false;
+      msg = 'Stalemate — that ends in a draw.';
     } else {
-      msg = 'Draw by insufficient material.';
+      playerWon = false;
+      msg = 'Draw by insufficient material — nice fight.';
     }
     _say(msg, interrupt: false);
+    Future<void>.delayed(const Duration(milliseconds: 550), () {
+      if (mounted && _pos.isGameOver) _showGameOverSummary(msg);
+    });
     return true;
   }
 
-  void _askCoachForIdea() {
+  Future<void> _showGameOverSummary(String headline) async {
+    int countQ(_MoveQuality q) {
+      int c = 0;
+      for (int i = 0; i < _history.length; i++) {
+        final isUserPly = _playerSide == Side.white ? i.isEven : i.isOdd;
+        if (isUserPly && _history[i].quality == q) c++;
+      }
+      return c;
+    }
+
+    final brilliant = countQ(_MoveQuality.brilliant);
+    final great = countQ(_MoveQuality.great);
+    final best = countQ(_MoveQuality.best);
+    final good = countQ(_MoveQuality.excellent) + countQ(_MoveQuality.good);
+    final blunders = countQ(_MoveQuality.blunder);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Match Complete', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(headline, style: const TextStyle(fontSize: 13.5, height: 1.35)),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (brilliant > 0) _summaryChip(_MoveQuality.brilliant, brilliant),
+                if (great > 0) _summaryChip(_MoveQuality.great, great),
+                _summaryChip(_MoveQuality.best, best),
+                _summaryChip(_MoveQuality.good, good),
+                if (blunders > 0) _summaryChip(_MoveQuality.blunder, blunders),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF81B64C)),
+              icon: const Icon(Icons.assessment_outlined),
+              label: const Text('Game Review'),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _reviewCoachMatch();
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _newGame(side: _playerSide, level: _level);
+                    },
+                    child: const Text('Rematch'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _showNewGameSheet();
+                    },
+                    child: const Text('New Game'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryChip(_MoveQuality q, int count) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: q.color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipOval(
+            child: Image.asset(
+              q.assetPath,
+              width: 16,
+              height: 16,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Icon(Icons.circle, size: 12, color: q.color),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text('$count ${q.label}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: q.color)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _askCoachForIdea() async {
     if (!_canPlayerMove) return;
-    final (bestMv, _) = _findBestMove(_pos, depth: 2);
-    if (bestMv == null) return;
+    // Stage 1: warm no-spoiler nudge (just like Chess.com Coach!)
+    if (_hintStage == 0) {
+      final mySide = _pos.turn;
+      final oppSide = mySide.opposite;
+      bool hasExposed = false;
+      for (final sq in Square.values) {
+        final p = _pos.board.pieceAt(sq);
+        if (p != null && p.color == mySide && p.role != Role.king) {
+          if (_countAttackersOn(_pos, sq, oppSide) > 0 && _countAttackersOn(_pos, sq, mySide) == 0) {
+            hasExposed = true;
+            break;
+          }
+        }
+      }
+      setState(() => _hintStage = 1);
+      final nudge = hasExposed
+          ? _pickLine([
+              'Hmm, one of your pieces looks a bit exposed. What is the plan?',
+              'Check if any of your pieces are feeling undefended before you move.',
+            ])
+          : _pickLine([
+              'Look for a way to activate your least active piece while making a threat.',
+              'Is there a move that improves your position and keeps your king safe?',
+            ]);
+      _say('$nudge (Tap Hint again to see the arrow.)', forceVoice: true, interrupt: true);
+      return;
+    }
+
+    // Stage 2: Full Stockfish best move arrow!
+    final seq = _moveSeq;
+    NormalMove? bestMv;
+    if (_engineReady && _sfEngine != null) {
+      final res = await _searchCoachStockfish(
+        uciMoves: _uciMovesUpToHistory(),
+        limit: const SearchLimit.movetime(Duration(milliseconds: 220)),
+        multiPv: 1,
+      );
+      if (!mounted || seq != _moveSeq) return;
+      bestMv = res?.bestMove;
+    }
+    bestMv ??= _findBestMove(_pos, depth: 2).$1;
+    if (bestMv == null || !_pos.isLegal(bestMv)) return;
     final after = _pos.play(bestMv);
     final san = _pos.makeSan(bestMv).$2;
     final explanation = _explainMoveOutcome(
@@ -1124,8 +1717,11 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       dropCp: 0,
       isPlayer: true,
     );
-    setState(() => _hintMove = bestMv);
-    _say('Coach idea: $explanation', forceVoice: true, interrupt: true);
+    setState(() {
+      _hintMove = bestMv;
+      _hintStage = 2;
+    });
+    _say('I like $san here. $explanation', forceVoice: true, interrupt: true);
     _syncBoard();
   }
 
@@ -1171,14 +1767,23 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     });
     _syncBoard();
     _refreshOpeningAndBook();
-    _say('Stepped back so you can rethink the position.', interrupt: true);
+    _moveSeq++;
+    try {
+      _activeSearch?.stop();
+    } catch (_) {}
+    _say('Okay, let us go back.', interrupt: true);
   }
 
   void _newGame({Side? side, _BotLevel? level}) {
+    _moveSeq++;
     _botTimer?.cancel();
+    try {
+      _activeSearch?.stop();
+    } catch (_) {}
     VoiceCoach.stop();
     final nextSide = side ?? _playerSide;
     final nextLevel = level ?? _level;
+    unawaited(StudioStore.setCoachLevelId(nextLevel.id));
     setState(() {
       _playerSide = nextSide;
       _orientation = nextSide;
@@ -1188,8 +1793,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _lastMove = null;
       _lastQuality = null;
       _hintMove = null;
+      _hintStage = 0;
       _pendingBlunder = null;
       _thinking = false;
+      _evaluating = false;
       _hadOpeningMistake = false;
       _reviewCursor = null;
       _controlShapes = const {};
@@ -1197,8 +1804,10 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _sanLine.clear();
       _openingLabel = 'Starting position';
       _openingKey = '';
-      _coachMessage =
-          'New coaching game as ${nextSide == Side.white ? 'White' : 'Black'} vs ${nextLevel.label}. Ready!';
+      _coachMessage = _pickLine([
+        'Okay, have fun, and hopefully we can learn something here.',
+        'Ready when you are! Let us play a good game against Coach (${nextLevel.elo}).',
+      ]);
     });
     _syncBoard();
     _refreshOpeningAndBook();
@@ -1223,9 +1832,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final shapes = <Shape>{};
     final pending = _pendingBlunder;
     if (pending != null) {
-      shapes.add(Arrow(color: ShapeColor.red.color, orig: pending.playerMove.from, dest: pending.playerMove.to));
+      if (pending.threatMove != null) {
+        shapes.add(Arrow(color: const Color(0xFFF5A623), orig: pending.threatMove!.from, dest: pending.threatMove!.to));
+      } else {
+        shapes.add(Arrow(color: ShapeColor.red.color, orig: pending.playerMove.from, dest: pending.playerMove.to));
+      }
       if (pending.bestMove != null) {
-        shapes.add(Arrow(color: ShapeColor.green.color, orig: pending.bestMove!.from, dest: pending.bestMove!.to));
+        shapes.add(Arrow(color: const Color(0xFF81B64C), orig: pending.bestMove!.from, dest: pending.bestMove!.to));
       }
       return shapes;
     }
@@ -1398,51 +2011,82 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   }
 
   Future<void> _showNewGameSheet() async {
-    Side pickSide = _playerSide;
+    String pickColor = _playerSide == Side.white ? 'white' : 'black';
     _BotLevel pickLevel = _level;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('New Coaching Game', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 14),
-                const Text('Play as', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(height: 8),
-                SegmentedButton<Side>(
-                  segments: const [
-                    ButtonSegment(value: Side.white, label: Text('White')),
-                    ButtonSegment(value: Side.black, label: Text('Black')),
-                  ],
-                  selected: {pickSide},
-                  onSelectionChanged: (s) => setSheetState(() => pickSide = s.first),
-                ),
-                const SizedBox(height: 14),
-                const Text('Opponent level', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(height: 8),
-                SegmentedButton<_BotLevel>(
-                  segments: [
-                    for (final lvl in _BotLevel.values) ButtonSegment(value: lvl, label: Text(lvl.label)),
-                  ],
-                  selected: {pickLevel},
-                  onSelectionChanged: (s) => setSheetState(() => pickLevel = s.first),
-                ),
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Start Game'),
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _newGame(side: pickSide, level: pickLevel);
-                  },
-                ),
-              ],
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text('Play Coach', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                      ),
+                      Text(
+                        '${pickLevel.label} (${pickLevel.elo})',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF81B64C)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${pickLevel.tagline} · $_engineBadge (Skill ${pickLevel.skillLevel}/20)',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Coach Strength', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final lvl in _BotLevel.values)
+                        ChoiceChip(
+                          label: Text('${lvl.label} (${lvl.elo})', style: const TextStyle(fontSize: 12)),
+                          selected: pickLevel == lvl,
+                          onSelected: (_) => setSheetState(() => pickLevel = lvl),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Play as', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'white', label: Text('White')),
+                      ButtonSegment(value: 'random', label: Text('Random')),
+                      ButtonSegment(value: 'black', label: Text('Black')),
+                    ],
+                    selected: {pickColor},
+                    onSelectionChanged: (s) => setSheetState(() => pickColor = s.first),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF81B64C),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Play', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      final side = pickColor == 'random'
+                          ? (_rng.nextBool() ? Side.white : Side.black)
+                          : (pickColor == 'white' ? Side.white : Side.black);
+                      _newGame(side: side, level: pickLevel);
+                    },
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -1559,6 +2203,22 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                         ),
                       ),
                     ],
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _showNewGameSheet,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${_level.elo} · $_engineBadge',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
                     if (_showLiveReview && _lastQuality != null) ...[
                       const SizedBox(width: 6),
                       Container(
@@ -1566,20 +2226,23 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                         decoration: BoxDecoration(
                           color: _lastQuality!.color,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.white, width: 1.4),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (_lastQuality == _MoveQuality.book) ...[
-                              const Icon(Icons.menu_book_rounded, size: 11.5, color: Colors.white),
-                              const SizedBox(width: 3),
-                            ] else ...[
-                              Text(
-                                '${_lastQuality!.symbol} ',
-                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Colors.white),
+                            ClipOval(
+                              child: Image.asset(
+                                _lastQuality!.assetPath,
+                                width: 13,
+                                height: 13,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Text(
+                                  _lastQuality!.symbol,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white),
+                                ),
                               ),
-                            ],
+                            ),
+                            const SizedBox(width: 4),
                             Text(
                               _lastQuality!.label,
                               style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
@@ -1608,15 +2271,101 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                         ),
                         const SizedBox(width: 6),
                       ],
-                      BoardWidget(
-                        size: boardSize,
-                        orientation: _orientation,
-                        controller: controller,
-                        shapes: _shapes(),
-                        settings: prefs
-                            .toBoardSettings(Variant.standard, appBrightness: Theme.of(context).brightness)
-                            .copyWith(enablePremoves: false, borderRadius: Styles.boardBorderRadius),
-                        onMove: (move, {viaDragAndDrop}) => _onPlayerMove(move),
+                      Builder(
+                        builder: (context) {
+                          final cell = boardSize / 8.0;
+                          final NormalMove? boxMove = _pendingBlunder?.playerMove ??
+                              (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length
+                                  ? _history[_reviewCursor!].move
+                                  : (_lastMove is NormalMove ? _lastMove as NormalMove : null));
+                          final _MoveQuality? boxQuality = _pendingBlunder?.quality ?? _lastQuality;
+                          (double, double) originOf(Square sq) {
+                            final f = _fileOf(sq);
+                            final r = _rankOf(sq);
+                            final col = _orientation == Side.white ? f : (7 - f);
+                            final row = _orientation == Side.white ? (7 - r) : r;
+                            return (col * cell, row * cell);
+                          }
+                          final fromPt = boxMove != null ? originOf(boxMove.from) : null;
+                          final toPt = boxMove != null ? originOf(boxMove.to) : null;
+                          return SizedBox(
+                            width: boardSize,
+                            height: boardSize,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                BoardWidget(
+                                  size: boardSize,
+                                  orientation: _orientation,
+                                  controller: controller,
+                                  shapes: _shapes(),
+                                  settings: prefs
+                                      .toBoardSettings(Variant.standard, appBrightness: Theme.of(context).brightness)
+                                      .copyWith(enablePremoves: false, borderRadius: Styles.boardBorderRadius),
+                                  onMove: (move, {viaDragAndDrop}) => _onPlayerMove(move),
+                                ),
+                                if (_showLiveReview && boxQuality != null && fromPt != null)
+                                  Positioned(
+                                    left: fromPt.$1,
+                                    top: fromPt.$2,
+                                    width: cell,
+                                    height: cell,
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        color: boxQuality.color.withValues(alpha: 0.20),
+                                      ),
+                                    ),
+                                  ),
+                                if (_showLiveReview && boxQuality != null && toPt != null)
+                                  Positioned(
+                                    left: toPt.$1,
+                                    top: toPt.$2,
+                                    width: cell,
+                                    height: cell,
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: boxQuality.color.withValues(alpha: 0.30),
+                                          border: Border.all(
+                                            color: boxQuality.color.withValues(alpha: 0.65),
+                                            width: 1.4,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (_showLiveReview && boxQuality != null && toPt != null)
+                                  Positioned(
+                                    left: (toPt.$1 + cell - 21).clamp(0.0, boardSize - 24),
+                                    top: (toPt.$2 - 3).clamp(0.0, boardSize - 24),
+                                    child: IgnorePointer(
+                                      child: ClipOval(
+                                        child: Image.asset(
+                                          boxQuality.assetPath,
+                                          width: 22,
+                                          height: 22,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => Container(
+                                            width: 22,
+                                            height: 22,
+                                            decoration: BoxDecoration(
+                                              color: boxQuality.color,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              boxQuality.symbol,
+                                              style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -1653,8 +2402,9 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                         children: [
                           Expanded(
                             child: FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF81B64C)),
                               icon: const Icon(Icons.undo_rounded, size: 17),
-                              label: const Text('Take Back'),
+                              label: const Text('Retry'),
                               onPressed: _takeBackPendingBlunder,
                             ),
                           ),
@@ -1662,7 +2412,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                           Expanded(
                             child: OutlinedButton(
                               onPressed: _keepPendingBlunder,
-                              child: const Text('Keep Move'),
+                              child: const Text('Continue'),
                             ),
                           ),
                         ],
@@ -1702,7 +2452,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                             Row(
                               children: [
                                 Text(_persona.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                if (_thinking) ...[
+                                if (_thinking || _evaluating) ...[
                                   const SizedBox(width: 8),
                                   const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
                                 ],
@@ -1866,7 +2616,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                   Expanded(
                     child: FilledButton.icon(
                       icon: const Icon(Icons.lightbulb_outline, size: 18),
-                      label: const Text('Ask Coach'),
+                      label: Text(_hintStage == 1 ? 'Show Arrow' : 'Hint'),
                       onPressed: _canPlayerMove ? _askCoachForIdea : null,
                     ),
                   ),

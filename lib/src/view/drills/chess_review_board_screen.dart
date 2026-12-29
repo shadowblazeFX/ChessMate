@@ -958,9 +958,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     required ReviewMoveType type,
   }) {
     final shapes = <Shape>{};
-    if (_showBadges) {
-      shapes.add(Circle(color: type.color, orig: move.to));
-    }
     if (type == ReviewMoveType.mistake ||
         type == ReviewMoveType.blunder ||
         type == ReviewMoveType.miss ||
@@ -2100,6 +2097,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         );
         final boardSize = maxBoard.clamp(220.0, 440.0);
         final cell = boardSize / 8.0;
+        final fromOrigin = ply != null ? _squareOrigin(ply.move.from, boardSize) : null;
         final sqOrigin = ply != null ? _squareOrigin(ply.move.to, boardSize) : null;
         final onRightHalf = sqOrigin != null && sqOrigin.$1 > boardSize * 0.5;
 
@@ -2165,7 +2163,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                   .copyWith(enablePremoves: false, borderRadius: Styles.boardBorderRadius),
                               onMove: (move, {viaDragAndDrop}) => _onRetryMove(move),
                             ),
-                            // Destination square colored tint overlay (matching video teal/green/orange highlight!)
+                            // Full-square box highlights on BOTH origin and destination squares (no circles!)
+                            if (_showBadges && !_retryMode && !_showingLine && ply != null && fromOrigin != null)
+                              Positioned(
+                                left: fromOrigin.$1,
+                                top: fromOrigin.$2,
+                                width: cell,
+                                height: cell,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: ply.type.color.withValues(alpha: ply.type.isCelebration ? 0.24 : 0.16),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (_showBadges && !_retryMode && !_showingLine && ply != null && sqOrigin != null)
                               Positioned(
                                 left: sqOrigin.$1,
@@ -2175,12 +2187,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                 child: IgnorePointer(
                                   child: Container(
                                     decoration: BoxDecoration(
-                                      color: ply.type.color.withValues(alpha: ply.type.isCelebration ? 0.38 : 0.24),
+                                      color: ply.type.color.withValues(alpha: ply.type.isCelebration ? 0.38 : 0.26),
+                                      border: Border.all(
+                                        color: ply.type.color.withValues(alpha: ply.type.isCelebration ? 0.85 : 0.55),
+                                        width: 1.5,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            // Pop-in white-bordered circular badge + pulse ring + floating pill label
+                            // Pop-in borderless Flopper badge + pulse ring + floating pill label
                             if (_showBadges && !_retryMode && !_showingLine && ply != null && sqOrigin != null)
                               Positioned(
                                 left: (sqOrigin.$1 + cell - 20).clamp(0.0, boardSize - 28),
@@ -2244,7 +2260,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                                       decoration: BoxDecoration(
                                                         color: ply.type.color,
                                                         borderRadius: BorderRadius.circular(10),
-                                                        border: Border.all(color: Colors.white, width: 1.3),
                                                         boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 5)],
                                                       ),
                                                       child: Text(
@@ -2450,7 +2465,6 @@ class _ReviewBadgeCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderW = size >= 22 ? 1.8 : 0.9;
     return Container(
       width: size,
       height: size,
@@ -2474,7 +2488,6 @@ class _ReviewBadgeCircle extends StatelessWidget {
               decoration: BoxDecoration(
                 color: type.color,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: borderW),
               ),
               alignment: Alignment.center,
               child: Icon(type.icon, size: size * 0.58, color: Colors.white),
@@ -2512,10 +2525,9 @@ class _CoachBubble extends StatelessWidget {
           width: 44,
           height: 44,
           margin: const EdgeInsets.only(top: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFF81B64C),
+          decoration: const BoxDecoration(
+            color: Color(0xFF81B64C),
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
           ),
           child: const Icon(Icons.school_rounded, color: Colors.white, size: 24),
         ),

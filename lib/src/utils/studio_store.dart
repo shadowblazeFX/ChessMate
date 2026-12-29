@@ -29,6 +29,7 @@ class StudioStore {
   static const String _kExternalUserPrefix = 'studio_ext_user_';
   static const String _kWatchedVideos = 'studio_watched_videos_v1';
   static const String _kCoachSpeakOpponent = 'studio_coach_speak_opp_v1';
+  static const String _kCoachLevel = 'studio_coach_level_v1';
 
   static Future<List<String>> getMasteredDrills() async {
     final p = await SharedPreferences.getInstance();
@@ -367,6 +368,16 @@ class StudioStore {
   static Future<void> setCoachSpeakOpponent(bool v) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool(_kCoachSpeakOpponent, v);
+  }
+
+  static Future<String> getCoachLevelId() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kCoachLevel) ?? 'club';
+  }
+
+  static Future<void> setCoachLevelId(String levelId) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kCoachLevel, levelId);
   }
 
   static Future<List<String>> getWatchedVideos() async {

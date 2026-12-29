@@ -62,13 +62,13 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v1.4.0`
+- **Current Version:** `v1.5.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.4.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.5.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v1.4.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v1.5.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
@@ -76,16 +76,16 @@
 | File | Purpose |
 | --- | --- |
 | `assets/images/review/*.png` | Exact 12 512x512 icons copied from `Flopper1-1/chess-analyzer` (`brilliant`, `great_find`, `tricky`, `best`, `excellent`, `good`, `book`, `incorrect` [miss], `inaccuracy`, `mistake`, `blunder`, `forced`) |
-| `lib/src/view/drills/chess_review_board_screen.dart` | Video-matched 12-type Game Review using exact Flopper PNG icons & `sym_order`, strict `book_active` / `forced` criteria, configurable Engine/Depth/MultiPV/Book prefs, `Show`/`Resume` PV playback, `Retry`/`Best`, 5-tab `Skills` sheet |
+| `lib/src/view/drills/chess_review_board_screen.dart` | Video-matched 12-type Game Review using **borderless** Flopper PNG icons, **full-square BOX highlights** on both `from` and `to` (no circles!), strict `book_active` / `forced` criteria, configurable Engine/Depth/MultiPV/Book prefs, `Show`/`Resume`, `Retry`/`Best`, 5-tab `Skills` sheet |
+| `lib/src/view/drills/coach_mode_screen.dart` | Video-matched Coach Mode powered by **real bundled Stockfish Latest/Light** (`MultiPV=2` full-strength analyst + `Skill Level` 0–20 opponent across an **8-tier Elo ladder: 100–2400**), **strict Brilliant check** (zero fake Brilliants), **borderless Flopper PNG badges**, **full-square BOX highlights**, orange threat arrow + `Retry`/`Continue` pause, two-stage no-spoiler Hints, natural non-repeating voice dialogue, Play Coach setup sheet (with Random color), Game Over summary modal, `Review Match` & `Share PGN` |
 | `lib/src/view/settings/review_analysis_settings_screen.dart` | Unified Review Engine (`Auto`/`Latest`/`Light`/`Fast`), Depth/Speed (`Fast`/`Balanced`/`Deep`/`Ultra`/`Fixed Depth 8–18`), MultiPV (`1–3`), Eval Bar, Badges, Green Arrow, Book & Voice toggles + links to Lichess Engine/Sound/Board |
 | `lib/src/view/settings/settings_screen.dart` | Combined Lichess Settings + top `ChessMate Review, Coach & Analysis` section |
-| `lib/src/view/drills/coach_mode_screen.dart` | Dr. Wolf offline-first Coach Mode with **`Review Match`** (`ChessReviewBoardScreen`) & **`Share PGN`** (`launchShareDialog`) right in the AppBar + voice stop on dispose |
 | `lib/src/view/more/import_pgn_screen.dart` | Editable PGN paste/editor + `.pgn` file picker with 1-tap **`Review with Coach`** (`ChessReviewBoardScreen`) + `Analysis Board` |
 | `lib/src/view/drills/game_import_roadmap_screen.dart` | Lichess & Chess.com online match fetcher feeding into `ChessReviewBoardScreen` + direct PGN Import action (`initialTab: 2` fix) |
 | `lib/src/view/drills/opening_roadmap_data.dart` | 26 chess.js-verified popular openings & variations extended to **10–11 full moves (20–22 plies!)** + 4 new classic mainlines |
 | `lib/src/view/drills/opening_roadmap_screen.dart` | 3-tab Opening Studio with **Popular Openings & Variations (10–11 moves)** carousel + Move Tree deep 10–11m starter chips & clickable loaded-line move strip + speech-synced auto-demo |
-| `lib/src/utils/studio_store.dart` | Persistent preferences (incl. Review Engine, Depth Mode, Fixed Depth, MultiPV, Book, Green Arrow) + SM-2 Drill Deck |
-| `lib/src/utils/voice_coach.dart` & `MainActivity.kt` | Mutually exclusive voice engine (`studio_ai` vs `hd_voice`) with `activeUtteranceGroup` stale-callback guard |
+| `lib/src/utils/studio_store.dart` | Persistent preferences (incl. Coach 8-tier Elo `getCoachLevelId`, Review Engine, Depth Mode, Fixed Depth, MultiPV, Book, Green Arrow) + SM-2 Drill Deck |
+| `lib/src/utils/voice_coach.dart` & `MainActivity.kt` | Mutually exclusive voice engine (`studio_ai` vs `hd_voice`) with natural cadence defaults (`rate: 0.98`, `pitch: 1.0`, em-dash pauses) & `activeUtteranceGroup` stale-callback guard |
 | `.github/workflows/release_apk.yml` | Strict secret scan (0 exclusions), monotonic `versionCode`, persistent CI signing keystore cache, `ChessMate-${TAG}-*.apk` release publisher |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This persistent handoff & low-token guide |
 
@@ -95,12 +95,13 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v1.4.0` (Current — Exact Flopper Icons/Order, Engine/Depth Settings, PGN/Coach Review & 10–11 Move Openings):**
-  - Bundled all **12 exact 512x512 RGBA PNG icons** from `Flopper1-1/chess-analyzer` (`assets/images/review/`, 447KB total) so **Forced**, **Excellent**, **Book**, **Brilliant**, **Great**, **Tricky**, **Best**, **Good**, **Miss**, **Inaccuracy**, **Mistake**, and **Blunder** match 100%.
-  - Fixed Summary Table & enum to **exact Flopper `sym_order`** (`!!`, `!`, `!?`, `+++`, `++`, `+`, `/`, `miss`, `?!`, `?`, `??`, `forced`) with all 12 rows visible, strict **`book_active`** latch (never flags transpositions after leaving book), and **`forced`** excluded from accuracy scoring.
-  - Added **`ReviewAnalysisSettingsScreen`** (Engine selector: `Auto NNUE` / `Stockfish Latest` / `Stockfish Light` / `Fast Local`, Depth/Speed: `Fast`/`Balanced`/`Deep`/`Ultra`/`Fixed Depth 8–18`, MultiPV `1–3`, Opening Book, Eval Bar, Badges, Green Arrow, Voice toggle) accessible both inside the **Review AppBar** (with 1-tap `Re-Analyze`) and inside the **unified `SettingsScreen`** combining Lichess + ChessMate settings.
-  - Added **`Review Match`** and **`Share PGN`** buttons directly in **`CoachModeScreen`**, upgraded **`ImportPgnScreen`** with editable PGN paste + `.pgn` picker + 1-tap **`Review with Coach`**, and added PGN Import shortcut + `initialTab: 2` fix in **`GameImportRoadmapScreen`**.
-  - Extended 14 core popular openings to **20–22 plies (10–11 FULL moves!)** + added 4 new classic variations (`Queen’s Gambit Declined`, `King’s Indian Defense`, `Scandinavian Defense`, `French Advance`), **100% verified legal via `chess.js 1.4.0`**, added a **Popular Openings & Variations** carousel on the Chapters tab, and replaced 1–3 move Move Tree stubs with full 10–11 move starter chips + clickable loaded-line strip.
+- **`v1.5.0` (Current — Borderless Icons, Square Highlights, Stockfish Coach & Natural Voice):**
+  - Removed all **white borders** on Move Review badges, floating pills, Coach avatar, and Coach Mode live pills (`chess_review_board_screen.dart`, `coach_mode_screen.dart`).
+  - Replaced **`Circle()` board highlights** with translucent **full-square BOX highlights** on **both `from` and `to` squares** across both Game Review and Coach Mode.
+  - Wired **real bundled Stockfish (`StockfishSpec.latest` NNUE / `StockfishSpec.light`)** into **`CoachModeScreen`** with an **8-tier Elo ladder (`New to Chess 100` → `Master 2400`)** persisted in `StudioStore`, using official UCI `Skill Level` (`0–20`) for opponent replies and **full-strength `MultiPV=2`** for player evaluation, orange threat arrows, and Hints.
+  - Eliminated bad Coach suggestions & **fake Brilliants** using Flopper's expected-points curve and strict material-sacrifice verification (only real Stockfish sacrifices earn `!!`).
+  - Upgraded Coach voice & dialogue to **natural, warm, non-repeating conversational lines** matching the uploaded Chess.com Coach demo (`"Okay, have fun..."`, `"Best by test..."`, `"Okay, let's go back."`, `"You spotted the threat..."`, `"You win, nice one!"`), tuned `voice_coach.dart` cadence defaults (`rate: 0.98`, `pitch: 1.0`, em-dash pauses), added **two-stage no-spoiler Hints**, **`Retry` / `Continue`** blunder pause, **Play Coach setup sheet** (8 Elo chips + White/Random/Black), and **Match Complete Summary Dialog** (`Game Review` / `Rematch` / `New Game`).
+- **`v1.4.0` (`1fab645`):** Bundled all 12 exact 512x512 Flopper PNG icons, exact `sym_order`, `ReviewAnalysisSettingsScreen`, unified `SettingsScreen`, editable `ImportPgnScreen`, Coach `Review Match` & `Share PGN`, and 10–11 move verified openings.
 - **`v1.3.0` (`93ff76e`, green):** Wired bundled native `multistockfish` (MultiPV=2 single-pass), ported `Flopper1-1/chess-analyzer` `classify_modern`, rebuilt video-matched Game Review UI/animations (`Show`/`Resume`, `Retry`/`Best`, 5-tab `Skills`), and fixed 5 voice-model conflicts + speech-synced Opening demo.
 - **`v1.2.0` (`8566efe`, green):** Ported `Flopper1-1/chess-analyzer`, `vietan0/chess-game-review`, and `Ofir-Kabel/chess-coach` (Est. Elo, Eval Graph, phase accuracy, `fork_targets`, `Tricky !?`).
 - **`v1.1.0` (`bfa80b0`, green):** 30+ open-source chess repo audit, 25+ bug fixes, SM-2 drill scheduler.

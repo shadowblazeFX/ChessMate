@@ -165,7 +165,7 @@ class VoiceCoach {
 
   static Future<double> getRate() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_kRate) ?? 1.0;
+    return prefs.getDouble(_kRate) ?? 0.98;
   }
 
   static Future<void> setRate(double rate) async {
@@ -175,7 +175,7 @@ class VoiceCoach {
 
   static Future<double> getPitch() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_kPitch) ?? 0.96;
+    return prefs.getDouble(_kPitch) ?? 1.0;
   }
 
   static Future<void> setPitch(double pitch) async {
@@ -316,7 +316,7 @@ class VoiceCoach {
         .replaceAll('!?', '')
         .replaceAll('?!', '')
         .replaceAll('??', '')
-        .replaceAll('→', 'to')
+        .replaceAll(' — ', ', ').replaceAll('→', 'to')
         .replaceAll('✕', '')
         .replaceAll('★', '')
         .replaceAll(RegExp(r'\s+'), ' ')
