@@ -62,21 +62,21 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v2.0.0`
+- **Current Version:** `v2.1.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.0.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v2.1.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v2.0.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v2.1.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
 
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com-aligned Game Review (`v2.0.0`)**: fixed exchange sacs (`victimVal + 100 < moverVal`), pawn-push & recapture sacs, deep post-move sacrifice confirmation + `exactTop` horizon protection (kills `Brilliant -> Mistake` bug!), `pv2` bound filtering, `secondWp < 82%` not-already-won check, strict `>= 20%` Blunder & `5–10%` Inaccuracy cutoffs, live reached Stockfish depth badge (`D15`), CAPS2 accuracy (excluding Book/Forced), Game Rating, dynamic grades, forgiving Retry & `Key` jump |
-| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with matching `v2.0.0` Brilliant (exchange/pawn/recapture/indirect sacs), rating-scaled Great, strict Chess.com Expected Points cutoffs (`0/2/5/10/20%`), and passes real Coach Elo into Game Review |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com Video-Verified Game Review (`v2.1.0`)**: twin-sacrifice `equalOrDownSac`, equal/down forced-mate `mateSac`, unique forcing-mate `Great (!)`, forced-mate shortening `Inaccuracy (?!)`, custom `[FEN]` book guard, exchange/pawn-push/recapture sacs, deep post-move sacrifice confirmation + `exactTop` horizon protection, `pv2` bound filtering, strict `>= 20%` Blunder & `5–10%` Inaccuracy cutoffs, live depth badge (`D15`), CAPS2 accuracy, Game Rating, dynamic grades, forgiving Retry & `Key` jump |
+| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach upgraded with matching `v2.1.0` Brilliant (`equalOrDownSac` + `mateSac`), unique forcing-mate `Great (!)`, forced-mate shortening `Inaccuracy (?!)`, strict Chess.com Expected Points cutoffs (`0/2/5/10/20%`), and passes real Coach Elo into Game Review |
 | `lib/src/view/drills/game_import_roadmap_screen.dart` | Parses & passes real **Lichess** & **Chess.com** `whiteElo` / `blackElo` ratings into Game Review |
 | `android/app/src/main/kotlin/org/lichess/mobileV2/MainActivity.kt` | **Free Hugging Face Kokoro-82M neural voice engine (`0 MB`, no API key, no account)**: primary CPU Space (`robinsaiworld-kokoro-tts-cpu`, fixed `/g/gradio_api/file=` -> `/gradio_api/file=` WAV download), automatic ZeroGPU backup (`remsky-kokoro-tts-zero`), SHA-256 local `.wav` caching, strict audio header validation, `AtomicLong` stale-request cancellation, and automatic Android TTS offline fallback |
 | `lib/src/utils/voice_coach.dart` | Defaults to **`hf_kokoro`** (`voice_coach_mode_v3`) mapping 4 distinct Kokoro voices (`Vishy -> bm_lewis`, `David -> am_michael`, `Maya -> af_heart`, `Viktor -> bm_george`) with mutual exclusion |
@@ -93,7 +93,14 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v2.0.0` (Current — All 7 Brilliant / Criteria Fixes, Strict Chess.com Cutoffs, Free Hugging Face Kokoro-82M Voice & Real Elo/Depth):**
+- **`v2.1.0` (Current — Exact Chess.com Review Video Parity: Twin Sacrifices, Forced-Mate `!!`/`!` & Mate-Shortening `?!`):**
+  - Verified frame-by-frame against the user's Chess.com Game Review screenrecording (`1. Ncb6+` through `9. Qa7#`, custom `[FEN]`) — now matches **9/9 White moves (`4 Brilliant, 2 Great, 3 Best`)** + Black `Forced` / `?!` shortening mate:
+    - **Twin / Equal-or-Down Sacrifices (`!! Brilliant`):** Added `equalOrDownSac` (`matDiffBefore <= 200`, best/near-best `effLoss <= 1.2`, solid after) so twin knight sacrifices like `1. Ncb6+` (`+7.25` vs `#2 Nab6+ = +7.20`) award `!!` without spamming up-a-rook/queen positions.
+    - **Forced-Mate Sacrifices (`!! Brilliant`):** Updated `mateSac` (`bestCp >= 9000`, `matDiffBefore <= 250 || secondCp < 8000`) so `4. Bf4+`, `5. Ra8+`, and `7. Ra8+` all award `!!`.
+    - **Unique Forcing Mates (`! Great`):** Allowed `Great (!)` on forced-mate positions when `bestMove` mates faster than `#2` (or `#2` is not mating) and `!isRecapture && !isCheckmate` — so `6. Ra1+` and `8. Qa1+` award `!`, while `9. Qa7#` stays `Best`.
+    - **Shortening Forced Mate (`?! Inaccuracy`):** Marked non-best moves that shorten your own forced mate (`-M2 -> -M1`, e.g. `8... Kb8`) as `Inaccuracy` instead of `Best`.
+    - **Custom `[FEN]` Book Guard:** Trimmed `widget.initialFen` before checking emptiness so custom-position reviews never query opening books.
+- **`v2.0.0` (`0514794`, run `52510864355`, green — All 7 Brilliant / Criteria Fixes, Strict Chess.com Cutoffs, Free Hugging Face Kokoro-82M Voice & Real Elo/Depth):**
   - **Fixed ALL 7 Brilliant (`!!`) blockers (Game Review + Play Coach):**
     - Fixed exchange-sacrifice math bug (`victimVal + 180 >= moverVal` had blocked every Rook-for-Knight `320+180=500` & Rook-for-Bishop `335+180=515` sacrifice!) → now `victimVal + 100 < moverVal` and `minAttackerVal + 100 < moverVal`.
     - Eliminated the `Brilliant -> Mistake` horizon bug: added deep post-move Stockfish confirmation (`650ms`) on candidate sacrifices when shallow `eAfterOpp` disagrees `> 3.0%`, AND protected Stockfish's own #1 move (`exactTop`) from being demoted by shallow post-move noise.

@@ -814,12 +814,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     // already completely winning WITHOUT the sacrifice (secondWp < 82%).
     if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
       final notWorseAfter = playedWpAfter >= 45.0 && (cpAfter == null || cpAfter >= -50);
-      final mateSac = bestCp != null && bestCp >= 9000 && (secondCp == null || secondCp < 600);
+      final mateSac = bestCp != null &&
+          bestCp >= 9000 &&
+          (isBest || effLoss <= 1.0) &&
+          (matDiffBefore <= 250 || secondCp == null || secondCp < 8000);
+      final equalOrDownSac = matDiffBefore <= 200 &&
+          (isBest || effLoss <= 1.2) &&
+          playedWpAfter >= 48.0;
       final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
       final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
       final notAlreadyWon = (wpBefore < 90.0 && (bestCp == null || bestCp < 650) && matDiffBefore < 500) ||
           (secondWp != null && secondWp < 82.0);
-      final soundSac = mateSac || (notAlreadyWon && (clearGapCp || clearGapWp));
+      final soundSac = mateSac || equalOrDownSac || (notAlreadyWon && (clearGapCp || clearGapWp));
       if (notWorseAfter && (underpromoBrilliant || soundSac)) {
         return ReviewMoveType.brilliant;
       }
@@ -878,34 +884,46 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     if (effLoss > mistThresh) return ReviewMoveType.mistake;
 
     // 7. Strict Chess.com Support Inaccuracy cutoff: 5% - 10% Expected Points loss
+    //    (plus shortening your own forced checkmate, e.g. allowing M1 instead of M2)
     if (effLoss > inaccThresh) return ReviewMoveType.inaccuracy;
+    if (!isBest &&
+        bestCp != null &&
+        bestCp <= -9000 &&
+        cpAfter != null &&
+        cpAfter <= -9000 &&
+        cpAfter < bestCp) {
+      return ReviewMoveType.inaccuracy;
+    }
 
-    // 8. Great Move (!): Unique critical move scaled by player rating
-    if ((isBest || effLoss <= 0.35) &&
-        !isRecapture &&
-        !isCheckmate &&
-        secondWp != null &&
-        (bestCp == null || bestCp < 9000)) {
-      final gapWp = bestWp - secondWp;
-      final onlyDrawingHold = playedWpAfter >= 40.0 &&
-          playedWpAfter < 54.0 &&
-          oppPrevWp <= 45.0 &&
-          secondWp <= 28.0 &&
-          gapWp >= greatGap + 2.0;
-      final onlyWinningMove = playedWpAfter >= 68.0 &&
-          secondWp < 54.0 &&
-          wpBefore < 88.0 &&
-          gapWp >= greatGap + 3.0;
-      final onlyGoodMove = playedWpAfter >= 47.0 &&
-          bestWp <= 94.0 &&
-          wpBefore < 86.0 &&
-          gapWp >= greatGap;
-      final sharpPunish = oppSwing >= 10.0 &&
-          gapWp >= math.max(9.0, greatGap - 2.0) &&
-          secondWp < 56.0 &&
-          playedWpAfter >= 52.0;
-      if (onlyDrawingHold || onlyWinningMove || onlyGoodMove || sharpPunish) {
-        return ReviewMoveType.great;
+    // 8. Great Move (!): Unique critical move scaled by player rating (including unique forcing mates)
+    if ((isBest || effLoss <= 0.35) && !isRecapture && !isCheckmate) {
+      if (bestCp != null && bestCp >= 9000) {
+        final uniqueMate = secondCp == null || secondCp < 9000 || (bestCp - secondCp) >= 10;
+        if (uniqueMate && (matDiffBefore <= 200 || (secondCp != null && secondCp < 9000))) {
+          return ReviewMoveType.great;
+        }
+      } else if (secondWp != null) {
+        final gapWp = bestWp - secondWp;
+        final onlyDrawingHold = playedWpAfter >= 40.0 &&
+            playedWpAfter < 54.0 &&
+            oppPrevWp <= 45.0 &&
+            secondWp <= 28.0 &&
+            gapWp >= greatGap + 2.0;
+        final onlyWinningMove = playedWpAfter >= 68.0 &&
+            secondWp < 54.0 &&
+            wpBefore < 88.0 &&
+            gapWp >= greatGap + 3.0;
+        final onlyGoodMove = playedWpAfter >= 47.0 &&
+            bestWp <= 94.0 &&
+            wpBefore < 86.0 &&
+            gapWp >= greatGap;
+        final sharpPunish = oppSwing >= 10.0 &&
+            gapWp >= math.max(9.0, greatGap - 2.0) &&
+            secondWp < 56.0 &&
+            playedWpAfter >= 52.0;
+        if (onlyDrawingHold || onlyWinningMove || onlyGoodMove || sharpPunish) {
+          return ReviewMoveType.great;
+        }
       }
     }
 
@@ -1270,7 +1288,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
         Position pos = _startPosition;
     String curOpening = widget.openingName;
-    bool bookActive = _useBook && widget.initialFen == null;
+    bool bookActive = _useBook && (widget.initialFen == null || widget.initialFen!.trim().isEmpty);
     for (int i = 0; i < total; i++) {
       final cleaned = _sanitizeSan(widget.sanMoves[i]);
       if (cleaned.isEmpty || const {'1-0', '0-1', '1/2-1/2', '*', '½-½'}.contains(cleaned)) {

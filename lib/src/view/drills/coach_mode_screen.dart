@@ -1001,30 +1001,48 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       }
     }
 
+    int matDiffBefore = 0;
+    for (final sq in before.board.occupied.squares) {
+      final pc = before.board.pieceAt(sq);
+      if (pc == null) continue;
+      final v = _roleValue(pc.role);
+      matDiffBefore += pc.color == us ? v : -v;
+    }
+
     final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.8 : 1.4);
     final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 90);
     final brilMinGapWp = playerElo < 1400 ? 3.5 : (playerElo < 2000 ? 5.0 : 6.5);
     final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 13.5);
     final clearGapCp = secondCp != null && (bestCp - secondCp) >= brilMinGapCp;
     final clearGapWp = secondWp != null && (wpBefore - secondWp) >= brilMinGapWp;
-    final isMateSac = bestCp >= 9000 && (secondCp == null || secondCp < 600);
-    final notAlreadyWon = (wpBefore < 90.0 && bestCp < 650) || (secondWp != null && secondWp < 82.0);
+    final isMateSac = bestCp >= 9000 &&
+        (isTopMove || wpDrop <= 1.0) &&
+        (matDiffBefore <= 250 || secondCp == null || secondCp < 8000);
+    final equalOrDownSac = matDiffBefore <= 200 &&
+        (isTopMove || wpDrop <= 1.2) &&
+        wpAfter >= 48.0;
+    final notAlreadyWon = (wpBefore < 90.0 && bestCp < 650 && matDiffBefore < 500) ||
+        (secondWp != null && secondWp < 82.0);
     if (realMaterialSac &&
         (isTopMove || wpDrop <= brilMaxLoss) &&
         wpAfter >= 45.0 &&
-        (isMateSac || (notAlreadyWon && (clearGapCp || clearGapWp)))) {
+        (isMateSac || equalOrDownSac || (notAlreadyWon && (clearGapCp || clearGapWp)))) {
       return _MoveQuality.brilliant;
     }
 
-    // Great move (!): rating-scaled unique critical move
-    if (usedStockfish &&
-        (isTopMove || wpDrop <= 0.35) &&
-        secondWp != null &&
-        bestCp < 9000 &&
-        (wpBefore - secondWp) >= greatGap &&
-        notAlreadyWon &&
-        wpAfter >= 46.0) {
-      return _MoveQuality.great;
+    // Great move (!): rating-scaled unique critical move (including unique forcing mates)
+    if (usedStockfish && (isTopMove || wpDrop <= 0.35) && !after.isCheckmate) {
+      if (bestCp >= 9000) {
+        final uniqueMate = secondCp == null || secondCp < 9000 || (bestCp - secondCp) >= 10;
+        if (uniqueMate && (matDiffBefore <= 200 || (secondCp != null && secondCp < 9000))) {
+          return _MoveQuality.great;
+        }
+      } else if (secondWp != null &&
+          (wpBefore - secondWp) >= greatGap &&
+          notAlreadyWon &&
+          wpAfter >= 46.0) {
+        return _MoveQuality.great;
+      }
     }
 
     if (isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate) {
@@ -1051,6 +1069,11 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         wpAfter >= 32.0 &&
         wpAfter <= 80.0) {
       return _MoveQuality.tricky;
+    }
+
+    // Shortening your own forced checkmate (e.g. allowing M1 instead of M2) is an Inaccuracy
+    if (!isTopMove && bestCp <= -9000 && playedCp <= -9000 && playedCp < bestCp) {
+      return _MoveQuality.inaccuracy;
     }
 
     // Strict Chess.com Support Expected Points cutoffs (0 / 2 / 5 / 10 / 20%)
