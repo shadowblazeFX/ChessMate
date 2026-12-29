@@ -19,6 +19,12 @@ class StudioStore {
   static const String _kCoachOpeningGuide = 'studio_coach_opening_guide_v1';
   static const String _kReviewEvalBar = 'studio_review_eval_bar_v1';
   static const String _kReviewMoveBadges = 'studio_review_move_badges_v1';
+  static const String _kReviewEngine = 'studio_review_engine_v1';
+  static const String _kReviewDepthMode = 'studio_review_depth_mode_v1';
+  static const String _kReviewFixedDepth = 'studio_review_fixed_depth_v1';
+  static const String _kReviewMultiPv = 'studio_review_multipv_v1';
+  static const String _kReviewUseBook = 'studio_review_use_book_v1';
+  static const String _kReviewGreenArrow = 'studio_review_green_arrow_v1';
   static const String _kOpeningProgress = 'studio_opening_progress_v1';
   static const String _kExternalUserPrefix = 'studio_ext_user_';
   static const String _kWatchedVideos = 'studio_watched_videos_v1';
@@ -191,6 +197,68 @@ class StudioStore {
   static Future<void> setReviewShowMoveBadges(bool v) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool(_kReviewMoveBadges, v);
+  }
+
+  /// 'auto' | 'sf_light' | 'sf_latest' | 'fast_local'
+  static Future<String> getReviewEngine() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kReviewEngine) ?? 'auto';
+  }
+
+  static Future<void> setReviewEngine(String v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kReviewEngine, v);
+  }
+
+  /// 'fast' | 'balanced' | 'deep' | 'ultra' | 'depth'
+  static Future<String> getReviewDepthMode() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kReviewDepthMode) ?? 'balanced';
+  }
+
+  static Future<void> setReviewDepthMode(String v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kReviewDepthMode, v);
+  }
+
+  static Future<int> getReviewFixedDepth() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getInt(_kReviewFixedDepth) ?? 12).clamp(8, 18);
+  }
+
+  static Future<void> setReviewFixedDepth(int v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(_kReviewFixedDepth, v.clamp(8, 18));
+  }
+
+  static Future<int> getReviewMultiPv() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getInt(_kReviewMultiPv) ?? 2).clamp(1, 3);
+  }
+
+  static Future<void> setReviewMultiPv(int v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(_kReviewMultiPv, v.clamp(1, 3));
+  }
+
+  static Future<bool> getReviewUseBook() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewUseBook) ?? true;
+  }
+
+  static Future<void> setReviewUseBook(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewUseBook, v);
+  }
+
+  static Future<bool> getReviewShowGreenArrow() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewGreenArrow) ?? true;
+  }
+
+  static Future<void> setReviewShowGreenArrow(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewGreenArrow, v);
   }
 
   // ---- Opening Drill Deck & Practice Progress (updated by Coach Mode!) ----

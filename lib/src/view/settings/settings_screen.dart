@@ -20,7 +20,11 @@ import 'package:lichess_mobile/src/view/settings/account_preferences_screen.dart
 import 'package:lichess_mobile/src/view/settings/app_log_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/board_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/broadcast_settings_screen.dart';
+import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
+import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
+import 'package:lichess_mobile/src/view/more/import_pgn_screen.dart';
 import 'package:lichess_mobile/src/view/settings/engine_settings_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_analysis_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/http_log_screen.dart';
 import 'package:lichess_mobile/src/view/settings/sound_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/theme_settings_screen.dart';
@@ -55,6 +59,67 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
       appBar: PlatformAppBar(title: Text(context.l10n.settingsSettings), largeTitle: true),
       body: ListView(
         children: [
+          ListSection(
+            header: const Text('ChessMate Review, Coach & Analysis'),
+            hasLeading: true,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.psychology_alt_outlined, color: Color(0xFF81B64C)),
+                title: const Text('Review & Analysis Engine'),
+                subtitle: const Text('Engine, Depth, MultiPV Lines, Badges, Eval Bar & Book'),
+                trailing: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const CupertinoListTileChevron()
+                    : null,
+                onTap: () {
+                  Navigator.of(context).push(ReviewAnalysisSettingsScreen.buildRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.record_voice_over_outlined, color: Color(0xFF1BACA6)),
+                title: const Text('Voice Coach & Audio'),
+                subtitle: const Text('Studio AI & Offline HD Neural Voices'),
+                trailing: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const CupertinoListTileChevron()
+                    : null,
+                onTap: () {
+                  Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.upload_file_outlined),
+                title: const Text('Import & Review PGN'),
+                subtitle: const Text('Paste or open a .pgn file to review'),
+                trailing: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const CupertinoListTileChevron()
+                    : null,
+                onTap: () {
+                  Navigator.of(context).push(ImportPgnScreen.buildRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.cloud_download_outlined),
+                title: const Text('Online Matches & Review'),
+                subtitle: const Text('Lichess.org & Chess.com games'),
+                trailing: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const CupertinoListTileChevron()
+                    : null,
+                onTap: () {
+                  Navigator.of(context).push(GameImportRoadmapScreen.buildRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: const Text('ChessMate Studio Hub'),
+                subtitle: const Text('Coach, Openings, Drills, Videos & Style'),
+                trailing: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const CupertinoListTileChevron()
+                    : null,
+                onTap: () {
+                  Navigator.of(context).push(AllInOneStudioScreen.buildRoute());
+                },
+              ),
+            ],
+          ),
           if (authUser != null)
             ListSection(
               hasLeading: true,

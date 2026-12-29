@@ -14,7 +14,10 @@ import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
+import 'package:lichess_mobile/src/utils/share.dart';
+import 'package:lichess_mobile/src/view/drills/chess_review_board_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
@@ -1244,6 +1247,71 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     return shapes;
   }
 
+  String _coachResultTag() {
+    if (_pos.isCheckmate) return _pos.turn == Side.white ? '0-1' : '1-0';
+    if (_pos.isStalemate || _pos.isInsufficientMaterial) return '1/2-1/2';
+    return '*';
+  }
+
+  String _buildCoachPgn() {
+    final now = DateTime.now();
+    final dateStr =
+        '${now.year}.${now.month.toString().padLeft(2, '0')}.${now.day.toString().padLeft(2, '0')}';
+    final white = _playerSide == Side.white ? 'You' : 'ChessMate Coach (${_persona.label})';
+    final black = _playerSide == Side.black ? 'You' : 'ChessMate Coach (${_persona.label})';
+    final result = _coachResultTag();
+    final opening = _openingLabel.isNotEmpty ? _openingLabel : 'Coach Match';
+    final buf = StringBuffer()
+      ..writeln('[Event "ChessMate Coach Match"]')
+      ..writeln('[Site "ChessMate"]')
+      ..writeln('[Date "$dateStr"]')
+      ..writeln('[White "$white"]')
+      ..writeln('[Black "$black"]')
+      ..writeln('[Result "$result"]')
+      ..writeln('[Opening "$opening"]')
+      ..writeln();
+    for (int i = 0; i < _history.length; i++) {
+      if (i.isEven) buf.write('${(i ~/ 2) + 1}. ');
+      buf.write('${_history[i].san} ');
+    }
+    buf.write(result);
+    return buf.toString().trim();
+  }
+
+  void _shareCoachPgn() {
+    if (_history.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Play at least one move to share the PGN!')),
+      );
+      return;
+    }
+    launchShareDialog(context, ShareParams(text: _buildCoachPgn()));
+  }
+
+  void _reviewCoachMatch() {
+    if (_history.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Play at least one move to review your match!')),
+      );
+      return;
+    }
+    final sans = _history.map((e) => e.san).toList();
+    final white = _playerSide == Side.white ? 'You' : 'Coach (${_persona.label})';
+    final black = _playerSide == Side.black ? 'You' : 'Coach (${_persona.label})';
+    VoiceCoach.stop();
+    Navigator.of(context).push(
+      ChessReviewBoardScreen.buildRoute(
+        whiteName: white,
+        blackName: black,
+        resultLabel: _coachResultTag(),
+        openingName: _openingLabel.isNotEmpty ? _openingLabel : 'Coach Match',
+        userSide: _playerSide,
+        sanMoves: sans,
+        platformLabel: 'Coach Match',
+      ),
+    );
+  }
+
   Future<void> _showCoachPreferencesSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1394,6 +1462,16 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       appBar: PlatformAppBar(
         title: const Text('Coach Mode'),
         actions: [
+          IconButton(
+            tooltip: 'Review Match',
+            icon: const Icon(Icons.assessment_outlined),
+            onPressed: _reviewCoachMatch,
+          ),
+          IconButton(
+            tooltip: 'Share PGN',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: _shareCoachPgn,
+          ),
           IconButton(
             tooltip: _autoVoice ? 'Mute Auto-Voice' : 'Enable Auto-Voice',
             icon: Icon(_autoVoice ? Icons.volume_up_outlined : Icons.volume_off_outlined),

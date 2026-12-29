@@ -20,6 +20,7 @@ import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_analysis_settings_screen.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,31 +31,33 @@ int _rankOf(Square sq) => sq.value >> 3;
 /// All 12 move classifications matching Chess.com's Game Review video &
 /// Flopper1-1/chess-analyzer `classify_modern`.
 enum ReviewMoveType {
-  brilliant('Brilliant', '!!', Color(0xFF1BADA6), Icons.auto_awesome_rounded, 'is brilliant'),
-  great('Great', '!', Color(0xFF5B8BBF), Icons.priority_high_rounded, 'is a great move'),
-  best('Best', '★', Color(0xFF81B64C), Icons.star_rounded, 'is the best move'),
-  excellent('Excellent', '✓', Color(0xFF81B64C), Icons.thumb_up_alt_rounded, 'is excellent'),
-  good('Good', '✓', Color(0xFF95B46A), Icons.check_rounded, 'is good'),
-  book('Book', 'B', Color(0xFFA88865), Icons.menu_book_rounded, 'is a book move'),
-  forced('Forced', '→', Color(0xFF6C8B58), Icons.arrow_forward_rounded, 'is forced'),
-  tricky('Tricky', '!?', Color(0xFF9B51E0), Icons.bolt_rounded, 'is a tricky move'),
-  inaccuracy('Inaccuracy', '?!', Color(0xFFE5A93B), Icons.help_outline_rounded, 'is an inaccuracy'),
-  mistake('Mistake', '?', Color(0xFFE58F2A), Icons.question_mark_rounded, 'is a mistake'),
-  miss('Miss', '✕', Color(0xFFEE6C4D), Icons.close_rounded, 'is a miss'),
-  blunder('Blunder', '??', Color(0xFFCA3431), Icons.warning_amber_rounded, 'is a blunder');
+  brilliant('Brilliant', '!!', Color(0xFF1BACA6), Icons.auto_awesome_rounded, 'is brilliant', 'assets/images/review/brilliant.png'),
+  great('Great', '!', Color(0xFF5C8BB0), Icons.priority_high_rounded, 'is a great move', 'assets/images/review/great_find.png'),
+  tricky('Tricky', '!?', Color(0xFF7A66F4), Icons.bolt_rounded, 'is a tricky move', 'assets/images/review/tricky.png'),
+  best('Best', '★', Color(0xFF4CAF50), Icons.star_rounded, 'is the best move', 'assets/images/review/best.png'),
+  excellent('Excellent', '++', Color(0xFF6FA84D), Icons.thumb_up_alt_rounded, 'is excellent', 'assets/images/review/excellent.png'),
+  good('Good', '+', Color(0xFF8FA86A), Icons.check_rounded, 'is good', 'assets/images/review/good.png'),
+  book('Book', '/', Color(0xFFA58D6D), Icons.menu_book_rounded, 'is a book move', 'assets/images/review/book.png'),
+  miss('Miss', '✕', Color(0xFFEE6C4D), Icons.close_rounded, 'is a miss', 'assets/images/review/incorrect.png'),
+  inaccuracy('Inaccuracy', '?!', Color(0xFFE6C619), Icons.help_outline_rounded, 'is an inaccuracy', 'assets/images/review/inaccuracy.png'),
+  mistake('Mistake', '?', Color(0xFFE58F2A), Icons.question_mark_rounded, 'is a mistake', 'assets/images/review/mistake.png'),
+  blunder('Blunder', '??', Color(0xFFCA3431), Icons.warning_amber_rounded, 'is a blunder', 'assets/images/review/blunder.png'),
+  forced('Forced', '→', Color(0xFF6C8B58), Icons.arrow_forward_rounded, 'is forced', 'assets/images/review/forced.png');
 
-  const ReviewMoveType(this.label, this.symbol, this.color, this.icon, this.verdictPhrase);
+  const ReviewMoveType(this.label, this.symbol, this.color, this.icon, this.verdictPhrase, this.assetPath);
 
   final String label;
   final String symbol;
   final Color color;
   final IconData icon;
   final String verdictPhrase;
+  final String assetPath;
 
   bool get isBook => this == ReviewMoveType.book;
   bool get isForced => this == ReviewMoveType.forced;
   bool get isBestStar => this == ReviewMoveType.best;
-  bool get isGoodCheck => this == ReviewMoveType.good || this == ReviewMoveType.excellent;
+  bool get isGoodCheck => this == ReviewMoveType.good;
+  bool get isExcellent => this == ReviewMoveType.excellent;
   bool get isCelebration =>
       this == ReviewMoveType.brilliant ||
       this == ReviewMoveType.great ||
@@ -77,10 +80,12 @@ class _EvalResult {
     required this.bestCp,
     this.secondCp,
     this.pv = const [],
+    this.secondMove,
     this.mate,
   });
 
   final NormalMove? bestMove;
+  final NormalMove? secondMove;
   final int bestCp; // mover POV, calibrated (or +/- 10000+ for mate)
   final int? secondCp; // mover POV
   final List<NormalMove> pv;
@@ -215,7 +220,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
   bool _analyzing = true;
   bool _showSummary = true;
-  bool _expandExtraRows = false;
   bool _usedStockfish = false;
   String _engineLabel = 'Starting Stockfish NNUE...';
   double _progress = 0;
@@ -225,6 +229,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   List<_ReviewPly> _plies = const [];
   int _cursor = -1;
   Side _orientation = Side.white;
+  String _enginePref = 'auto';
+  String _depthMode = 'balanced';
+  int _fixedDepth = 12;
+  int _multiPv = 2;
+  bool _useBook = true;
   bool _showEvalBar = true;
   bool _showBadges = true;
   bool _showGreenArrow = true;
@@ -280,14 +289,28 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }
 
   Future<void> _loadPrefsAndAnalyze() async {
+    final enginePref = await StudioStore.getReviewEngine();
+    final depthMode = await StudioStore.getReviewDepthMode();
+    final fixedDepth = await StudioStore.getReviewFixedDepth();
+    final multiPv = await StudioStore.getReviewMultiPv();
+    final useBook = await StudioStore.getReviewUseBook();
     final evalOn = await StudioStore.getReviewShowEvalBar();
     final badgesOn = await StudioStore.getReviewShowMoveBadges();
+    final arrowOn = await StudioStore.getReviewShowGreenArrow();
     final voiceEnabled = await VoiceCoach.isEnabled();
     if (mounted) {
       setState(() {
+        _enginePref = enginePref;
+        _depthMode = depthMode;
+        _fixedDepth = fixedDepth;
+        _multiPv = multiPv;
+        _useBook = useBook;
         _showEvalBar = evalOn;
         _showBadges = badgesOn;
+        _showGreenArrow = arrowOn;
         _voiceOn = voiceEnabled;
+        _analyzing = true;
+        _progress = 0;
       });
     }
     await _runFastStockfishReview();
@@ -572,7 +595,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   Future<_EvalResult> _searchWithStockfish({
     required Engine engine,
     required List<UCIMove> uciMoves,
-    required Duration movetime,
+    required SearchLimit limit,
+    required Duration timeout,
+    required int multiPv,
     required Object gameToken,
   }) async {
     UciInfo? pv1;
@@ -581,8 +606,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       initialPosition: Chess.initial,
       moves: IList(uciMoves),
       variant: Variant.standard,
-      limit: SearchLimit.movetime(movetime),
-      multiPv: 2,
+      limit: limit,
+      multiPv: multiPv,
       game: gameToken,
     );
     final search = engine.search(req);
@@ -594,7 +619,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       }
     });
     final bestUci = await search.bestMove.timeout(
-      movetime + const Duration(milliseconds: 900),
+      timeout,
       onTimeout: () {
         search.stop();
         return null;
@@ -626,8 +651,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       }
     }
     final bestMv = (pvMoves.isNotEmpty ? pvMoves.first : null) ?? parseUci(bestUci);
+    final secondMv = pv2 != null && pv2!.pv.isNotEmpty ? parseUci(pv2!.pv.first) : null;
     return _EvalResult(
       bestMove: bestMv,
+      secondMove: secondMv,
       bestCp: scoreFromInfo(pv1),
       secondCp: pv2 != null ? scoreFromInfo(pv2) : null,
       pv: pvMoves,
@@ -1044,20 +1071,26 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     Position pos = Chess.initial;
     String curOpening = widget.openingName;
 
+    bool bookActive = _useBook;
     for (int i = 0; i < total; i++) {
       final parsed = pos.parseSan(widget.sanMoves[i]);
       if (parsed is! NormalMove || !pos.isLegal(parsed)) break;
       final played = pos.makeSan(parsed);
       final after = played.$1;
       bool inBook = false;
-      if (i < 18) {
+      if (bookActive && i < 24) {
         try {
           final hit = await openingService.fetchFromFen(after.fen);
           if (hit != null) {
             inBook = true;
             curOpening = '${hit.eco} · ${hit.name}';
+          } else {
+            // Exact Flopper1-1/chess-analyzer rule: once you leave book, book stays OFF.
+            bookActive = false;
           }
-        } catch (_) {}
+        } catch (_) {
+          bookActive = false;
+        }
       }
       beforePositions.add(pos);
       afterPositions.add(after);
@@ -1082,32 +1115,51 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     // Attempt to acquire bundled native Stockfish NNUE (or user's downloaded latest NNUE).
     Engine? sfEngine;
     ProviderSubscription<AsyncValue<Engine>>? engineSub;
-    try {
-      EngineSpec spec = const StockfishSpec.light();
+    if (_enginePref != 'fast_local') {
       try {
-        final nnueSvc = ref.read(stockfishNnueServiceProvider);
-        if (await nnueSvc.checkNNUEFile()) {
-          spec = StockfishSpec.latest(nnuePath: nnueSvc.nnueFile.path);
+        EngineSpec spec = const StockfishSpec.light();
+        if (_enginePref == 'auto' || _enginePref == 'sf_latest') {
+          try {
+            final nnueSvc = ref.read(stockfishNnueServiceProvider);
+            if (await nnueSvc.checkNNUEFile()) {
+              spec = StockfishSpec.latest(nnuePath: nnueSvc.nnueFile.path);
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
-      engineSub = ref.listenManual(engineProvider(spec), (_, _) {});
-      sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 6));
-      _usedStockfish = !sfEngine.isDead;
-      if (mounted) {
-        setState(() => _engineLabel = spec is StockfishSpec && spec.nnuePath != null
-            ? 'Stockfish NNUE'
-            : 'Stockfish Light');
+        engineSub = ref.listenManual(engineProvider(spec), (_, _) {});
+        sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 6));
+        _usedStockfish = !sfEngine.isDead;
+        if (mounted) {
+          final name = spec is StockfishSpec && spec.nnuePath != null
+              ? 'Stockfish NNUE'
+              : 'Stockfish Light';
+          final depthTag = _depthMode == 'depth' ? 'D$_fixedDepth' : _depthMode.toUpperCase();
+          setState(() => _engineLabel = '$name · $depthTag · ${_multiPv}PV');
+        }
+      } catch (_) {
+        sfEngine = null;
+        _usedStockfish = false;
+        if (mounted) setState(() => _engineLabel = 'Fast Local Engine');
       }
-    } catch (_) {
-      sfEngine = null;
+    } else {
       _usedStockfish = false;
       if (mounted) setState(() => _engineLabel = 'Fast Local Engine');
     }
 
     final gameToken = Object();
-    // Adaptive movetime for blazing-fast total review (~2-4 seconds for a full game!)
-    final movetimeMs = n > 56 ? 55 : (n > 34 ? 70 : 95);
-    final movetime = Duration(milliseconds: movetimeMs);
+    final int movetimeMs = switch (_depthMode) {
+      'fast' => 60,
+      'balanced' => 140,
+      'deep' => 300,
+      'ultra' => 550,
+      _ => 220,
+    };
+    final SearchLimit searchLimit = _depthMode == 'depth'
+        ? SearchLimit.depth(_fixedDepth)
+        : SearchLimit.movetime(Duration(milliseconds: movetimeMs));
+    final Duration searchTimeout = _depthMode == 'depth'
+        ? const Duration(milliseconds: 2800)
+        : Duration(milliseconds: movetimeMs + 1000);
 
     // Single pass: evaluate position before ply i (0..n), skipping book & forced single-legal positions!
     final evals = List<_EvalResult?>.filled(n + 1, null);
@@ -1121,7 +1173,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             evals[i] = await _searchWithStockfish(
               engine: sfEngine,
               uciMoves: i == 0 ? const [] : uciHistory.sublist(0, i),
-              movetime: movetime,
+              limit: searchLimit,
+              timeout: searchTimeout,
+              multiPv: _multiPv,
               gameToken: gameToken,
             );
           } else {
@@ -1156,7 +1210,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           evals[n] = await _searchWithStockfish(
             engine: sfEngine,
             uciMoves: uciHistory,
-            movetime: movetime,
+            limit: searchLimit,
+            timeout: searchTimeout,
+            multiPv: _multiPv,
             gameToken: gameToken,
           );
         } else {
@@ -1266,7 +1322,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         after: after,
         move: mv,
         bestMove: bestMv,
-        secondMove: null,
+        secondMove: eBefore.secondMove,
         type: type,
       );
       final explanation = _friendlyExplanation(
@@ -1285,8 +1341,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         epAfter: playedWpAfter,
         isBook: inBook || isForced,
       );
-      if (before.turn == Side.white) {
-        whiteMoveScores.add(mvAcc);
+      if (!isForced) {
+        if (before.turn == Side.white) {
+          whiteMoveScores.add(mvAcc);
         if (isOpening) {
           wOpen.add(mvAcc);
         } else if (isEndgame) {
@@ -1303,6 +1360,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         } else {
           bMid.add(mvAcc);
         }
+      }
       }
 
       final principlePair = _principleForPly(
@@ -1326,7 +1384,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           mateWhite: mateWhite,
           bestMove: bestMv,
           bestSan: bestSan,
-          secondMove: null,
+          secondMove: eBefore.secondMove,
           pvMoves: pvMoves,
           pvSan: pvSan,
           dropCp: dropCp,
@@ -1687,7 +1745,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 _showGreenArrow ? Icons.assistant_direction_rounded : Icons.assistant_direction_outlined,
                 color: _showGreenArrow ? const Color(0xFF81B64C) : null,
               ),
-              onPressed: () => setState(() => _showGreenArrow = !_showGreenArrow),
+              onPressed: () { final next = !_showGreenArrow; setState(() => _showGreenArrow = next); StudioStore.setReviewShowGreenArrow(next); },
             ),
           if (!_analyzing && !_showSummary)
             IconButton(
@@ -1695,6 +1753,20 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               icon: const Icon(Icons.swap_vert_rounded),
               onPressed: () => setState(() => _orientation = _orientation.opposite),
             ),
+          IconButton(
+            tooltip: 'Engine, Depth & Review Settings',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: () async {
+              final changed = await Navigator.of(context).push<bool>(
+                ReviewAnalysisSettingsScreen.buildRoute(fromReview: true),
+              );
+              if (changed == true && mounted) {
+                _stopShowLine(sync: false);
+                VoiceCoach.stop();
+                await _loadPrefsAndAnalyze();
+              }
+            },
+          ),
           IconButton(
             tooltip: 'Board & Piece Style',
             icon: const Icon(Icons.palette_outlined),
@@ -1744,7 +1816,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Analyzing ${widget.sanMoves.length} moves with MultiPV=2...',
+                  'Analyzing ${widget.sanMoves.length} moves · $_multiPv line${_multiPv == 1 ? '' : 's'}',
                   style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               ],
@@ -1782,22 +1854,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
   // ---- Screen 1: Video-Matched Game Summary Report ----
   Widget _buildSummaryScreen() {
-    final mainRows = [
-      ReviewMoveType.brilliant,
-      ReviewMoveType.great,
-      ReviewMoveType.best,
-      ReviewMoveType.mistake,
-      ReviewMoveType.miss,
-      ReviewMoveType.blunder,
-    ];
-    final extraRows = [
-      ReviewMoveType.excellent,
-      ReviewMoveType.good,
-      ReviewMoveType.book,
-      ReviewMoveType.forced,
-      ReviewMoveType.tricky,
-      ReviewMoveType.inaccuracy,
-    ];
+    // Exact Flopper1-1/chess-analyzer sym_order: all 12 classifications visible.
 
     final wWinsAcc = _whiteAccuracy >= _blackAccuracy;
     return Column(
@@ -1869,31 +1926,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     const SizedBox(height: 12),
                     const Divider(height: 1),
                     const SizedBox(height: 8),
-                    for (final t in mainRows) _buildSummaryRow(t),
-                    if (_expandExtraRows) ...[
-                      for (final t in extraRows) _buildSummaryRow(t),
-                    ],
-                    InkWell(
-                      onTap: () => setState(() => _expandExtraRows = !_expandExtraRows),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              _expandExtraRows ? 'Hide extra categories' : 'Show Book, Forced, Tricky & more',
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF9E9B95)),
-                            ),
-                            Icon(
-                              _expandExtraRows ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                              size: 18,
-                              color: const Color(0xFF9E9B95),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    for (final t in ReviewMoveType.values) _buildSummaryRow(t),
                   ],
                 ),
               ),
@@ -2417,40 +2450,38 @@ class _ReviewBadgeCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderW = size >= 22 ? 2.0 : 1.1;
-    Widget inner;
-    if (type.isBook) {
-      inner = Icon(Icons.menu_book_rounded, size: size * 0.56, color: Colors.white);
-    } else if (type.isBestStar) {
-      inner = Icon(Icons.star_rounded, size: size * 0.62, color: Colors.white);
-    } else if (type.isForced) {
-      inner = Icon(Icons.arrow_forward_rounded, size: size * 0.60, color: Colors.white);
-    } else if (type.isGoodCheck) {
-      inner = Icon(Icons.check_rounded, size: size * 0.60, color: Colors.white);
-    } else {
-      inner = Text(
-        type.symbol,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size * 0.39,
-          fontWeight: FontWeight.w900,
-          height: 1.0,
-        ),
-      );
-    }
+    final borderW = size >= 22 ? 1.8 : 0.9;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: type.color,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: borderW),
         boxShadow: glow
             ? [BoxShadow(blurRadius: 10, color: type.color.withValues(alpha: 0.7))]
             : (size >= 22 ? const [BoxShadow(blurRadius: 4, color: Colors.black38)] : null),
       ),
-      alignment: Alignment.center,
-      child: inner,
+      child: ClipOval(
+        child: Image.asset(
+          type.assetPath,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (context, error, stackTrace) {
+            return Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: type.color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: borderW),
+              ),
+              alignment: Alignment.center,
+              child: Icon(type.icon, size: size * 0.58, color: Colors.white),
+            );
+          },
+        ),
+      ),
     );
   }
 }

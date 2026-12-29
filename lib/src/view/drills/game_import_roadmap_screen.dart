@@ -10,6 +10,7 @@ import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/view/drills/chess_review_board_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/drills/opening_roadmap_screen.dart';
+import 'package:lichess_mobile/src/view/more/import_pgn_screen.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -537,9 +538,14 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
         title: const Text('Fetch Games & Review'),
         actions: [
           IconButton(
+            tooltip: 'Paste or Import PGN',
+            icon: const Icon(Icons.upload_file_outlined),
+            onPressed: () => Navigator.of(context).push(ImportPgnScreen.buildRoute()),
+          ),
+          IconButton(
             tooltip: 'Open Opening Roadmap & Deck',
             icon: const Icon(Icons.route_outlined),
-            onPressed: () => Navigator.of(context).push(OpeningRoadmapScreen.buildRoute(initialTab: 3)),
+            onPressed: () => Navigator.of(context).push(OpeningRoadmapScreen.buildRoute(initialTab: 2)),
           ),
         ],
       ),

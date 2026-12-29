@@ -395,6 +395,114 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
                 ),
                 const SizedBox(height: 10),
 
+                const SizedBox(height: 12),
+                // Popular Openings & Variations (10-11 full moves deep!)
+                Row(
+                  children: [
+                    const Icon(Icons.local_fire_department_rounded, size: 18, color: Color(0xFFE58F2A)),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Popular Openings & Variations (10–11 moves)',
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 126,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final op in kRoadmapOpenings.where((o) => o.line.length >= 18).take(12))
+                        Container(
+                          width: 214,
+                          margin: const EdgeInsets.only(right: 10),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: (op.side == Side.white ? const Color(0xFF81B64C) : const Color(0xFF5C8BB0))
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: op.side == Side.white ? Colors.white : const Color(0xFF262421),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(color: Colors.grey.shade500, width: 0.8),
+                                    ),
+                                    child: Text(
+                                      op.side == Side.white ? 'White' : 'Black',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: op.side == Side.white ? const Color(0xFF1F1E1B) : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '${op.eco} · ${(op.line.length + 1) ~/ 2} moves',
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF81B64C)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                op.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                              ),
+                              Text(
+                                op.family,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurfaceVariant),
+                              ),
+                              const Spacer(),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 28,
+                                      child: FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          padding: EdgeInsets.zero,
+                                          backgroundColor: const Color(0xFF81B64C),
+                                        ),
+                                        onPressed: () => _launchTrainer(op, initialStage: 0),
+                                        child: const Text('Learn', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 28,
+                                      child: OutlinedButton(
+                                        style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                                        onPressed: () => _launchTrainer(op, initialStage: 1),
+                                        child: const Text('Drill', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 // Style Filter Chips
                 SizedBox(
                   height: 38,
@@ -1990,27 +2098,73 @@ class _OpeningTreeTabState extends ConsumerState<_OpeningTreeTab> {
               height: 36,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                children: _side == Side.white
-                    ? [
-                        _starterChip('1. e4', ['e4']),
-                        _starterChip('1. d4', ['d4']),
-                        _starterChip('Italian', ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']),
-                        _starterChip('Fried Liver', ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5']),
-                        _starterChip('London', ['d4', 'd5', 'Bf4']),
-                        _starterChip('1. c4', ['c4']),
-                      ]
-                    : [
-                        _starterChip('vs e4: Sicilian', ['e4', 'c5']),
-                        _starterChip('vs e4: Caro-Kann', ['e4', 'c6']),
-                        _starterChip('vs e4: French', ['e4', 'e6']),
-                        _starterChip('vs d4: QGD', ['d4', 'd5', 'c4', 'e6']),
-                        _starterChip('vs d4: KID', ['d4', 'Nf6', 'c4', 'g6']),
-                        _starterChip('vs d4: Slav', ['d4', 'd5', 'c4', 'c6']),
-                      ],
+                children: [
+                  for (final op in kRoadmapOpenings.where((o) => o.side == _side && o.line.length >= 18))
+                    _starterChip('${op.title.split("—").first.trim()} (${(op.line.length + 1) ~/ 2}m)', op.line),
+                ],
               ),
             ),
             const SizedBox(height: 8),
 
+            if (_moves.length >= 8) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF81B64C).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF81B64C).withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Loaded ${( _moves.length + 1) ~/ 2} full moves (${_moves.length} plies) — tap any move below to jump:',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF81B64C)),
+                    ),
+                    const SizedBox(height: 4),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (int i = 0; i < _moves.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () {
+                                  setState(() {
+                                    _moves = _moves.sublist(0, i + 1);
+                                    _syncBoard();
+                                  });
+                                  _queryTree();
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: i == _moves.length - 1
+                                        ? const Color(0xFF81B64C)
+                                        : theme.colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '${i.isEven ? "${(i ~/ 2) + 1}. " : ""}${_moves[i]}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: i == _moves.length - 1 ? FontWeight.w800 : FontWeight.w600,
+                                      color: i == _moves.length - 1 ? Colors.white : theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             // Title + Green Arrow hint banner
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
