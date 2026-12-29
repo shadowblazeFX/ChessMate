@@ -62,13 +62,13 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v1.5.0`
+- **Current Version:** `v1.6.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.5.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.6.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v1.5.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v1.6.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
@@ -76,8 +76,8 @@
 | File | Purpose |
 | --- | --- |
 | `assets/images/review/*.png` | Exact 12 512x512 icons copied from `Flopper1-1/chess-analyzer` (`brilliant`, `great_find`, `tricky`, `best`, `excellent`, `good`, `book`, `incorrect` [miss], `inaccuracy`, `mistake`, `blunder`, `forced`) |
-| `lib/src/view/drills/chess_review_board_screen.dart` | Video-matched 12-type Game Review using **borderless** Flopper PNG icons, **full-square BOX highlights** on both `from` and `to` (no circles!), strict `book_active` / `forced` criteria, configurable Engine/Depth/MultiPV/Book prefs, `Show`/`Resume`, `Retry`/`Best`, 5-tab `Skills` sheet |
-| `lib/src/view/drills/coach_mode_screen.dart` | Video-matched Coach Mode powered by **real bundled Stockfish Latest/Light** (`MultiPV=2` full-strength analyst + `Skill Level` 0–20 opponent across an **8-tier Elo ladder: 100–2400**), **strict Brilliant check** (zero fake Brilliants), **borderless Flopper PNG badges**, **full-square BOX highlights**, orange threat arrow + `Retry`/`Continue` pause, two-stage no-spoiler Hints, natural non-repeating voice dialogue, Play Coach setup sheet (with Random color), Game Over summary modal, `Review Match` & `Share PGN` |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Video 1 100% layout match** — matte dark `#302E2B` / `#262421` theme, Loading screen (trivia bubble + **full-width board** + flat white progress bar), Summary screen (eval graph, Players avatar boxes, **white vs dark Accuracy boxes**, 6 compact rows expandable via chevron `⌄` to all 12 Flopper rows, Opening/Tactics/Strategy checkmarks, `Start Review`/`Continue Review`), Move-by-Move screen (**full-width edge-to-edge board**, NO vertical eval bar, flat square box highlights, borderless Flopper icons + label popup, white bubble w/ left tail pointer, white-underlined move ticker, `Show`/`Hide` \| `Best` \| `Skills` \| `Retry` \| green `Next`/`Resume`/`New Game`) |
+| `lib/src/view/drills/coach_mode_screen.dart` | **Video 2 100% layout match** + **real bundled Stockfish Latest/Light** (`MultiPV=2` full-strength analyst + `Skill Level` 0–20 across 8-tier `100–2400` Elo ladder): inline **`Play Coach` setup screen** over board (Elo dropdown + White/Random/Black piece buttons + green `Play`), **horizontal slim Eval Bar**, **2 stacked Coach speech bubbles** (faded previous + crisp white newest w/ tail), **top blunder action bar (`Continue` / green `Retry`)** + orange threat arrow, **full-width edge-to-edge board** w/ flat square highlights & borderless Flopper badge, material diff strip, white-underlined move ticker, 4-button bottom bar (`Options` \| `Abort`/`Resign` \| 3-stage `Hint` \| `Undo`), and Video 2 **Match Complete card** (`You Beat Coach!`, 3 Flopper counts, green `Game Review`, `New Game` / `Rematch`) |
 | `lib/src/view/settings/review_analysis_settings_screen.dart` | Unified Review Engine (`Auto`/`Latest`/`Light`/`Fast`), Depth/Speed (`Fast`/`Balanced`/`Deep`/`Ultra`/`Fixed Depth 8–18`), MultiPV (`1–3`), Eval Bar, Badges, Green Arrow, Book & Voice toggles + links to Lichess Engine/Sound/Board |
 | `lib/src/view/settings/settings_screen.dart` | Combined Lichess Settings + top `ChessMate Review, Coach & Analysis` section |
 | `lib/src/view/more/import_pgn_screen.dart` | Editable PGN paste/editor + `.pgn` file picker with 1-tap **`Review with Coach`** (`ChessReviewBoardScreen`) + `Analysis Board` |
@@ -95,15 +95,21 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v1.5.0` (Current — Borderless Icons, Square Highlights, Stockfish Coach & Natural Voice):**
-  - Removed all **white borders** on Move Review badges, floating pills, Coach avatar, and Coach Mode live pills (`chess_review_board_screen.dart`, `coach_mode_screen.dart`).
-  - Replaced **`Circle()` board highlights** with translucent **full-square BOX highlights** on **both `from` and `to` squares** across both Game Review and Coach Mode.
-  - Wired **real bundled Stockfish (`StockfishSpec.latest` NNUE / `StockfishSpec.light`)** into **`CoachModeScreen`** with an **8-tier Elo ladder (`New to Chess 100` → `Master 2400`)** persisted in `StudioStore`, using official UCI `Skill Level` (`0–20`) for opponent replies and **full-strength `MultiPV=2`** for player evaluation, orange threat arrows, and Hints.
-  - Eliminated bad Coach suggestions & **fake Brilliants** using Flopper's expected-points curve and strict material-sacrifice verification (only real Stockfish sacrifices earn `!!`).
-  - Upgraded Coach voice & dialogue to **natural, warm, non-repeating conversational lines** matching the uploaded Chess.com Coach demo (`"Okay, have fun..."`, `"Best by test..."`, `"Okay, let's go back."`, `"You spotted the threat..."`, `"You win, nice one!"`), tuned `voice_coach.dart` cadence defaults (`rate: 0.98`, `pitch: 1.0`, em-dash pauses), added **two-stage no-spoiler Hints**, **`Retry` / `Continue`** blunder pause, **Play Coach setup sheet** (8 Elo chips + White/Random/Black), and **Match Complete Summary Dialog** (`Game Review` / `Rematch` / `New Game`).
-- **`v1.4.0` (`1fab645`):** Bundled all 12 exact 512x512 Flopper PNG icons, exact `sym_order`, `ReviewAnalysisSettingsScreen`, unified `SettingsScreen`, editable `ImportPgnScreen`, Coach `Review Match` & `Share PGN`, and 10–11 move verified openings.
-- **`v1.3.0` (`93ff76e`, green):** Wired bundled native `multistockfish` (MultiPV=2 single-pass), ported `Flopper1-1/chess-analyzer` `classify_modern`, rebuilt video-matched Game Review UI/animations (`Show`/`Resume`, `Retry`/`Best`, 5-tab `Skills`), and fixed 5 voice-model conflicts + speech-synced Opening demo.
-- **`v1.2.0` (`8566efe`, green):** Ported `Flopper1-1/chess-analyzer`, `vietan0/chess-game-review`, and `Ofir-Kabel/chess-coach` (Est. Elo, Eval Graph, phase accuracy, `fork_targets`, `Tricky !?`).
+- **`v1.6.0` (Current — Exact Frame-by-Frame Match for Both Reference Videos):**
+  - Rebuilt **`ChessReviewBoardScreen`** (`Game Review`) directly from extracted frames of Video 1 (`#302E2B` / `#262421` matte dark theme):
+    - **Loading Screen:** Coach trivia bubble w/ tail pointer + **full-width edge-to-edge board** showing the game's final position + flat white progress bar (`0% → 100%`).
+    - **Summary Screen:** Eval graph + `Players` avatar boxes + **white vs dark `Accuracy` boxes** + default 6-row table (`Brilliant`, `Great`, `Best`, `Mistake`, `Miss`, `Blunder`) expandable via chevron `⌄` to all 12 exact Flopper rows + `Opening` / `Tactics` / `Strategy` green checkmarks + full-width green **`Start Review` / `Continue Review`**.
+    - **Move-by-Move Screen:** **Full-width edge-to-edge board** (no vertical eval bar!), flat translucent square highlights on both `from` & `to`, borderless Flopper PNG badges + square `Brilliant` / `Great Move` pop-up label, single-line white speech bubble w/ tail pointer + eval pill, white-underlined move ticker, and exact bottom bar (`Show`/`Hide` \| `Best` \| `Skills` \| `Retry` \| green `Next`/`Resume`/`New Game`).
+  - Rebuilt **`CoachModeScreen`** (`Play Coach`) directly from extracted frames of Video 2 while keeping bundled **Stockfish Latest/Light** + **8-tier Elo `Skill Level`**:
+    - Inline **`Play Coach` setup screen** right over the chessboard (Elo dropdown `100–2400` + White/Random/Black piece buttons + green `Play`).
+    - **Horizontal slim Eval Bar** below the header + **2 stacked Coach speech bubbles** (previous faded grey + newest crisp white w/ left tail pointer).
+    - **Top blunder bar** flipping cleanly to **`Continue` / green `Retry`** + orange threat arrow + `??` badge.
+    - **Full-width edge-to-edge board** + flat square highlights + borderless Flopper badge + material diff strip + white-underlined move ticker + fixed 4-button bottom bar (`Options` \| `Abort`/`Resign` \| **3-stage progressive `Hint`** \| `Undo`).
+    - Video 2 **Match Complete card** (`You Beat Coach!`, share/audio icons, Coach bubble, 3 Flopper PNG counts, green `★ Game Review`, `New Game` / `Rematch` — zero paywall/ads).
+- **`v1.5.0` (`7f5bf76`, green):** Borderless review icons, square box highlights, bundled Stockfish Coach with 8-tier Elo `Skill Level`, strict Brilliant check, and natural Coach voice defaults.
+- **`v1.4.0` (`1fab645`, green):** Bundled all 12 exact 512x512 Flopper PNG icons, exact `sym_order`, `ReviewAnalysisSettingsScreen`, unified `SettingsScreen`, editable `ImportPgnScreen`, Coach `Review Match` & `Share PGN`, and 10–11 move verified openings.
+- **`v1.3.0` (`93ff76e`, green):** Bundled native `multistockfish` (MultiPV=2 single-pass), Flopper `classify_modern`, 5-tab `Skills` sheet, voice-conflict fixes, and speech-synced Opening demo.
+- **`v1.2.0` (`8566efe`, green):** Ported `Flopper1-1/chess-analyzer`, `vietan0/chess-game-review`, and `Ofir-Kabel/chess-coach`.
 - **`v1.1.0` (`bfa80b0`, green):** 30+ open-source chess repo audit, 25+ bug fixes, SM-2 drill scheduler.
 - **Security cleanup (`462458b`):** Removed all 4 upstream Lichess public Firebase client keys; strict CI secret scan passes with 0 exclusions.
 - **`v1.0.0` (`9ae3cb5`, green):** Standalone Flutter **ChessMate** migrated onto `shadowblazeFX/ChessMate` `main` (`legacy-web-backup` preserved).
