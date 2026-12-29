@@ -359,9 +359,14 @@ class _ReviewAnalysisSettingsScreenState
                         },
                       ),
                       const SizedBox(height: 6),
-                      const Text(
-                        '2+ lines power strict Brilliant / Great Move accuracy and comparison arrows.',
-                        style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                      Text(
+                        _multiPv == 1
+                            ? 'Brilliant & Great need 2+ lines — Game Review automatically upgrades key moves to 2 lines so nothing is missed.'
+                            : '2+ lines power Chess.com-style Brilliant / Great Move accuracy and comparison arrows.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: _multiPv == 1 ? const Color(0xFFE6A23C) : Colors.grey,
+                        ),
                       ),
                     ],
                   ),

@@ -106,6 +106,12 @@ class ImportPgnScreen extends StatelessWidget {
     String result = _header(trimmed, 'Result', '*');
     String eco = _header(trimmed, 'ECO', '');
     String opening = _header(trimmed, 'Opening', eco.isNotEmpty ? eco : 'Imported Game');
+    int? parseElo(String raw) {
+      final v = int.tryParse(raw.trim());
+      return (v != null && v >= 100 && v <= 3500) ? v : null;
+    }
+    int? whiteElo = parseElo(_header(trimmed, 'WhiteElo', ''));
+    int? blackElo = parseElo(_header(trimmed, 'BlackElo', ''));
     String? initialFen;
     try {
       final games = PgnGame.parseMultiGameLazy(trimmed);
@@ -116,6 +122,8 @@ class ImportPgnScreen extends StatelessWidget {
         result = h['Result']?.trim().isNotEmpty == true ? h['Result']!.trim() : result;
         eco = h['ECO']?.trim() ?? eco;
         opening = h['Opening']?.trim().isNotEmpty == true ? h['Opening']!.trim() : opening;
+        whiteElo = parseElo(h['WhiteElo'] ?? '') ?? whiteElo;
+        blackElo = parseElo(h['BlackElo'] ?? '') ?? blackElo;
         final rawFen = h['FEN']?.trim();
         if (rawFen != null && rawFen.isNotEmpty && rawFen != Chess.initial.fen) {
           initialFen = rawFen;
@@ -142,6 +150,8 @@ class ImportPgnScreen extends StatelessWidget {
         sanMoves: sans,
         platformLabel: 'PGN Import',
         initialFen: initialFen,
+        whiteElo: whiteElo,
+        blackElo: blackElo,
       ),
     );
   }

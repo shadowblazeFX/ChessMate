@@ -136,6 +136,7 @@ class _ReviewPly {
     this.proofSans = const [],
     this.proofNotes = const [],
     this.isSacrifice = false,
+    this.secondWpLoss,
   });
 
   final int plyIndex;
@@ -164,6 +165,7 @@ class _ReviewPly {
   final List<String> proofSans;
   final List<String> proofNotes;
   final bool isSacrifice;
+  final double? secondWpLoss;
 }
 
 const List<String> _kReviewTrivia = [
@@ -190,6 +192,8 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
     required this.sanMoves,
     this.platformLabel = 'Game',
     this.initialFen,
+    this.whiteElo,
+    this.blackElo,
     super.key,
   });
 
@@ -201,6 +205,8 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
   final List<String> sanMoves;
   final String platformLabel;
   final String? initialFen;
+  final int? whiteElo;
+  final int? blackElo;
 
   static Route<dynamic> buildRoute({
     required String whiteName,
@@ -211,6 +217,8 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
     required List<String> sanMoves,
     String platformLabel = 'Game',
     String? initialFen,
+    int? whiteElo,
+    int? blackElo,
   }) {
     return buildScreenRoute(
       screen: ChessReviewBoardScreen(
@@ -222,6 +230,8 @@ class ChessReviewBoardScreen extends ConsumerStatefulWidget {
         sanMoves: sanMoves,
         platformLabel: platformLabel,
         initialFen: initialFen,
+        whiteElo: whiteElo,
+        blackElo: blackElo,
       ),
     );
   }
@@ -311,6 +321,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   int _bOpenAcc = 100;
   int _bMidAcc = 100;
   int _bEndAcc = 100;
+  bool _wHasMid = false;
+  bool _wHasEnd = false;
+  bool _bHasMid = false;
+  bool _bHasEnd = false;
   bool _mistakesSaved = false;
 
   @override
@@ -394,38 +408,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     await _runFastStockfishReview();
   }
 
-  // ---- Flopper1-1/chess-analyzer calibration & expected-points math ----
+  // ---- Chess.com Support–aligned Expected Points, CAPS2 Accuracy & Game Rating ----
 
-  static int _calibrateCp(int rawCp) {
-    if (rawCp.abs() >= 9000) return rawCp;
-    final sign = rawCp >= 0 ? 1 : -1;
-    final a = rawCp.abs().toDouble();
-    final scaled = a * 0.82 / (1.0 + a / 2400.0);
-    return (sign * scaled).round();
-  }
-
-  /// Rating-aware piecewise expected-points curve (0..100%) from Flopper1-1/chess-analyzer.
-  static double _expectedPointsPct(int cp, {double elo = 1800.0}) {
+  /// Single clean rating-aware Expected Points curve (0..100%) with zero double-damping.
+  /// Raw Stockfish centipawns map directly to win probability; higher ratings apply a
+  /// slightly steeper slope so identical errors carry accurate weight by skill level.
+  static double _expectedPointsPct(int cp, {double elo = 1200.0}) {
     if (cp.abs() >= 9000) return cp > 0 ? 100.0 : 0.0;
-    final eloC = elo.clamp(1000.0, 3000.0);
-    final eloScale = 1.0 + 0.000548 * (eloC - 2000.0);
-    final x = cp.abs().toDouble();
-    double fx;
-    if (x <= 80.0) {
-      fx = 0.0054375 * x;
-    } else if (x <= 200.0) {
-      fx = 0.435 + 0.0085 * (x - 80.0);
-    } else if (x <= 500.0) {
-      fx = 1.455 + (1.78 / 300.0) * (x - 200.0);
-    } else {
-      fx = 3.235 + 0.0099 * (x - 500.0);
-    }
-    final signed = cp >= 0 ? (eloScale * fx) : -(eloScale * fx);
-    final z = signed.clamp(-40.0, 40.0);
+    final eloC = elo.clamp(400.0, 3200.0);
+    final k = 0.00368208 * (1.0 + 0.00028 * (eloC - 1800.0)).clamp(0.65, 1.35);
+    final z = (k * cp).clamp(-40.0, 40.0);
     return 100.0 / (1.0 + math.exp(-z));
   }
 
-  /// Empirically trained expected-points loss (%) -> raw accuracy score (Flopper1-1/chess-analyzer).
+  /// Exponential CAPS2-style move accuracy (0..100%) based on Expected Points loss.
+  /// Book and forced moves are excluded from game/phase averages by the caller.
   static double _rawMoveAccuracy(
     double lossPct, {
     double? epBefore,
@@ -433,69 +430,81 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     bool isBook = false,
   }) {
     if (isBook) return 100.0;
-    const anchors = <(double, double)>[
-      (0.0, 100.0),
-      (2.0, 78.0),
-      (5.0, 73.2),
-      (10.0, 30.0),
-      (15.0, 7.2),
-      (20.0, -15.8),
-      (30.0, -43.5),
-      (45.0, -78.0),
-      (100.0, -165.0),
-    ];
     final loss = lossPct.clamp(0.0, 100.0);
-    double score = anchors.last.$2;
-    for (int i = 0; i < anchors.length - 1; i++) {
-      final (x0, y0) = anchors[i];
-      final (x1, y1) = anchors[i + 1];
-      if (loss <= x1) {
-        final t = (loss - x0) / math.max(1e-9, x1 - x0);
-        score = y0 + (y1 - y0) * t;
-        break;
-      }
-    }
-    final alreadyWon = (epAfter != null && epAfter >= 95.0) ||
-        (epBefore != null && epBefore >= 95.0 && epAfter != null && epAfter >= 85.0);
-    if (alreadyWon) {
-      score = math.max(55.0, score);
+    double score = (103.1668 * math.exp(-0.04354 * loss) - 3.1669).clamp(0.0, 100.0);
+    final alreadyCompletelyWon = (epAfter != null && epAfter >= 96.0) &&
+        (epBefore != null && epBefore >= 95.0);
+    if (alreadyCompletelyWon) {
+      score = math.max(68.0, score);
     }
     return score;
   }
 
-  static double _gameAccuracyDouble(List<double> rawMoveScores) {
+  /// CAPS2-style blend: 50% volatility-weighted average + 50% harmonic mean.
+  /// Ensures big blunders realistically lower accuracy instead of hiding behind quiet moves.
+  static double _gameAccuracyDouble(List<double> rawMoveScores, [List<double>? volatilities]) {
     if (rawMoveScores.isEmpty) return 100.0;
-    final avg = rawMoveScores.reduce((a, b) => a + b) / rawMoveScores.length;
-    return avg.clamp(5.0, 100.0);
+    double wSum = 0.0;
+    double vwSum = 0.0;
+    double hDenom = 0.0;
+    for (int i = 0; i < rawMoveScores.length; i++) {
+      final acc = rawMoveScores[i].clamp(0.0, 100.0);
+      final w = (volatilities != null && i < volatilities.length)
+          ? volatilities[i].clamp(0.5, 2.5)
+          : 1.0;
+      vwSum += acc * w;
+      wSum += w;
+      hDenom += 1.0 / math.max(5.0, acc);
+    }
+    final weightedMean = wSum > 0 ? vwSum / wSum : 100.0;
+    final harmonicMean = hDenom > 0 ? rawMoveScores.length / hDenom : 100.0;
+    return (0.5 * weightedMean + 0.5 * harmonicMean).clamp(5.0, 100.0);
   }
 
-  static int _estimatedElo(double accuracy) {
+  /// Parse result score for a given side from PGN/review resultLabel (1.0 win, 0.5 draw, 0.0 loss).
+  double _resultScoreFor(Side side) {
+    final r = widget.resultLabel.trim().toLowerCase();
+    if (r == '1-0') return side == Side.white ? 1.0 : 0.0;
+    if (r == '0-1') return side == Side.black ? 1.0 : 0.0;
+    if (r == '1/2-1/2' || r == '½-½' || r == 'draw') return 0.5;
+    if (r == 'win') return side == widget.userSide ? 1.0 : 0.0;
+    if (r == 'loss') return side == widget.userSide ? 0.0 : 1.0;
+    return 0.5;
+  }
+
+  /// Chess.com-style Game Rating blending accuracy curve with opponent rating & outcome.
+  static int _estimatedGameRating(double accuracy, {required int oppElo, required double resultScore}) {
     const anchors = <(double, double)>[
       (0, 100),
-      (40, 250),
-      (50, 400),
-      (60, 550),
-      (68, 700),
-      (75, 1050),
-      (80, 1300),
-      (85, 1600),
-      (90, 1950),
-      (93, 2200),
-      (95, 2400),
-      (97, 2625),
-      (99, 2825),
+      (40, 300),
+      (50, 450),
+      (60, 650),
+      (68, 850),
+      (75, 1150),
+      (80, 1400),
+      (85, 1700),
+      (90, 2000),
+      (93, 2250),
+      (95, 2450),
+      (97, 2650),
+      (99, 2850),
       (100, 2950),
     ];
     final x = accuracy.clamp(0.0, 100.0);
+    double accElo = 2950;
     for (int i = 0; i < anchors.length - 1; i++) {
       final (x0, y0) = anchors[i];
       final (x1, y1) = anchors[i + 1];
       if (x <= x1) {
         final t = (x - x0) / math.max(1e-9, x1 - x0);
-        return (y0 + (y1 - y0) * t).round().clamp(100, 3000);
+        accElo = y0 + (y1 - y0) * t;
+        break;
       }
     }
-    return 2950;
+    final outcomeAdj = resultScore >= 0.9 ? 250.0 : (resultScore <= 0.1 ? -250.0 : 0.0);
+    final oppPerf = (oppElo.clamp(400, 3200) + outcomeAdj).clamp(100.0, 3200.0);
+    final blended = (0.65 * accElo + 0.35 * oppPerf).clamp(100.0, 3200.0);
+    return (blended / 50.0).round() * 50;
   }
 
   // ---- Fallback Fast Alpha-Beta + Capture Quiescence Engine ----
@@ -712,7 +721,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         final dist = m.abs().clamp(0, 99);
         return m > 0 ? (10000 - dist * 10) : (-10000 + dist * 10);
       }
-      return _calibrateCp(info.cp ?? 0);
+      return info.cp ?? 0;
     }
 
     NormalMove? parseUci(String? raw) {
@@ -740,7 +749,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     );
   }
 
-  /// Exact Flopper1-1/chess-analyzer `classify_modern` ported to Dart (including `Forced`).
+  /// Chess.com Support–aligned move classifier with rating-scaled Brilliant/Great,
+  /// strict true-sacrifice gate, and separated `wpBefore` (true baseline) vs `oppPrevWp`.
   static ReviewMoveType _classifyModern({
     required double loss,
     required bool isBest,
@@ -749,6 +759,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     required double? secondWp,
     required bool sacrifice,
     required double wpBefore,
+    required double oppPrevWp,
+    required int playerElo,
     required bool underpromoBrilliant,
     required bool isBook,
     required bool isForced,
@@ -775,16 +787,25 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     const double mistThresh = 10.0;
     const double blunThresh = 20.0;
 
+    // Rating-scaled strict thresholds (Chess.com allows slightly softer gap/loss for lower ratings
+    // while keeping the real hanging/under-defended sacrifice requirement strict).
+    final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.8 : 1.4);
+    final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 90);
+    final brilMinGapWp = playerElo < 1400 ? 3.5 : (playerElo < 2000 ? 5.0 : 6.5);
+    final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 13.5);
+    final oppSwing = bestWp - oppPrevWp;
+
     // 1. Brilliant (!!): STRICT real piece/exchange sacrifice or tactical underpromotion.
-    // Never fires on ordinary defended moves or already-crushing positions without a mate/unique sac.
-    if ((sacrifice || underpromoBrilliant) && isBest && effLoss <= 1.2) {
-      final notWorseAfter = playedWpAfter >= 47.0 && (cpAfter == null || cpAfter >= -25);
+    // May be the best or nearly-best move (within rating-scaled loss), never in already-won games
+    // unless it forces mate, and never on ordinary defended pieces.
+    if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
+      final notWorseAfter = playedWpAfter >= 46.5 && (cpAfter == null || cpAfter >= -30);
       final mateSac = bestCp != null && bestCp >= 9000 && secondCp != null && secondCp < 350;
-      final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= 85;
-      final clearGapWp = secondWp != null && (bestWp - secondWp) >= 6.5;
+      final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
+      final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
       final notAlreadyWon = wpBefore < 88.0 &&
-          (cpBefore == null || cpBefore < 520) &&
-          (bestCp == null || bestCp < 520) &&
+          (cpBefore == null || cpBefore < 550) &&
+          (bestCp == null || bestCp < 550) &&
           matDiffBefore < 450;
       final soundSac = mateSac || (notAlreadyWon && clearGapCp && clearGapWp);
       if (notWorseAfter && (underpromoBrilliant || soundSac)) {
@@ -807,15 +828,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return ReviewMoveType.blunder;
     }
 
-    // 4. Miss
+    // 4. Miss (failed to punish opponent's blunder or missed forced mate)
     if (missedForcedMate && effLoss >= 3.5 && playedWpAfter >= 42.0) {
       return ReviewMoveType.miss;
     }
-    final oppGift = (bestWp - wpBefore) >= 12.0 && bestWp >= 72.0 && (bestCp == null || bestCp >= 175);
-    if (oppGift && effLoss >= 10.0 && (playedWpAfter >= wpBefore - 8.0 || playedWpAfter >= 32.0)) {
+    final oppGift = oppSwing >= 12.0 && bestWp >= 68.0 && (bestCp == null || bestCp >= 160);
+    if (oppGift && effLoss >= 10.0 && (playedWpAfter >= oppPrevWp - 8.0 || playedWpAfter >= 32.0)) {
       return ReviewMoveType.miss;
     }
-    if (effLoss > 8.0 &&
+    if (oppSwing >= 8.0 &&
+        effLoss > 9.0 &&
         effLoss <= 22.0 &&
         playedWpAfter >= 30.0 &&
         playedWpAfter < 60.0 &&
@@ -850,28 +872,32 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     if (effLoss > mistThresh) return ReviewMoveType.mistake;
 
     // 7. Inaccuracy
-    final oppMistakeCheck = (bestWp - wpBefore) >= 7.0 && givesCheck && effLoss >= 1.45;
+    final oppMistakeCheck = oppSwing >= 7.0 && givesCheck && effLoss >= 1.45;
     if (effLoss > inaccThresh || oppMistakeCheck) return ReviewMoveType.inaccuracy;
 
-        // 8. Great Move (!): Genuine unique/critical move (tight gap, zero loose false positives)
-    if (isBest && !isRecapture && !isCheckmate && secondWp != null && (bestCp == null || bestCp < 9000)) {
+    // 8. Great Move (!): Unique critical move scaled by player rating
+    if ((isBest || effLoss <= 0.35) &&
+        !isRecapture &&
+        !isCheckmate &&
+        secondWp != null &&
+        (bestCp == null || bestCp < 9000)) {
       final gapWp = bestWp - secondWp;
       final onlyDrawingHold = playedWpAfter >= 40.0 &&
           playedWpAfter < 54.0 &&
-          wpBefore <= 45.0 &&
-          secondWp <= 24.0 &&
-          gapWp >= 18.0;
-      final onlyWinningMove = playedWpAfter >= 70.0 &&
-          secondWp < 52.0 &&
+          oppPrevWp <= 45.0 &&
+          secondWp <= 28.0 &&
+          gapWp >= greatGap + 2.0;
+      final onlyWinningMove = playedWpAfter >= 68.0 &&
+          secondWp < 54.0 &&
           wpBefore < 88.0 &&
-          gapWp >= 20.0;
+          gapWp >= greatGap + 3.0;
       final onlyGoodMove = playedWpAfter >= 47.0 &&
           bestWp <= 94.0 &&
-          wpBefore < 85.0 &&
-          gapWp >= 14.0;
-      final sharpPunish = (bestWp - wpBefore) >= 12.0 &&
-          gapWp >= 10.0 &&
-          secondWp < 54.0 &&
+          wpBefore < 86.0 &&
+          gapWp >= greatGap;
+      final sharpPunish = oppSwing >= 10.0 &&
+          gapWp >= math.max(9.0, greatGap - 2.0) &&
+          secondWp < 56.0 &&
           playedWpAfter >= 52.0;
       if (onlyDrawingHold || onlyWinningMove || onlyGoodMove || sharpPunish) {
         return ReviewMoveType.great;
@@ -1364,19 +1390,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               uciMoves: i == 0 ? const [] : uciHistory.sublist(0, i),
               limit: useLimit,
               timeout: useTimeout,
-              multiPv: legalCount <= 1 ? 1 : _multiPv,
+              multiPv: legalCount <= 1 ? 1 : math.max(2, _multiPv),
               gameToken: gameToken,
             );
           } else {
             evals[i] = _fallbackEvalPosition(beforePositions[i]);
           }
         } else {
-          final st = beforePositions[i].turn == Side.white
-              ? _evaluateStatic(beforePositions[i])
-              : -_evaluateStatic(beforePositions[i]);
           evals[i] = _EvalResult(
             bestMove: parsedMoves[i],
-            bestCp: st,
+            bestCp: beforePositions[i].turn == Side.white ? 25 : -25,
             pv: [parsedMoves[i]],
           );
         }
@@ -1400,14 +1423,41 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             uciMoves: uciHistory,
             limit: searchLimit,
             timeout: searchTimeout,
-            multiPv: _multiPv,
+            multiPv: math.max(2, _multiPv),
             gameToken: gameToken,
           );
         } else {
           evals[n] = _fallbackEvalPosition(finalPos);
-                }
+        }
       }
     } catch (_) {}
+
+    // Smoothly interpolate interior book evals from starting +0.25 to the real
+    // Stockfish evaluation at the last book position (eliminates graph spikes).
+    int lastBookIdx = -1;
+    for (int i = 0; i < n; i++) {
+      if (inBookFlags[i]) {
+        lastBookIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (lastBookIdx > 0 && evals[lastBookIdx] != null) {
+      final anchorCpWhite = beforePositions[lastBookIdx].turn == Side.white
+          ? evals[lastBookIdx]!.bestCp
+          : -evals[lastBookIdx]!.bestCp;
+      final targetWhite = anchorCpWhite.abs() >= 9000 ? 0 : anchorCpWhite.clamp(-120, 120);
+      for (int i = 0; i < lastBookIdx; i++) {
+        final t = (i + 1) / (lastBookIdx + 1);
+        final whiteCp = (25.0 + (targetWhite - 25.0) * t).round();
+        final moverCp = beforePositions[i].turn == Side.white ? whiteCp : -whiteCp;
+        evals[i] = _EvalResult(
+          bestMove: parsedMoves[i],
+          bestCp: moverCp,
+          pv: [parsedMoves[i]],
+        );
+      }
+    }
     if (!mounted) {
       try {
         sfEngine?.stop();
@@ -1417,9 +1467,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     }
 
     // Build classified _ReviewPly list using single-pass reused evals
+    final wBaseElo = widget.whiteElo ?? 1200;
+    final bBaseElo = widget.blackElo ?? 1200;
     final result = <_ReviewPly>[];
     final whiteMoveScores = <double>[];
+    final whiteMoveVols = <double>[];
     final blackMoveScores = <double>[];
+    final blackMoveVols = <double>[];
     final wOpen = <double>[], wMid = <double>[], wEnd = <double>[];
     final bOpen = <double>[], bMid = <double>[], bEnd = <double>[];
     bool prevCritical = false;
@@ -1433,6 +1487,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final inBook = inBookFlags[i];
       final legalCount = _totalLegalMoves(before);
       final isForced = !inBook && legalCount == 1;
+      final playerElo = before.turn == Side.white ? wBaseElo : bBaseElo;
 
       final eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
       final eAfterOpp = evals[i + 1] ?? const _EvalResult(bestMove: null, bestCp: 0);
@@ -1442,20 +1497,22 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final playedCp = after.isCheckmate ? 10000 : -eAfterOpp.bestCp;
       final mateForMover = after.isCheckmate ? 0 : (eAfterOpp.mate != null ? -eAfterOpp.mate! : null);
 
-      final wpBeforePrev = i > 0 && evals[i - 1] != null
-          ? _expectedPointsPct(-(evals[i - 1]!.bestCp))
-          : _expectedPointsPct(bestCp);
-      final bestWp = _expectedPointsPct(bestCp);
-      final playedWpAfter = _expectedPointsPct(playedCp);
-      final secondWp = secondCp != null ? _expectedPointsPct(secondCp) : null;
+      final bestWp = _expectedPointsPct(bestCp, elo: playerElo.toDouble());
+      final oppPrevWp = i > 0 && evals[i - 1] != null
+          ? _expectedPointsPct(-(evals[i - 1]!.bestCp), elo: playerElo.toDouble())
+          : bestWp;
+      final playedWpAfter = _expectedPointsPct(playedCp, elo: playerElo.toDouble());
+      final secondWp = secondCp != null ? _expectedPointsPct(secondCp, elo: playerElo.toDouble()) : null;
+      final secondWpLoss = secondWp != null ? math.max(0.0, bestWp - secondWp) : null;
       final loss = inBook || isForced ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
       final dropCp = inBook || isForced ? 0 : math.max(0, bestCp - playedCp);
 
-            final isBest = (eBefore.bestMove != null &&
-              eBefore.bestMove!.from == mv.from &&
-              eBefore.bestMove!.to == mv.to &&
-              eBefore.bestMove!.promotion == mv.promotion) ||
-          after.isCheckmate;
+      final exactTop = eBefore.bestMove != null &&
+          eBefore.bestMove!.from == mv.from &&
+          eBefore.bestMove!.to == mv.to &&
+          eBefore.bestMove!.promotion == mv.promotion;
+      final tiedTop = !inBook && !isForced && loss <= 0.05 && (bestCp - playedCp) <= 3;
+      final isBest = exactTop || tiedTop || after.isCheckmate;
       final mover = before.board.pieceAt(mv.from);
       final victim = before.board.pieceAt(mv.to);
       final isCapture = victim != null;
@@ -1464,8 +1521,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final isSac = sacInfo.$1;
       final sacSquare = sacInfo.$2;
       final trickyTag = (!inBook && !isForced && !isBest) ? _trickyArchetype(before, after, mv) : '';
-      final isEndgame = before.board.occupied.squares.length <= 12 || i >= 52;
-      final isOpening = i < 16 && !isEndgame;
+
+      // Piece-based game phase (Chess.com style — never labels move 27+ queen middlegames as Endgame)
+      int nonPawnPieces = 0;
+      int queenCount = 0;
+      for (final sq in before.board.occupied.squares) {
+        final pc = before.board.pieceAt(sq);
+        if (pc == null || pc.role == Role.pawn || pc.role == Role.king) continue;
+        nonPawnPieces++;
+        if (pc.role == Role.queen) queenCount++;
+      }
+      final isEndgame = nonPawnPieces <= 6 || (queenCount == 0 && nonPawnPieces <= 8);
+      final isOpening = inBook || (!isEndgame && i < 20 && nonPawnPieces >= 11);
 
       final type = _classifyModern(
         loss: loss,
@@ -1474,11 +1541,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         bestWp: bestWp,
         secondWp: secondWp,
         sacrifice: isSac,
-        wpBefore: wpBeforePrev,
+        wpBefore: bestWp,
+        oppPrevWp: oppPrevWp,
+        playerElo: playerElo,
         underpromoBrilliant: _isBrilliantUnderpromotion(before, mv),
         isBook: inBook,
         isForced: isForced,
-        cpBefore: i > 0 ? -(evals[i - 1]?.bestCp ?? 0) : 0,
+        cpBefore: bestCp,
         cpAfter: playedCp,
         bestCp: bestCp,
         secondCp: secondCp,
@@ -1526,26 +1595,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         epAfter: playedWpAfter,
         isBook: inBook || isForced,
       );
-      if (!isForced) {
+      if (!inBook && !isForced) {
+        final localSwing = (bestWp - oppPrevWp).abs() + (secondWpLoss ?? 0.0) * 0.35;
+        final vol = (0.5 + localSwing.clamp(0.0, 20.0) / 10.0).clamp(0.5, 2.5);
         if (before.turn == Side.white) {
           whiteMoveScores.add(mvAcc);
-        if (isOpening) {
-          wOpen.add(mvAcc);
-        } else if (isEndgame) {
-          wEnd.add(mvAcc);
+          whiteMoveVols.add(vol);
+          if (isOpening) {
+            wOpen.add(mvAcc);
+          } else if (isEndgame) {
+            wEnd.add(mvAcc);
+          } else {
+            wMid.add(mvAcc);
+          }
         } else {
-          wMid.add(mvAcc);
+          blackMoveScores.add(mvAcc);
+          blackMoveVols.add(vol);
+          if (isOpening) {
+            bOpen.add(mvAcc);
+          } else if (isEndgame) {
+            bEnd.add(mvAcc);
+          } else {
+            bMid.add(mvAcc);
+          }
         }
-      } else {
-        blackMoveScores.add(mvAcc);
-        if (isOpening) {
-          bOpen.add(mvAcc);
-        } else if (isEndgame) {
-          bEnd.add(mvAcc);
-        } else {
-          bMid.add(mvAcc);
-        }
-      }
       }
 
       final principlePair = _principleForPly(
@@ -1744,6 +1817,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           proofSans: proofSans,
           proofNotes: proofNotes,
           isSacrifice: isSac,
+          secondWpLoss: secondWpLoss,
         ),
       );
       prevCritical = type == ReviewMoveType.great ||
@@ -1757,8 +1831,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     } catch (_) {}
     engineSub?.close();
     if (!mounted) return;
-    final wAcc = _gameAccuracyDouble(whiteMoveScores);
-    final bAcc = _gameAccuracyDouble(blackMoveScores);
+    final wAcc = _gameAccuracyDouble(whiteMoveScores, whiteMoveVols);
+    final bAcc = _gameAccuracyDouble(blackMoveScores, blackMoveVols);
+    final wRating = _estimatedGameRating(
+      wAcc,
+      oppElo: bBaseElo,
+      resultScore: _resultScoreFor(Side.white),
+    );
+    final bRating = _estimatedGameRating(
+      bAcc,
+      oppElo: wBaseElo,
+      resultScore: _resultScoreFor(Side.black),
+    );
     setState(() {
       _plies = result;
       _analyzing = false;
@@ -1767,14 +1851,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       _cursor = result.isEmpty ? -1 : 0;
       _whiteAccuracy = wAcc;
       _blackAccuracy = bAcc;
-      _whiteElo = _estimatedElo(wAcc);
-      _blackElo = _estimatedElo(bAcc);
+      _whiteElo = wRating;
+      _blackElo = bRating;
       _wOpenAcc = _gameAccuracyDouble(wOpen).round();
       _wMidAcc = _gameAccuracyDouble(wMid).round();
       _wEndAcc = _gameAccuracyDouble(wEnd).round();
       _bOpenAcc = _gameAccuracyDouble(bOpen).round();
       _bMidAcc = _gameAccuracyDouble(bMid).round();
       _bEndAcc = _gameAccuracyDouble(bEnd).round();
+      _wHasMid = wMid.isNotEmpty;
+      _wHasEnd = wEnd.isNotEmpty;
+      _bHasMid = bMid.isNotEmpty;
+      _bHasEnd = bEnd.isNotEmpty;
       _mistakesSaved = false;
     });
     _syncBoard(playSound: false);
@@ -1999,11 +2087,21 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         candidate.from == ply.bestMove!.from &&
         candidate.to == ply.bestMove!.to &&
         candidate.promotion == ply.bestMove!.promotion;
-    if (isBest) {
+    final isStrongAlt = !isBest &&
+        ply.secondMove != null &&
+        ply.secondWpLoss != null &&
+        ply.secondWpLoss! <= 2.5 &&
+        candidate.from == ply.secondMove!.from &&
+        candidate.to == ply.secondMove!.to &&
+        candidate.promotion == ply.secondMove!.promotion;
+    if (isBest || isStrongAlt) {
+      final candSan = ply.before.makeSan(candidate).$2;
       ref.read(soundServiceProvider).play(Sound.confirmation);
       setState(() {
         _retryMode = false;
-        _retryFeedback = 'Spot on! ${ply.bestSan ?? "That"} was the best move.';
+        _retryFeedback = isBest
+            ? 'Spot on! ${ply.bestSan ?? candSan} was the best move.'
+            : 'Nice find! $candSan is nearly as strong as ${ply.bestSan ?? "the top move"}.';
       });
       _syncBoard(playSound: false);
       if (_voiceOn) VoiceCoach.speak(_retryFeedback, rate: _coach.voiceRateFactor, pitch: _coach.voicePitch, coachId: _coach.id, force: true, interrupt: true);
@@ -2041,7 +2139,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
   String _formatEval(int cp, int? mateWhite) {
     if (mateWhite != null) {
-      if (mateWhite == 0) return widget.resultLabel;
+      if (mateWhite == 0) {
+        final r = widget.resultLabel.trim();
+        return (r.isEmpty || r == '*') ? '#' : r;
+      }
       return mateWhite > 0 ? 'M${mateWhite.abs()}' : '-M${mateWhite.abs()}';
     }
     if (cp.abs() >= 9000) return cp > 0 ? 'M' : '-M';
@@ -2465,6 +2566,42 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 ],
               ),
               const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Expanded(
+                    flex: 3,
+                    child: Text('Game Rating', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text('$_whiteElo', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    flex: 2,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text('$_blackElo', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               const Divider(color: Color(0xFF42403C), height: 1),
               const SizedBox(height: 6),
               for (final t in rowsToShow) _buildSummaryRow(t),
@@ -2481,23 +2618,41 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               ),
               const Divider(color: Color(0xFF42403C), height: 1),
               const SizedBox(height: 8),
-              for (final label in const ['Opening', 'Tactics', 'Strategy'])
+              for (final row in _phaseGradeRows())
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Row(
                     children: [
                       Expanded(
                         flex: 3,
-                        child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                        child: Text(row.$1, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
                       ),
-                      const Expanded(
+                      Expanded(
                         flex: 2,
-                        child: Center(child: Icon(Icons.check_circle_rounded, color: Color(0xFF81B64C), size: 22)),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(row.$2.$1, color: row.$2.$2, size: 19),
+                              const SizedBox(width: 4),
+                              Text(row.$2.$3, style: TextStyle(color: row.$2.$2, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 24),
-                      const Expanded(
+                      Expanded(
                         flex: 2,
-                        child: Center(child: Icon(Icons.check_circle_rounded, color: Color(0xFF81B64C), size: 22)),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(row.$3.$1, color: row.$3.$2, size: 19),
+                              const SizedBox(width: 4),
+                              Text(row.$3.$3, style: TextStyle(color: row.$3.$2, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -2551,6 +2706,67 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         ),
       ],
     );
+  }
+
+  (IconData, Color, String) _gradeFromAccuracy(int acc) {
+    if (acc >= 88) return (Icons.star_rounded, const Color(0xFF81B64C), 'Great');
+    if (acc >= 72) return (Icons.check_circle_rounded, const Color(0xFF81B64C), 'Good');
+    if (acc >= 55) return (Icons.error_rounded, const Color(0xFFE6A23C), 'Fair');
+    return (Icons.cancel_rounded, const Color(0xFFCA3431), 'Weak');
+  }
+
+  (IconData, Color, String) _tacticsGrade(Side side) {
+    final sharpFinds = _countType(side, ReviewMoveType.brilliant) + _countType(side, ReviewMoveType.great);
+    final tacticalHits = _countType(side, ReviewMoveType.blunder) + _countType(side, ReviewMoveType.miss);
+    if (tacticalHits == 0 && sharpFinds > 0) {
+      return (Icons.star_rounded, const Color(0xFF81B64C), 'Great');
+    }
+    if (tacticalHits <= 1) return (Icons.check_circle_rounded, const Color(0xFF81B64C), 'Good');
+    if (tacticalHits <= 3) return (Icons.error_rounded, const Color(0xFFE6A23C), 'Fair');
+    return (Icons.cancel_rounded, const Color(0xFFCA3431), 'Weak');
+  }
+
+  int _strategyAcc(int midAcc, int endAcc, bool hasMid, bool hasEnd, double fallbackAcc) {
+    if (hasMid && hasEnd) return ((midAcc + endAcc) / 2).round();
+    if (hasMid) return midAcc;
+    if (hasEnd) return endAcc;
+    return fallbackAcc.round();
+  }
+
+  List<(String, (IconData, Color, String), (IconData, Color, String))> _phaseGradeRows() {
+    final wStrat = _strategyAcc(_wMidAcc, _wEndAcc, _wHasMid, _wHasEnd, _whiteAccuracy);
+    final bStrat = _strategyAcc(_bMidAcc, _bEndAcc, _bHasMid, _bHasEnd, _blackAccuracy);
+    return [
+      ('Opening', _gradeFromAccuracy(_wOpenAcc), _gradeFromAccuracy(_bOpenAcc)),
+      ('Tactics', _tacticsGrade(Side.white), _tacticsGrade(Side.black)),
+      ('Strategy', _gradeFromAccuracy(wStrat), _gradeFromAccuracy(bStrat)),
+    ];
+  }
+
+  static bool _isKeyMomentType(ReviewMoveType t) =>
+      t == ReviewMoveType.brilliant ||
+      t == ReviewMoveType.great ||
+      t == ReviewMoveType.miss ||
+      t == ReviewMoveType.mistake ||
+      t == ReviewMoveType.blunder;
+
+  void _jumpToNextKeyMoment() {
+    if (_plies.isEmpty) return;
+    final keyIdxs = [
+      for (int i = 0; i < _plies.length; i++)
+        if (_isKeyMomentType(_plies[i].type)) i,
+    ];
+    if (keyIdxs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No critical mistakes or brilliant shots in this game!')),
+      );
+      return;
+    }
+    final nextIdx = keyIdxs.firstWhere(
+      (idx) => idx > _cursor,
+      orElse: () => keyIdxs.first,
+    );
+    _goTo(nextIdx, speak: _voiceOn);
   }
 
   Widget _buildSummaryRow(ReviewMoveType t) {
@@ -2619,8 +2835,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final evalCp = ply?.evalWhiteCp ?? 20;
     final mateWhite = ply?.mateWhite;
     final isFinalMove = _cursor == _plies.length - 1 && _plies.isNotEmpty;
-    final evalText = isFinalMove && widget.resultLabel.isNotEmpty
-        ? widget.resultLabel
+    final cleanResult = widget.resultLabel.trim();
+    final evalText = isFinalMove && cleanResult.isNotEmpty && cleanResult != '*'
+        ? cleanResult
         : _formatEval(evalCp, mateWhite);
     final canRetry = ply != null && ply.type.isRetryable;
 
@@ -2893,6 +3110,36 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
                     icon: const Icon(Icons.chevron_right_rounded, color: Colors.white70),
                     onPressed: _cursor < _plies.length - 1 ? () => _goTo(_cursor + 1) : null,
+                  ),
+                  Tooltip(
+                    message: 'Jump to next Key Moment (!!, !, Miss, Mistake, Blunder)',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: _plies.isEmpty ? null : _jumpToNextKeyMoment,
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3A3834),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bolt_rounded, color: Color(0xFFF5B72F), size: 15),
+                            SizedBox(width: 2),
+                            Text(
+                              'Key',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),

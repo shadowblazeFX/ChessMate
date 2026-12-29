@@ -62,25 +62,25 @@
 
 ## Section 2 [AUTO-UPDATE]
 
-- **Current Version:** `v1.8.0`
+- **Current Version:** `v1.9.0`
 - **Repository:** `https://github.com/shadowblazeFX/ChessMate` (branch `main`; previous web app backed up on `legacy-web-backup`)
 - **Android Package ID:** `com.shadowblazefx.chessmate` (independent from official Lichess)
 - **App Display Name:** `ChessMate`
-- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.8.0` (built by `Build & Release APK`)
+- **Latest Release:** `https://github.com/shadowblazeFX/ChessMate/releases/tag/v1.9.0` (built by `Build & Release APK`)
 - **Actions Workflow:** `https://github.com/shadowblazeFX/ChessMate/actions/workflows/release_apk.yml`
-- **APK Assets:** `ChessMate-v1.8.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
+- **APK Assets:** `ChessMate-v1.9.0-{universal,arm64-v8a,armeabi-v7a,x86_64}.apk` + `SHA256SUMS.txt`
 - **Signing Cache Key:** `chessmate-ci-signing-key-v1` (fallback `lichess-mobile-ci-signing-key-v1`), `versionCode = 100000 + run_number`
 
 ### Compact File Map (Read ONLY what you need)
 
 | File | Purpose |
 | --- | --- |
-| `lib/src/view/drills/coach_personas.dart` | 12 pure flat borderless vector `FlatReviewBadge` circles matching Video 1, 4 custom-illustrated `CoachPersonality` avatars (`Coach Vishy`, `Coach David`, `Coach Maya`, `Coach Viktor`) with distinct `voicePitch` & `voiceRateFactor`, plus **`visualMoveDestSquare(...)`** fixing castling badge/highlight placement (`e1h1 -> g1`, `e1a1 -> c1`) |
-| `lib/src/view/drills/chess_review_board_screen.dart` | Video 1 Game Review supporting **`initialFen`** + sanitized PGN moves, **manual step-by-step interactive `Show` mode (NO auto-play!) with clickable move chips + `‹ / ›` buttons inside `_CoachBubble`**, trap/punishment proof lines (**Brilliant** sac capture → refutation, **Tricky** bait capture → punishment, **Blunder/Mistake** opponent's punishment from `after`, **Miss** best tactic from `before`), strict rare `Tricky` criteria, and castling badge fix |
-| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach with **unlocked pieces during caught blunder** (drag a replacement move anytime OR tap `Retry`/`Continue`), **Retry blunder restores `_lastQuality`** (never mislabels prior move as blunder!), castling badge fix via `visualMoveDestSquare`, rare `Tricky` criteria, and distinct per-coach voice calls |
-| `lib/src/view/more/import_pgn_screen.dart` | Hardened PGN import using **`PgnGame.parsePgn`** + fallback stripping BOM/CRLF/`;` comments/`{}`/`()`/NAGs/trailing `!?`/`0-0->O-O` + **`[FEN]` custom position** support |
-| `lib/src/utils/voice_coach.dart` & `MainActivity.kt` | **Distinct per-coach neural/network Android voices (zero API key required!)** matching country accent (`en-IN`, `en-US`, `en-GB`), gender (male/female), distinct voice index fallback, and tailored pitch/rate |
-| `lib/src/view/settings/review_analysis_settings_screen.dart` | Merged `Review, Coach & Board Settings` hub with 4 Coach avatars, 8-swatch Board Color picker, Piece Style, Engine/Depth/MultiPV, Display & Audio |
+| `lib/src/view/drills/chess_review_board_screen.dart` | **Chess.com Support–aligned Game Review (`v1.9.0`)**: raw Stockfish cp -> single rating-aware Expected Points curve, CAPS2-style exponential accuracy (50% volatility-weighted + 50% harmonic mean, **excluding Book & Forced moves**), rating-aware **Game Rating** row, separated `wpBefore` vs `oppPrevWp`, piece-based Opening/Middlegame/Endgame phase detection, tied top-move `isBest`, rating-scaled strict `Brilliant`/`Great`/`Miss`, forced `MultiPV>=2` on key moves, dynamic Summary `Opening`/`Tactics`/`Strategy` grades, smooth interior book eval interpolation, `#` checkmate label fix, forgiving `Retry` (accepts tied `secondMove`), and compact **`Key` Moments** jump button |
+| `lib/src/view/more/import_pgn_screen.dart` | Hardened PGN import (`PgnGame.parsePgn` + fallback + `[FEN]` custom positions + **`[WhiteElo]` / `[BlackElo]` rating parsing**) |
+| `lib/src/view/settings/review_analysis_settings_screen.dart` | Merged `Review, Coach & Board Settings` hub with clear `MultiPV=1` warning note |
+| `lib/src/view/drills/coach_personas.dart` | 12 pure flat borderless vector `FlatReviewBadge` circles matching Video 1, 4 custom-illustrated `CoachPersonality` avatars (`Coach Vishy`, `Coach David`, `Coach Maya`, `Coach Viktor`), plus `visualMoveDestSquare(...)` castling fix |
+| `lib/src/view/drills/coach_mode_screen.dart` | Video 2 Play Coach with unlocked pieces during caught blunder, Retry blunder `_lastQuality` fix, castling badge fix, rare `Tricky`, and per-coach voices |
+| `lib/src/utils/voice_coach.dart` & `MainActivity.kt` | Distinct per-coach neural/network Android voices (zero API key required; ready for offline `sherpa_onnx` Kokoro-82M / Piper upgrade in `v2.0.0`) |
 | `lib/src/view/settings/settings_screen.dart` | Consolidated top `ChessMate Review, Coach & Board` section |
 | `.github/workflows/release_apk.yml` | Strict secret scan (0 exclusions), monotonic `versionCode`, persistent CI signing keystore cache, `ChessMate-${TAG}-*.apk` release publisher |
 | `docs/AI_HANDOFF_AND_TOKEN_GUIDE.md` | This persistent handoff & low-token guide |
@@ -91,17 +91,16 @@
 
 ### Chat Summary & Milestone Log
 
-- **`v1.8.0` (Current — Castling/Retry/Blunder Glitches, Manual Clickable Trap `Show` Dialogue, Hardened PGN Review, Rare `Tricky` & Distinct No-API Coach Voices):**
-  - **Fixed Move Feedback Glitches:**
-    - **Retry Blunder bug:** `_takeBackPendingBlunder` now restores `_lastQuality = _history.last.quality` (and `_pendingBlunder` never overwrites `_lastQuality` until you tap `Continue`), so retrying a blunder NEVER marks the previous move red.
-    - **Pieces locked on blunder bug:** `_canPlayerMove` stays unlocked during a caught blunder so you can drag a better replacement move immediately (clearing `_pendingBlunder` cleanly) OR tap `Retry` / `Continue`.
-    - **Castling badge misplacement bug:** Added shared `visualMoveDestSquare(before, move)` mapping dartchess king-to-rook castling moves (`e1h1`/`e1a1`/`e8h8`/`e8a8`) to the real king squares (`g1`/`c1`/`g8`/`c8`) in both Game Review and Play Coach.
-  - **Manual Step-by-Step `Show` Dialogue + Trap/Punishment Lines:**
-    - Removed auto-advance timer from `Show`; beginners click **move chips (`1. ...`, `2. ...`)** or **`‹` / `›`** buttons right inside the Coach bubble to step through one move at a time with orange arrows and per-step explanations.
-    - `Show` now demonstrates **what actually happens**: **Brilliant** (capture → winning refutation), **Tricky** (trap bait capture → punishment), **Blunder / Mistake** (opponent's punishment starting AFTER the blunder — while `Best` shows the stronger move from `before`), and **Miss** (missed tactic from `before`).
-  - **Fixed PGN / Custom Game Review:** Upgraded `ImportPgnScreen` to `PgnGame.parsePgn` + hardened fallback (handles BOM, CRLF, `;` comments, `{}`, `()`, NAGs, trailing `!?`, `0-0`/`0-0-0`, and **`[FEN]` custom positions**), wired `initialFen` directly into `ChessReviewBoardScreen` + Stockfish `SearchRequest`, and added clear error notice if a PGN has 0 valid moves.
-  - **Tightened `Tricky (!?)` Criteria:** Removed ordinary checks and defended-piece attacks from `Tricky` in both Game Review and Play Coach — now reserved strictly for rare forks, bait sacrifices, or undefended rook/queen traps.
-  - **Distinct Per-Coach Voices (No API Key):** `MainActivity.kt` ranks installed Android neural/network voices (no API key needed) and assigns distinct accent/gender/index + pitch/rate profiles to each coach (`Vishy`, `David`, `Maya`, `Viktor`).
+- **`v1.9.0` (Current — Chess.com Support–Aligned Review Accuracy, CAPS2 Blending, Dynamic Grades & Key Moments):**
+  - **Eliminated double-damped eval math:** Removed pre-compression `_calibrateCp` inside `_searchWithStockfish` so raw Stockfish NNUE centipawns feed cleanly into a single rating-aware Expected Points logistic curve.
+  - **CAPS2-style accuracy (no Book/Forced inflation):** Switched to the exponential expected-points accuracy curve blended **50% volatility-weighted average + 50% harmonic mean**, excluding `Book` and `Forced` moves from player & phase averages.
+  - **Real `Game Rating` & PGN ratings:** Added `[WhiteElo]` / `[BlackElo]` parsing in `ImportPgnScreen`, added rating-aware `_estimatedGameRating(acc, oppElo, resultScore)`, and displayed the real **Game Rating** row right below **Accuracy** on the Summary screen.
+  - **Fixed `wpBefore` vs `oppPrevWp` baseline:** Separated true pre-move eval (`bestWp` / `bestCp`) from opponent-mistake swing detection (`oppPrevWp`) so `Brilliant`, `Great`, and `Miss` classify accurately.
+  - **Rating-scaled `Brilliant` / `Great` / `Miss` + tied `isBest`:** Kept strict real-sacrifice requirement (no fake `!!`), allowed nearly-best sacrifices scaled by Elo, accepted tied top-engine moves (`loss <= 0.05 && cpDrop <= 3`), and guaranteed `MultiPV >= 2` on non-forced review positions.
+  - **Piece-based Game Phase + real Summary grades:** Replaced `i >= 52` endgame bug with real piece/queen counts and replaced hardcoded green checkmarks on **Opening / Tactics / Strategy** with real dynamic grades (`Great`/`Good`/`Fair`/`Weak`).
+  - **Quality-of-life fixes:** Smooth linear interpolation for interior book evals (no graph spikes), `#` checkmate label instead of `*`, forgiving `Retry` (accepts essentially-tied `secondMove`), and compact **`Key`** jump button in the move ticker bar.
+  - **Open-source offline voice research completed:** Evaluated zero-API, zero-account models (`Kokoro-82M` and `Piper` via `sherpa_onnx`, plus `VoxSherpa TTS` standalone engine) — awaiting user's choice before wiring into `v2.0.0`.
+- **`v1.8.0` (`67995c0`, run `52486619542`, green):** Castling/retry/blunder fixes, manual clickable trap `Show` chips, hardened PGN + FEN review, rare `Tricky`, distinct no-API per-coach voices.
 - **`v1.7.0` (`523b7ee`, run `52478235208`, green):** Flat Video 1 vector badges, strict Brilliants w/ proof lines, 4 custom Coach avatars & merged settings.
 - **`v1.6.0` (`1614f90`, green):** Exact frame-by-frame matte dark UI match for both Game Review and Play Coach videos.
 - **`v1.5.0` (`7f5bf76`, green):** Borderless icons, square highlights, bundled Stockfish Coach (`MultiPV=2`, 8-tier Elo), natural voice defaults.
