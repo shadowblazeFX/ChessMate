@@ -21,6 +21,7 @@ import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/utils/share.dart';
 import 'package:lichess_mobile/src/view/drills/chess_review_board_screen.dart';
+import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
@@ -38,8 +39,8 @@ enum _CoachPersona {
   final String id;
   final String label;
   final String tagline;
-  final IconData icon;
-
+    final IconData icon;
+  CoachPersonality get visual => coachById(id);
   static _CoachPersona fromId(String id) {
     for (final p in _CoachPersona.values) {
       if (p.id == id) return p;
@@ -88,20 +89,31 @@ enum _BotLevel {
 enum _MoveQuality {
   brilliant('Brilliant', '!!', Color(0xFF1BACA6), 'assets/images/review/brilliant.png'),
   great('Great', '!', Color(0xFF5C8BB0), 'assets/images/review/great_find.png'),
-  tricky('Tricky', '!?', Color(0xFF7A66F4), 'assets/images/review/tricky.png'),
-  book('Book', 'B', Color(0xFFA58D6D), 'assets/images/review/book.png'),
-  best('Best', '★', Color(0xFF4CAF50), 'assets/images/review/best.png'),
-  excellent('Excellent', '++', Color(0xFF6FA84D), 'assets/images/review/excellent.png'),
+  tricky('Tricky', '!?', Color(0xFF9B51E0), 'assets/images/review/tricky.png'),
+  book('Book', 'B', Color(0xFFA88865), 'assets/images/review/book.png'),
+  best('Best', '★', Color(0xFF95BB4A), 'assets/images/review/best.png'),
+  excellent('Excellent', '++', Color(0xFF81B64C), 'assets/images/review/excellent.png'),
   good('Good', '+', Color(0xFF8FA86A), 'assets/images/review/good.png'),
-  inaccuracy('Inaccuracy', '?!', Color(0xFFE6C619), 'assets/images/review/inaccuracy.png'),
+  inaccuracy('Inaccuracy', '?!', Color(0xFFF7C631), 'assets/images/review/inaccuracy.png'),
   mistake('Mistake', '?', Color(0xFFE58F2A), 'assets/images/review/mistake.png'),
   blunder('Blunder', '??', Color(0xFFCA3431), 'assets/images/review/blunder.png');
-
   const _MoveQuality(this.label, this.symbol, this.color, this.assetPath);
   final String label;
   final String symbol;
   final Color color;
   final String assetPath;
+  ReviewBadgeKind get badgeKind => switch (this) {
+        _MoveQuality.brilliant => ReviewBadgeKind.brilliant,
+        _MoveQuality.great => ReviewBadgeKind.great,
+        _MoveQuality.tricky => ReviewBadgeKind.tricky,
+        _MoveQuality.book => ReviewBadgeKind.book,
+        _MoveQuality.best => ReviewBadgeKind.best,
+        _MoveQuality.excellent => ReviewBadgeKind.excellent,
+        _MoveQuality.good => ReviewBadgeKind.good,
+        _MoveQuality.inaccuracy => ReviewBadgeKind.inaccuracy,
+        _MoveQuality.mistake => ReviewBadgeKind.mistake,
+        _MoveQuality.blunder => ReviewBadgeKind.blunder,
+      };
 }
 
 class _HistoryEntry {
@@ -680,7 +692,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _coachMessage = text;
     });
     if (forceVoice || (_autoVoice && speakVoice)) {
-      VoiceCoach.speak(text, force: forceVoice, interrupt: interrupt);
+      VoiceCoach.speak(text, rate: _persona.visual.voiceRateFactor, force: forceVoice, interrupt: interrupt);
     }
   }
 
@@ -942,30 +954,38 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final enemyTakesMover = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     final moverVal = mover != null ? _roleValue(mover.role) : 0;
     final victimVal = victim != null ? _roleValue(victim.role) : 0;
-    // Strict real sacrifice check: only from real Stockfish search, never 2-ply heuristic!
+        // Strict real sacrifice check: only from real Stockfish search, never 2-ply heuristic!
+    final attackersOnMoved = after.board.attacksTo(move.to, opp).squares;
+    final defendersOnMoved = after.board.attacksTo(move.to, before.turn).squares;
+    int minAtkVal = 99999;
+    for (final asq in attackersOnMoved) {
+      final ap = after.board.pieceAt(asq);
+      if (ap != null) minAtkVal = math.min(minAtkVal, _roleValue(ap.role));
+    }
     final realMaterialSac = usedStockfish &&
         mover != null &&
         mover.role != Role.pawn &&
         mover.role != Role.king &&
         enemyTakesMover &&
-        after.board.attacksTo(move.to, before.turn).squares.isEmpty &&
+        (defendersOnMoved.isEmpty || minAtkVal + 120 < moverVal) &&
         (victimVal + 180 < moverVal);
-
+    final hasGap = secondCp != null && (bestCp - secondCp) >= 85;
+    final isMateSac = bestCp >= 9000 && secondCp != null && secondCp < 350;
     if (realMaterialSac &&
         isTopMove &&
-        wpDrop <= 2.5 &&
-        wpAfter >= 46.5 &&
-        wpBefore < 90.0 &&
-        bestCp < 600) {
+        wpDrop <= 1.2 &&
+        wpAfter >= 47.0 &&
+        (isMateSac || (hasGap && wpBefore < 88.0 && bestCp < 520))) {
       return _MoveQuality.brilliant;
     }
-
-    // Great move: only real Stockfish finds uniquely strong moves (no random captures!)
+    // Great move: only real Stockfish uniquely strong moves (no random checks/captures!)
     if (usedStockfish &&
         isTopMove &&
-        wpDrop <= 2.0 &&
-        ((secondCp != null && (bestCp - secondCp) >= 120 && wpBefore < 92.0) ||
-            (after.isCheck && wpAfter >= 52.0))) {
+        wpDrop <= 1.5 &&
+        secondCp != null &&
+        (bestCp - secondCp) >= 135 &&
+        wpBefore < 88.0 &&
+        wpAfter >= 46.0) {
       return _MoveQuality.great;
     }
 
@@ -1630,7 +1650,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.volume_up_rounded, color: Colors.white70, size: 20),
-                    onPressed: () => VoiceCoach.speak(headline, force: true, interrupt: true),
+                    onPressed: () => VoiceCoach.speak(headline, rate: _persona.visual.voiceRateFactor, force: true, interrupt: true),
                   ),
                   const Spacer(),
                   IconButton(
@@ -1653,15 +1673,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF3D3B37),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.face_3_rounded, color: Color(0xFFE0B497), size: 32),
-                  ),
+                  CoachAvatarWidget(persona: _persona.visual, size: 46, bustOnly: true),
                   const CustomPaint(
                     size: Size(9, 14),
                     painter: _Video2TailPainter(color: Colors.white),
@@ -1766,15 +1778,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ClipOval(
-              child: Image.asset(
-                q.assetPath,
-                width: 22,
-                height: 22,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(Icons.circle, size: 16, color: q.color),
-              ),
-            ),
+            FlatReviewBadge(kind: q.badgeKind, size: 22),
             const SizedBox(width: 5),
             Text(
               '$count',
@@ -2414,13 +2418,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_inSetupMode) ...[
-                      const Icon(Icons.face_3_rounded, color: Color(0xFFE0B497), size: 22),
-                      const SizedBox(width: 6),
+                      CoachAvatarWidget(persona: _persona.visual, size: 26),
+                      const SizedBox(width: 8),
                       const Text('Play Coach'),
                     ] else ...[
-                      const Icon(Icons.school_rounded, color: Color(0xFF81B64C), size: 20),
-                      const SizedBox(width: 6),
-                      const Text('ChessMate'),
+                      CoachAvatarWidget(persona: _persona.visual, size: 26),
+                      const SizedBox(width: 8),
+                      Text(_persona.visual.name),
                     ],
                   ],
                 ),
@@ -2498,19 +2502,33 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF3D3B37),
-                          borderRadius: BorderRadius.circular(10),
+                      SizedBox(
+                        width: 54,
+                        height: 54,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            CoachAvatarWidget(persona: _persona.visual, size: 54, bustOnly: true),
+                            if (_thinking || _evaluating)
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 18,
+                                  height: 18,
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF262421),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _persona.visual.accentColor,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                        child: _thinking || _evaluating
-                            ? const Padding(
-                                padding: EdgeInsets.all(13),
-                                child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF81B64C)),
-                              )
-                            : const Icon(Icons.face_3_rounded, color: Color(0xFFE0B497), size: 36),
                       ),
                       const SizedBox(width: 2),
                       Expanded(
@@ -2545,7 +2563,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                                 Expanded(
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(10),
-                                    onTap: () => VoiceCoach.speak(_coachMessage, force: true, interrupt: true),
+                                    onTap: () => VoiceCoach.speak(_coachMessage, rate: _persona.visual.voiceRateFactor, force: true, interrupt: true),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                       decoration: BoxDecoration(
@@ -2637,24 +2655,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                                         left: (toPt.$1 + cell - 21).clamp(0.0, boardSize - 25),
                                         top: (toPt.$2 - 4).clamp(0.0, boardSize - 25),
                                         child: IgnorePointer(
-                                          child: ClipOval(
-                                            child: Image.asset(
-                                              boxQuality.assetPath,
-                                              width: 24,
-                                              height: 24,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, _, _) => Container(
-                                                width: 24,
-                                                height: 24,
-                                                decoration: BoxDecoration(color: boxQuality.color, shape: BoxShape.circle),
-                                                alignment: Alignment.center,
-                                                child: Text(
-                                                  boxQuality.symbol,
-                                                  style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w900),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
+                                          child: FlatReviewBadge(kind: boxQuality.badgeKind, size: 25, shadow: true),
                                         ),
                                       ),
                                   ],
@@ -2687,6 +2688,58 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              children: [
+                                for (final p in _CoachPersona.values)
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () {
+                                          setState(() {
+                                            _persona = p;
+                                            _coachMessage = p.visual.greetings.first;
+                                          });
+                                          unawaited(StudioStore.setCoachStyle(p.id));
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                                          decoration: BoxDecoration(
+                                            color: _persona == p
+                                                ? p.visual.accentColor.withValues(alpha: 0.20)
+                                                : const Color(0xFF33312D),
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: _persona == p
+                                                ? Border.all(color: p.visual.accentColor, width: 1.8)
+                                                : null,
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              CoachAvatarWidget(persona: p.visual, size: 42),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                p.visual.name.replaceFirst('Coach ', ''),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: _persona == p ? Colors.white : Colors.white70,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                           Row(
                             children: [
                               Expanded(

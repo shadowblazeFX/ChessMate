@@ -60,29 +60,18 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
       body: ListView(
         children: [
           ListSection(
-            header: const Text('ChessMate Review, Coach & Analysis'),
+            header: const Text('ChessMate Review, Coach & Board'),
             hasLeading: true,
             children: [
               ListTile(
-                leading: const Icon(Icons.psychology_alt_outlined, color: Color(0xFF81B64C)),
-                title: const Text('Review & Analysis Engine'),
-                subtitle: const Text('Engine, Depth, MultiPV Lines, Badges, Eval Bar & Book'),
+                leading: const Icon(Icons.tune_rounded, color: Color(0xFF81B64C)),
+                title: const Text('Review, Coach & Board Settings'),
+                subtitle: const Text('Coach Avatars, Board Colors, Stockfish Depth, MultiPV & Voice'),
                 trailing: Theme.of(context).platform == TargetPlatform.iOS
                     ? const CupertinoListTileChevron()
                     : null,
                 onTap: () {
                   Navigator.of(context).push(ReviewAnalysisSettingsScreen.buildRoute());
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.record_voice_over_outlined, color: Color(0xFF1BACA6)),
-                title: const Text('Voice Coach & Audio'),
-                subtitle: const Text('Studio AI & Offline HD Neural Voices'),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute());
                 },
               ),
               ListTile(
@@ -187,16 +176,6 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                     : null,
                 onTap: () {
                   Navigator.of(context).push(BoardSettingsScreen.buildRoute());
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.memory_outlined),
-                title: Text(context.l10n.mobileChessEngine, overflow: TextOverflow.ellipsis),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(EngineSettingsScreen.buildRoute());
                 },
               ),
               ListTile(

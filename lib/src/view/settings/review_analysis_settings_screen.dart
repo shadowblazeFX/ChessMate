@@ -1,7 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
+import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
 import 'package:lichess_mobile/src/view/settings/engine_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
 import 'package:lichess_mobile/src/view/settings/sound_settings_screen.dart';
@@ -9,9 +13,10 @@ import 'package:lichess_mobile/src/widgets/list.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Unified ChessMate Review, Engine, Depth, Lines & Coach Settings Screen.
-/// Returns `true` when popped if the caller wants to know whether review settings changed.
-class ReviewAnalysisSettingsScreen extends StatefulWidget {
+/// Unified ChessMate Settings: Coach Personality, Board Color & Pieces,
+/// Stockfish Review Engine, Speed/Depth, MultiPV Lines, Display & Audio.
+/// Returns `true` when popped if the caller wants to re-analyze.
+class ReviewAnalysisSettingsScreen extends ConsumerStatefulWidget {
   const ReviewAnalysisSettingsScreen({this.fromReview = false, super.key});
 
   final bool fromReview;
@@ -23,10 +28,24 @@ class ReviewAnalysisSettingsScreen extends StatefulWidget {
   }
 
   @override
-  State<ReviewAnalysisSettingsScreen> createState() => _ReviewAnalysisSettingsScreenState();
+  ConsumerState<ReviewAnalysisSettingsScreen> createState() =>
+      _ReviewAnalysisSettingsScreenState();
 }
 
-class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScreen> {
+class _ReviewAnalysisSettingsScreenState
+    extends ConsumerState<ReviewAnalysisSettingsScreen> {
+  static const List<BoardTheme> _kBoardPresets = [
+    BoardTheme.green,
+    BoardTheme.brown,
+    BoardTheme.blue,
+    BoardTheme.grey,
+    BoardTheme.olive,
+    BoardTheme.purple,
+    BoardTheme.wood,
+    BoardTheme.maple,
+  ];
+
+  String _coachId = 'tactical';
   String _engine = 'auto';
   String _depthMode = 'balanced';
   int _fixedDepth = 12;
@@ -45,6 +64,7 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
   }
 
   Future<void> _load() async {
+    final coachId = await StudioStore.getCoachStyle();
     final engine = await StudioStore.getReviewEngine();
     final depthMode = await StudioStore.getReviewDepthMode();
     final fixedDepth = await StudioStore.getReviewFixedDepth();
@@ -56,6 +76,7 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
     final voice = await VoiceCoach.isEnabled();
     if (!mounted) return;
     setState(() {
+      _coachId = coachId;
       _engine = engine;
       _depthMode = depthMode;
       _fixedDepth = fixedDepth;
@@ -74,12 +95,15 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
 
   @override
   Widget build(BuildContext context) {
+    final boardPrefs = ref.watch(boardPreferencesProvider);
+    final activeTheme = boardPrefs.boardTheme;
+
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, _) {},
       child: PlatformScaffold(
         appBar: PlatformAppBar(
-          title: const Text('Review & Analysis Settings'),
+          title: const Text('Review, Coach & Board'),
           actions: [
             if (widget.fromReview)
               TextButton.icon(
@@ -93,7 +117,164 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
           padding: const EdgeInsets.only(bottom: 32),
           children: [
             ListSection(
-              header: const Text('Game Review Engine'),
+              header: const Text('Coach Personality'),
+              hasLeading: false,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                  child: Row(
+                    children: [
+                      for (final persona in kCoachPersonalities)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () async {
+                                setState(() => _coachId = persona.id);
+                                await StudioStore.setCoachStyle(persona.id);
+                                _markChanged();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                decoration: BoxDecoration(
+                                  color: _coachId == persona.id
+                                      ? persona.accentColor.withValues(alpha: 0.16)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _coachId == persona.id
+                                        ? persona.accentColor
+                                        : Colors.grey.withValues(alpha: 0.25),
+                                    width: _coachId == persona.id ? 2 : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CoachAvatarWidget(persona: persona, size: 46),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      persona.name.replaceFirst('Coach ', ''),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      persona.role.split(' ').first,
+                                      maxLines: 1,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        color: Colors.grey,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            ListSection(
+              header: const Text('Board Color & Pieces'),
+              hasLeading: false,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final theme in _kBoardPresets)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () async {
+                            await ref
+                                .read(boardPreferencesProvider.notifier)
+                                .setBoardTheme(theme);
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                clipBehavior: Clip.antiAlias,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(
+                                    color: activeTheme == theme
+                                        ? const Color(0xFF81B64C)
+                                        : Colors.grey.withValues(alpha: 0.35),
+                                    width: activeTheme == theme ? 2.6 : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Expanded(child: Container(color: theme.colors.lightSquare)),
+                                          Expanded(child: Container(color: theme.colors.darkSquare)),
+                                        ],
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Expanded(child: Container(color: theme.colors.darkSquare)),
+                                          Expanded(child: Container(color: theme.colors.lightSquare)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                theme.label,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: activeTheme == theme
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.grid_view_rounded),
+                  title: const Text('All Board Themes'),
+                  trailing: Text(
+                    activeTheme.label,
+                    style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                  ),
+                  onTap: () => Navigator.of(context).push(BoardChoiceScreen.buildRoute()),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.extension_outlined),
+                  title: const Text('Piece Style'),
+                  trailing: Text(
+                    boardPrefs.pieceSet.label,
+                    style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                  ),
+                  onTap: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+                ),
+              ],
+            ),
+            ListSection(
+              header: const Text('Stockfish Review Engine & Depth'),
               hasLeading: false,
               children: [
                 Padding(
@@ -101,8 +282,19 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _engineChip('auto', 'Auto (Best)'),
+                          _engineChip('sf_latest', 'Stockfish Latest'),
+                          _engineChip('sf_light', 'Stockfish Light'),
+                          _engineChip('fast_local', 'Fast Local'),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       const Text(
-                        'Choose which engine reviews your games',
+                        'Analysis Speed & Accuracy',
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
@@ -110,39 +302,10 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          _engineChip('auto', 'Auto (Best NNUE)'),
-                          _engineChip('sf_latest', 'Stockfish Latest'),
-                          _engineChip('sf_light', 'Stockfish Light'),
-                          _engineChip('fast_local', 'Fast Offline'),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Auto uses Stockfish Latest NNUE if downloaded, otherwise bundled offline Stockfish Light.',
-                        style: TextStyle(fontSize: 11.5, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Search Depth & Speed'),
-              hasLeading: false,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _depthChip('fast', 'Fast (~60ms)'),
-                          _depthChip('balanced', 'Balanced (~140ms)'),
-                          _depthChip('deep', 'Deep (~300ms)'),
-                          _depthChip('ultra', 'Ultra (~550ms)'),
+                          _depthChip('fast', 'Fast (~110ms)'),
+                          _depthChip('balanced', 'Balanced (~260ms)'),
+                          _depthChip('deep', 'Deep (~500ms)'),
+                          _depthChip('ultra', 'Ultra (~900ms)'),
                           _depthChip('depth', 'Fixed Depth'),
                         ],
                       ),
@@ -154,7 +317,10 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                             const Spacer(),
                             Text(
                               'Depth $_fixedDepth',
-                              style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF81B64C)),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF81B64C),
+                              ),
                             ),
                           ],
                         ),
@@ -172,20 +338,12 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                           },
                         ),
                       ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Engine Lines (MultiPV)'),
-              hasLeading: false,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Candidate Lines (MultiPV)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
                       SegmentedButton<int>(
                         segments: const [
                           ButtonSegment(value: 1, label: Text('1 Line')),
@@ -202,7 +360,7 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        '2+ lines enable Great Move / Only Move detection and blue alternative arrows.',
+                        '2+ lines power strict Brilliant / Great Move accuracy and comparison arrows.',
                         style: TextStyle(fontSize: 11.5, color: Colors.grey),
                       ),
                     ],
@@ -211,13 +369,12 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
               ],
             ),
             ListSection(
-              header: const Text('Review Display & Book'),
+              header: const Text('Review Display & Audio'),
               hasLeading: true,
               children: [
                 SwitchListTile(
                   secondary: const Icon(Icons.menu_book_rounded),
                   title: const Text('Use Opening Book'),
-                  subtitle: const Text('Classify sequential opening theory moves as Book'),
                   value: _useBook,
                   onChanged: (v) async {
                     setState(() => _useBook = v);
@@ -265,26 +422,15 @@ class _ReviewAnalysisSettingsScreenState extends State<ReviewAnalysisSettingsScr
                     _markChanged();
                   },
                 ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Connected Lichess & Audio Settings'),
-              hasLeading: true,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.memory_outlined),
-                  title: const Text('Lichess Engine & NNUE Downloads'),
-                  onTap: () => Navigator.of(context).push(EngineSettingsScreen.buildRoute()),
-                ),
                 ListTile(
                   leading: const Icon(Icons.record_voice_over_outlined),
-                  title: const Text('Voice Coach Studio Settings'),
+                  title: const Text('Voice Coach Studio'),
                   onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Board & Piece Style'),
-                  onTap: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+                  leading: const Icon(Icons.memory_outlined),
+                  title: const Text('Download Latest NNUE Engine'),
+                  onTap: () => Navigator.of(context).push(EngineSettingsScreen.buildRoute()),
                 ),
                 ListTile(
                   leading: const Icon(Icons.music_note_outlined),
