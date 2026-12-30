@@ -26,7 +26,7 @@ enum BottomTab() {
       case BottomTab.watch:
         return strings.mobileWatchTab;
       case BottomTab.more:
-        return strings.more;
+        return 'Hub';
     }
   }
 
@@ -41,7 +41,7 @@ enum BottomTab() {
       case BottomTab.learn:
         return Symbols.school_rounded;
       case BottomTab.more:
-        return Symbols.menu_rounded;
+        return Symbols.grid_view_rounded;
     }
   }
 }

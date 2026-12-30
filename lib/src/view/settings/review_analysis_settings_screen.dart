@@ -341,7 +341,7 @@ class _ReviewAnalysisSettingsScreenState
                       runSpacing: 8,
                       children: [
                         _depthChip('fast', 'Fast (~260ms)'),
-                        _depthChip('balanced', 'Balanced (~550ms)'),
+                        _depthChip('balanced', 'Balanced (~850ms)'),
                         _depthChip('deep', 'Deep (D16)'),
                         _depthChip('ultra', 'Ultra (D18)'),
                         _depthChip('depth', 'Fixed Depth'),

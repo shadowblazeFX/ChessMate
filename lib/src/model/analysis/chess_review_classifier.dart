@@ -297,8 +297,10 @@ class ChessReviewClassifier {
     final mover = before.board.pieceAt(mv.from);
     if (mover == null) return const SacrificeResult(isSacrifice: false);
     final victim = before.board.pieceAt(mv.to);
+    final isEnPassant =
+        mover.role == Role.pawn && victim == null && _fileOf(mv.from) != _fileOf(mv.to);
     final moverVal = materialValue(mover.role);
-    final victimVal = victim != null ? materialValue(victim.role) : 0;
+    final victimVal = victim != null ? materialValue(victim.role) : (isEnPassant ? 100 : 0);
     final opp = before.turn.opposite;
     final us = before.turn;
     final destSq = visualMoveDestSquare(before, mv);
@@ -443,12 +445,14 @@ class ChessReviewClassifier {
       final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
       final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
       final hasClearSuperiority = clearGapCp || clearGapWp;
-      final notAlreadyWonWithoutSac = (secondWp == null && (bestCp == null || bestCp < 700) && matDiffBefore < 500) ||
-          (secondWp != null && secondWp < 88.0);
+      final notAlreadyWonWithoutSac =
+          (secondWp == null && (bestCp == null || bestCp < 600) && matDiffBefore < 450) ||
+          (secondWp != null && secondWp < 82.0 && matDiffBefore < 450);
       final mateSac = bestCp != null &&
           bestCp >= 9000 &&
           (isBest || effLoss <= 1.2) &&
-          (secondCp == null || secondCp < 8000);
+          (secondCp == null || secondCp < 8000) &&
+          (matDiffBefore < 450 || secondCp == null || secondCp < 500);
       if (notBadAfter && (underpromoBrilliant || (notAlreadyWonWithoutSac && (mateSac || hasClearSuperiority)))) {
         return ChessMoveClass.brilliant;
       }
@@ -459,14 +463,14 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 3. Miss (✕): Failing to punish an opponent blunder/mate while staying playable (>= 45% WP).
-    //    Collapsing below 45% WP with >= 20% loss is a Blunder (??), NOT a Miss.
-    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 700);
-    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 45.0) {
+    // 3. Miss (✕): Failing to punish an opponent blunder/mate while staying playable (>= 42% WP).
+    //    Collapsing below 42% WP with >= 20% loss is a Blunder (??), NOT a Miss.
+    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 600);
+    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 42.0) {
       return ChessMoveClass.miss;
     }
     final oppGift = oppSwing >= 10.0 && bestWp >= 60.0 && (bestCp == null || bestCp >= 120);
-    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 45.0) {
+    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 42.0) {
       return ChessMoveClass.miss;
     }
 
@@ -507,8 +511,8 @@ class ChessReviewClassifier {
     if (isBest) {
       if (bestCp != null && bestCp >= 9000) {
         final uniqueMate = secondCp != null && secondCp < 8000;
-        final nonTrivial = bestCp < 9990 || matDiffBefore <= 200;
-        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 150)) {
+        final nonTrivial = bestCp < 9990 || matDiffBefore <= 150;
+        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 0)) {
           return ChessMoveClass.great;
         }
       } else if (secondWp != null) {
@@ -518,13 +522,14 @@ class ChessReviewClassifier {
             secondWp <= 33.0 &&
             gapWp >= greatGap;
         final findsOnlyWin = playedWpAfter >= 65.0 &&
-            secondWp < 52.0 &&
+            secondWp < 50.0 &&
             gapWp >= greatGap;
         final sharpOnlyMove = oppSwing >= 10.0 &&
-            secondWp < 52.0 &&
+            secondWp < 50.0 &&
             playedWpAfter >= 52.0 &&
             gapWp >= greatGap;
-        if ((!isRecapture || gapWp >= greatGap + 4.0) && (savesDraw || findsOnlyWin || sharpOnlyMove)) {
+        final recapOk = !isRecapture || (gapWp >= greatGap + 5.0 && secondWp <= 45.0);
+        if (recapOk && (savesDraw || findsOnlyWin || sharpOnlyMove)) {
           return ChessMoveClass.great;
         }
       }

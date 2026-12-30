@@ -326,16 +326,7 @@ class _AccountMenuScreenState()
           ListSection(
             hasLeading: true,
             children: [
-              if (Theme.of(context).platform == TargetPlatform.android)
-                ListTile(
-                  leading: Icon(
-                    LichessIcons.patron,
-                    semanticLabel: context.l10n.patronLichessPatron,
-                  ),
-                  title: Text(context.l10n.patronDonate),
-                  enabled: isOnline,
-                  onTap: () => launchUrl(Uri.parse('https://lichess.org/patron')),
-                ),
+
               ListTile(
                 leading: const Icon(Icons.info_outline),
                 trailing: Theme.of(context).platform == TargetPlatform.iOS
@@ -519,16 +510,62 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
     final packageInfo = ref.read(preloadedDataProvider).requireValue.packageInfo;
 
     return PlatformScaffold(
-      appBar: PlatformAppBar(title: Text(context.l10n.about), largeTitle: true),
+      appBar: PlatformAppBar(title: const Text('About ChessMate'), largeTitle: true),
       body: ListView(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.65),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(LichessIcons.chess_knight, color: Colors.white, size: 28),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ChessMate v2.6.0',
+                          style: TextTheme.of(context).titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Your all-in-one chess review, coaching & live play companion. Online matches powered by lichess.org.',
+                          style: TextTheme.of(context).bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           ListSection(
+            header: const Text('Online Server & Legal'),
             hasLeading: true,
             children: [
               ListTile(
                 enabled: isOnline,
-                leading: const Icon(Icons.info_outlined),
-                title: Text(context.l10n.aboutX('Lichess')),
+                leading: const Icon(Icons.public_outlined),
+                title: const Text('Online Play Server (lichess.org)'),
                 trailing: Theme.of(context).platform == TargetPlatform.iOS
                     ? const CupertinoListTileChevron()
                     : null,
@@ -632,9 +669,9 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
                 onTap: () {
                   showLicensePage(
                     context: context,
-                    applicationName: 'Lichess',
-                    applicationVersion: packageInfo.version,
-                    applicationIcon: const Icon(LichessIcons.logo_lichess),
+                    applicationName: 'ChessMate',
+                    applicationVersion: '2.6.0 (${packageInfo.version})',
+                    applicationIcon: const Icon(LichessIcons.chess_knight),
                   );
                 },
               ),
@@ -642,7 +679,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
           ),
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('v${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.6.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

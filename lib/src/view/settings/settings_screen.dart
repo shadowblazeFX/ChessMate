@@ -90,7 +90,7 @@ class SettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.record_voice_over_outlined),
                 title: const Text('Voice Coach Studio'),
-                subtitle: const Text('Kokoro neural voice, speed, pitch & coach style'),
+                subtitle: const Text('4 instant voice coaches (3M / 1F), speed, pitch & style'),
                 trailing: chevron,
                 onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
               ),
@@ -336,7 +336,7 @@ class SettingsScreen extends ConsumerWidget {
 
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('ChessMate v2.5.2 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.6.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

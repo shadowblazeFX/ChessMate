@@ -162,31 +162,40 @@ ThemeData _makeDefaultTheme(
   };
   final hasSystemColors = systemScheme != null && systemColors;
 
+  const cmEmeraldDark = Color(0xFF2DB36B);
+  const cmEmeraldLight = Color(0xFF1D8A50);
+  const cmGold = Color(0xFFE5A93C);
+  final cmSeed = brightness == .dark ? cmEmeraldDark : cmEmeraldLight;
   final neutralScheme = ColorScheme.fromSeed(
-    seedColor: boardTheme.colors.darkSquare,
+    seedColor: cmSeed,
     brightness: brightness,
     dynamicSchemeVariant: isIOS ? .monochrome : .neutral,
   );
   final defaultScheme = isIOS
-      ? makeIOSAccentColorScheme(seedColor: boardTheme.colors.darkSquare, brightness: brightness)
-      : ColorScheme.fromSeed(seedColor: boardTheme.colors.darkSquare, brightness: brightness);
-  // makes a theme with neutral surfaces and default colors
+      ? makeIOSAccentColorScheme(seedColor: cmSeed, brightness: brightness)
+      : ColorScheme.fromSeed(seedColor: cmSeed, brightness: brightness);
+  final isDark = brightness == .dark;
+  // ChessMate signature Obsidian Slate (dark) / Mist White (light) surfaces
   final boardScheme = defaultScheme.copyWith(
-    surface: neutralScheme.surface,
-    onSurface: neutralScheme.onSurface,
-    surfaceDim: neutralScheme.surfaceDim,
-    surfaceBright: neutralScheme.surfaceBright,
-    surfaceContainer: neutralScheme.surfaceContainer,
-    surfaceContainerLowest: neutralScheme.surfaceContainerLowest,
-    surfaceContainerLow: neutralScheme.surfaceContainerLow,
-    surfaceContainerHigh: neutralScheme.surfaceContainerHigh,
-    surfaceContainerHighest: neutralScheme.surfaceContainerHighest,
-    onSurfaceVariant: neutralScheme.onSurfaceVariant,
+    primary: isDark ? cmEmeraldDark : cmEmeraldLight,
+    onPrimary: Colors.white,
+    secondary: isDark ? cmGold : const Color(0xFFB57C18),
+    surface: isDark ? const Color(0xFF11161D) : const Color(0xFFF3F6FA),
+    onSurface: isDark ? const Color(0xFFEDF2F7) : const Color(0xFF161D26),
+    surfaceDim: isDark ? const Color(0xFF0C1016) : const Color(0xFFE4E9F0),
+    surfaceBright: isDark ? const Color(0xFF212B38) : Colors.white,
+    surfaceContainer: isDark ? const Color(0xFF19212C) : Colors.white,
+    surfaceContainerLowest: isDark ? const Color(0xFF0D1218) : Colors.white,
+    surfaceContainerLow: isDark ? const Color(0xFF151C25) : const Color(0xFFF8FAFC),
+    surfaceContainerHigh: isDark ? const Color(0xFF202A37) : const Color(0xFFEEF2F7),
+    surfaceContainerHighest: isDark ? const Color(0xFF273342) : const Color(0xFFE4EAF1),
+    onSurfaceVariant: isDark ? const Color(0xFF9AA8BA) : const Color(0xFF536172),
+    outlineVariant: isDark ? const Color(0xFF263241) : const Color(0xFFDCE3EC),
     inverseSurface: neutralScheme.inverseSurface,
     onInverseSurface: neutralScheme.onInverseSurface,
     shadow: neutralScheme.shadow,
     scrim: neutralScheme.scrim,
-    surfaceTint: neutralScheme.surfaceTint,
+    surfaceTint: Colors.transparent,
   );
 
   final textTheme = isIOS ? kCupertinoDefaultTextTheme : null;
@@ -210,39 +219,94 @@ ThemeData _makeDefaultTheme(
   final finalTheme = theme.copyWith(
     cupertinoOverrideTheme: _makeCupertinoThemeData(theme.colorScheme, brightness),
     splashFactory: isIOS ? NoSplash.splashFactory : null,
+    scaffoldBackgroundColor: theme.colorScheme.surface,
     appBarTheme: _appBarTheme.copyWith(
       backgroundColor: isIOS
           ? theme.colorScheme.surface.withValues(alpha: kCupertinoBarOpacity)
-          : null,
-      scrolledUnderElevation: isIOS ? 0 : null,
+          : theme.colorScheme.surface,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
       titleTextStyle: isIOS
           ? const CupertinoTextThemeData().navTitleTextStyle.copyWith(
               color: theme.colorScheme.onSurface,
             )
-          : null,
+          : theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurface,
+            ),
     ),
     navigationBarTheme: isIOS
         ? NavigationBarThemeData(
             backgroundColor: theme.colorScheme.surface.withValues(alpha: kCupertinoBarOpacity),
           )
-        : null,
+        : NavigationBarThemeData(
+            backgroundColor: brightness == .dark
+                ? const Color(0xFF141B24)
+                : Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            indicatorColor: theme.colorScheme.primary.withValues(alpha: 0.20),
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              );
+            }),
+            iconTheme: WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return IconThemeData(
+                size: 24,
+                color: selected
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              );
+            }),
+          ),
     bottomAppBarTheme: BottomAppBarThemeData(
       color: theme.colorScheme.surface,
-      elevation: isIOS ? 0 : null,
+      elevation: 0,
     ),
     searchBarTheme: isIOS ? _kCupertinoSearchBarTheme : null,
-    iconTheme: IconThemeData(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+    iconTheme: IconThemeData(color: theme.colorScheme.onSurface.withValues(alpha: 0.78)),
     listTileTheme: _makeListTileTheme(theme.colorScheme, theme.textTheme, isIOS),
-    cardTheme: isIOS ? _kCupertinoCardTheme.copyWith(color: cupertinoCardColor) : null,
+    cardTheme: isIOS
+        ? _kCupertinoCardTheme.copyWith(color: cupertinoCardColor)
+        : CardThemeData(
+            color: theme.colorScheme.surfaceContainer,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
+              ),
+            ),
+          ),
     inputDecorationTheme: isIOS ? _makeCupertinoInputDecorationTheme(theme.colorScheme) : null,
     floatingActionButtonTheme: isIOS
         ? FloatingActionButtonThemeData(
             backgroundColor: theme.colorScheme.secondaryFixedDim,
             foregroundColor: theme.colorScheme.onSecondaryFixedVariant,
           )
-        : null,
+        : FloatingActionButtonThemeData(
+            backgroundColor: theme.colorScheme.primary,
+            foregroundColor: Colors.white,
+            elevation: 2,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
     dialogTheme: isIOS ? _kCupertinoDialogTheme : null,
-    filledButtonTheme: isIOS ? _kCupertinoFilledButtonTheme : null,
+    filledButtonTheme: isIOS
+        ? _kCupertinoFilledButtonTheme
+        : FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
     outlinedButtonTheme: isIOS ? _kCupertinoOutlinedButtonTheme : null,
     menuTheme: isIOS ? _kCupertinoMenuThemeData : null,
     bottomSheetTheme: isIOS ? _kCupertinoBottomSheetTheme : null,

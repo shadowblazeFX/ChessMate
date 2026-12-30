@@ -39,6 +39,12 @@ import 'package:lichess_mobile/src/view/account/profile_screen.dart';
 import 'package:lichess_mobile/src/view/auth/sign_in_error.dart';
 import 'package:lichess_mobile/src/view/auth/sign_in_options.dart';
 import 'package:lichess_mobile/src/view/correspondence/offline_correspondence_game_screen.dart';
+import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
+import 'package:lichess_mobile/src/view/drills/drills_hub_screen.dart';
+import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
+import 'package:lichess_mobile/src/view/drills/opening_roadmap_screen.dart';
+import 'package:lichess_mobile/src/view/more/import_pgn_screen.dart';
+import 'package:lichess_mobile/src/view/watch/video_library_screen.dart';
 import 'package:lichess_mobile/src/view/game/game_screen.dart';
 import 'package:lichess_mobile/src/view/game/game_screen_providers.dart';
 import 'package:lichess_mobile/src/view/game/offline_correspondence_games_screen.dart';
@@ -203,35 +209,13 @@ class _HomeScreenState() extends ConsumerState<HomeTabScreen> {
               final welcomeWidgets = [
                 if (showOutage) const ServerOutageDisplay(),
                 if (!widget.editModeEnabled) ...[
-                  Padding(
-                    padding: Styles.bodySectionPadding,
-                    child: LichessMessage(style: TextTheme.of(context).bodyLarge),
-                  ),
-                  const SizedBox(height: 8.0),
-                  if (authUser == null) ...[
-                    const Center(child: _SignInWidget()),
-                    const SizedBox(height: 16.0),
-                  ],
-                  if (Theme.of(context).platform != TargetPlatform.iOS &&
-                      (authUser == null || authUser.user.isPatron != true)) ...[
-                    Center(
-                      child: FilledButton.tonal(
-                        onPressed: () {
-                          launchUrl(Uri.parse('https://lichess.org/patron'));
-                        },
-                        child: Text(context.l10n.patronDonate),
-                      ),
+                  const _ChessMateWelcomeHero(),
+                  const _ChessMateHeroHub(),
+                  if (authUser == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+                      child: _SignInBanner(),
                     ),
-                    const SizedBox(height: 16.0),
-                  ],
-                  Center(
-                    child: FilledButton.tonal(
-                      onPressed: () {
-                        launchUrl(Uri.parse('https://lichess.org/about'));
-                      },
-                      child: Text(context.l10n.aboutX('ChessMate')),
-                    ),
-                  ),
                   const _HomeCustomizationTip(),
                 ],
               ];
@@ -277,7 +261,10 @@ class _HomeScreenState() extends ConsumerState<HomeTabScreen> {
               ];
             } else if (isTablet) {
               widgets = [
-                if (!widget.editModeEnabled) ...[const _HomeCustomizationTip()],
+                if (!widget.editModeEnabled) ...[
+                  const _ChessMateHeroHub(),
+                  const _HomeCustomizationTip(),
+                ],
                 if (showOutage) const ServerOutageDisplay(),
                 if (hasServerContent)
                   _EditableWidget(
@@ -342,7 +329,10 @@ class _HomeScreenState() extends ConsumerState<HomeTabScreen> {
                         orElse: () => false,
                       ));
               widgets = [
-                if (!widget.editModeEnabled) ...[const _HomeCustomizationTip()],
+                if (!widget.editModeEnabled) ...[
+                  const _ChessMateHeroHub(),
+                  const _HomeCustomizationTip(),
+                ],
                 if (showOutage) const ServerOutageDisplay(),
                 _EditableWidget(
                   widget: HomeEditableWidget.perfCards,
@@ -701,12 +691,10 @@ class const _GreetingWidget(
   Widget build(BuildContext context, WidgetRef ref) {
     final isDayTime = ref.watch(_isDayTimeProvider);
     final user = this.user;
-    final text = user != null
-        ? (isDayTime ? context.l10n.mobileGoodDay : context.l10n.mobileGoodEvening)(user.name)
-        : isDayTime
-        ? context.l10n.mobileGoodDayWithoutName
-        : context.l10n.mobileGoodEveningWithoutName;
-    final greeting = '${isDayTime ? '☀️' : '🌙'} $text';
+    final subtitle = !isOnline
+        ? context.l10n.noNetwork
+        : (user != null ? user.name : 'Play · Coach · Review');
+    final cs = Theme.of(context).colorScheme;
 
     void openProfile() {
       Navigator.of(context).push(ProfileScreen.buildRoute());
@@ -714,28 +702,51 @@ class const _GreetingWidget(
 
     return InkWell(
       onTap: user != null ? openProfile : null,
-      borderRadius: const BorderRadius.all(Radius.circular(8.0)),
-      child: Column(
-        mainAxisSize: .min,
-        crossAxisAlignment: .start,
+      borderRadius: const BorderRadius.all(Radius.circular(10.0)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            greeting,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            // On iOS, smaller than the large title of the other tabs, so that the greeting fits.
-            style: Theme.of(context).platform == TargetPlatform.iOS
-                ? TextTheme.of(context).titleLarge
-                : null,
-          ),
-          if (!isOnline)
-            Text(
-              context.l10n.noNetwork,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextTheme.of(context).bodySmall
-                  ?.copyWith(color: textShade(context, Styles.subtitleOpacity)),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [cs.primary, const Color(0xFF177A48)],
+              ),
+              borderRadius: BorderRadius.circular(10),
             ),
+            child: const Icon(LichessIcons.chess_knight, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ChessMate',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextTheme.of(context).titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                Text(
+                  isDayTime || user != null || !isOnline ? subtitle : 'Play · Coach · Review',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextTheme.of(context).bodySmall?.copyWith(
+                    color: !isOnline ? cs.error : cs.onSurfaceVariant,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1064,6 +1075,358 @@ class _HomeCustomizationTipState() extends State<_HomeCustomizationTip> {
           child: Text(context.l10n.mobileCustomizeHomeTipDismiss),
         ),
       ],
+    );
+  }
+}
+
+
+class _ChessMateWelcomeHero extends StatelessWidget {
+  const _ChessMateWelcomeHero();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? [const Color(0xFF1A3329), const Color(0xFF161F2A)]
+                : [const Color(0xFFE7F6EE), const Color(0xFFF4F8FB)],
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: cs.primary.withValues(alpha: isDark ? 0.35 : 0.25),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(LichessIcons.chess_knight, color: Colors.white, size: 26),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Welcome to ChessMate',
+                        style: TextTheme.of(context).titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Analyze games, train with voice coaches & play live',
+                        style: TextTheme.of(context).bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.auto_graph_rounded, size: 20),
+                label: const Text('Review a Game Now'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: () {
+                  Navigator.of(context).pushHidingTabBar(GameImportRoadmapScreen.buildRoute());
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SignInBanner extends ConsumerWidget {
+  const _SignInBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.65)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.public_rounded, color: cs.primary, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Online Matches & Ratings',
+                  style: TextTheme.of(context).titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  'Sign in to sync games & play live',
+                  style: TextTheme.of(context).bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          const _SignInWidget(),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChessMateHeroHub extends StatelessWidget {
+  const _ChessMateHeroHub();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _HeroFeatureCard(
+                  title: 'Game Review',
+                  subtitle: 'Accuracy & Ratings',
+                  icon: Icons.auto_graph_rounded,
+                  gradientColors: const [Color(0xFF2DB36B), Color(0xFF177A48)],
+                  onTap: () => Navigator.of(context).pushHidingTabBar(
+                    GameImportRoadmapScreen.buildRoute(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _HeroFeatureCard(
+                  title: 'Coach Mode',
+                  subtitle: '4 Voice Coaches',
+                  icon: Icons.record_voice_over_rounded,
+                  gradientColors: const [Color(0xFF2A6F8E), Color(0xFF1B455C)],
+                  onTap: () => Navigator.of(context).pushHidingTabBar(
+                    CoachModeScreen.buildRoute(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _QuickActionTile(
+                  icon: Icons.upload_file_rounded,
+                  label: 'Import PGN',
+                  accent: const Color(0xFFE5A93C),
+                  onTap: () => Navigator.of(context).push(ImportPgnScreen.buildRoute()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickActionTile(
+                  icon: Icons.route_rounded,
+                  label: 'Openings',
+                  accent: cs.primary,
+                  onTap: () => Navigator.of(context).pushHidingTabBar(
+                    OpeningRoadmapScreen.buildRoute(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickActionTile(
+                  icon: Icons.track_changes_rounded,
+                  label: 'Drills',
+                  accent: const Color(0xFF4F8CC9),
+                  onTap: () => Navigator.of(context).pushHidingTabBar(
+                    DrillsHubScreen.buildRoute(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickActionTile(
+                  icon: Icons.play_circle_outline_rounded,
+                  label: 'Videos',
+                  accent: const Color(0xFFE06D53),
+                  onTap: () => Navigator.of(context).pushHidingTabBar(
+                    VideoLibraryScreen.buildRoute(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Text(
+              'Play & Live',
+              style: TextTheme.of(context).titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: cs.onSurfaceVariant,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroFeatureCard extends StatelessWidget {
+  const _HeroFeatureCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.gradientColors,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<Color> gradientColors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          padding: const EdgeInsets.fromLTRB(14, 14, 12, 13),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: gradientColors,
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.86),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainer,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.65)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: accent, size: 21),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
