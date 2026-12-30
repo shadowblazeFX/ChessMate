@@ -541,7 +541,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'ChessMate v2.6.0',
+                          'ChessMate v2.6.1',
                           style: TextTheme.of(context).titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 2),
@@ -670,7 +670,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
                   showLicensePage(
                     context: context,
                     applicationName: 'ChessMate',
-                    applicationVersion: '2.6.0 (${packageInfo.version})',
+                    applicationVersion: '2.6.1 (${packageInfo.version})',
                     applicationIcon: const Icon(LichessIcons.chess_knight),
                   );
                 },
@@ -679,7 +679,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
           ),
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('ChessMate v2.6.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.6.1 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),
