@@ -642,7 +642,7 @@ class ChessReviewClassifier {
     if (type == ChessMoveClass.brilliant) {
       final sacName = mover != null ? roleName(mover.role) : 'piece';
       return victim != null
-          ? 'Brilliant $sacName sacrifice! $san shatters $oppName's position.'
+          ? 'Brilliant $sacName sacrifice! $san shatters $oppName\'s position.'
           : 'Brilliant move! $san offers the $sacName for a decisive attack.';
     }
     if (type == ChessMoveClass.great) {
