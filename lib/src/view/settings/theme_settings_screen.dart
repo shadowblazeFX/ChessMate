@@ -14,9 +14,7 @@ import 'package:lichess_mobile/src/utils/l10n_context.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/screen.dart';
 import 'package:lichess_mobile/src/view/settings/background_theme_choice_screen.dart';
-import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
 import 'package:lichess_mobile/src/view/settings/color_scheme_debug_screen.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
 import 'package:lichess_mobile/src/widgets/adaptive_choice_picker.dart';
 import 'package:lichess_mobile/src/widgets/list.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
@@ -187,30 +185,6 @@ class _BodyState() extends ConsumerState<_Body> {
                         onTap: pickCustomBackground,
                       ),
                     SettingsListTile(
-                      icon: const Icon(LichessIcons.chess_board),
-                      settingsLabel: Text(context.l10n.board),
-                      settingsValue: boardPrefs.boardTheme.label,
-                      onTap: () {
-                        Navigator.of(context).push(BoardChoiceScreen.buildRoute());
-                      },
-                    ),
-                    SwitchSettingTile(
-                      leading: const Icon(Icons.dark_mode_outlined),
-                      title: const Text('Dim board in dark mode'),
-                      value: boardPrefs.dimInDarkMode,
-                      onChanged: (value) {
-                        ref.read(boardPreferencesProvider.notifier).toggleDimInDarkMode();
-                      },
-                    ),
-                    SettingsListTile(
-                      icon: const Icon(LichessIcons.chess_pawn),
-                      settingsLabel: Text(context.l10n.pieceSet),
-                      settingsValue: boardPrefs.pieceSet.label,
-                      onTap: () {
-                        Navigator.of(context).push(PieceSetScreen.buildRoute());
-                      },
-                    ),
-                    SettingsListTile(
                       icon: const Icon(LichessIcons.arrow_full_upperright),
                       settingsLabel: Text(context.l10n.mobileSettingsDrawnShapeColor),
                       explanation: context.l10n.mobileSettingsDrawnShapeColorHelp,
@@ -228,14 +202,6 @@ class _BodyState() extends ConsumerState<_Body> {
                                 .setShapeColor(value ?? ShapeColor.green);
                           },
                         );
-                      },
-                    ),
-                    SwitchSettingTile(
-                      leading: const Icon(Icons.location_on),
-                      title: Text(context.l10n.preferencesBoardCoordinates),
-                      value: boardPrefs.coordinates,
-                      onChanged: (value) {
-                        ref.read(boardPreferencesProvider.notifier).toggleCoordinates();
                       },
                     ),
                     SwitchSettingTile(

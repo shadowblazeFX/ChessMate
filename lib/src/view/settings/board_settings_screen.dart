@@ -9,8 +9,6 @@ import 'package:lichess_mobile/src/utils/l10n_context.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/screen.dart';
 import 'package:lichess_mobile/src/utils/system.dart';
-import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
 import 'package:lichess_mobile/src/widgets/adaptive_choice_picker.dart';
 import 'package:lichess_mobile/src/widgets/feedback.dart';
 import 'package:lichess_mobile/src/widgets/list.dart';
@@ -88,20 +86,6 @@ class _BoardSettingsScreenState() extends ConsumerState<BoardSettingsScreen> {
             header: SettingsSectionTitle(context.l10n.preferencesDisplay),
             hasLeading: false,
             children: [
-              SettingsListTile(
-                settingsLabel: Text(context.l10n.board),
-                settingsValue: boardPrefs.boardTheme.label,
-                onTap: () {
-                  Navigator.of(context).push(BoardChoiceScreen.buildRoute());
-                },
-              ),
-              SettingsListTile(
-                settingsLabel: Text(context.l10n.pieceSet),
-                settingsValue: boardPrefs.pieceSet.label,
-                onTap: () {
-                  Navigator.of(context).push(PieceSetScreen.buildRoute());
-                },
-              ),
               SettingsListTile(
                 enabled: accountPrefsEnabled,
                 settingsLabel: Text(context.l10n.preferencesZenMode),

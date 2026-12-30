@@ -42,6 +42,7 @@ class _ReviewAnalysisSettingsScreenState
   int _multiPv = 2;
   int _maxPlies = 0; // 0 = Full Game
   bool _strictChessCom = false;
+  bool _showForcedBadge = false;
   bool _useBook = true;
   bool _useTablebase = true;
   bool _showEvalBar = true;
@@ -52,6 +53,8 @@ class _ReviewAnalysisSettingsScreenState
   bool _feedbackSfx = true;
   int _autoDelayMs = 2200;
   bool _voiceEnabled = true;
+  bool _speakOpponent = false;
+  bool _coachOpeningGuide = true;
   bool _nnueInstalled = false;
   bool _changed = false;
 
@@ -69,6 +72,7 @@ class _ReviewAnalysisSettingsScreenState
     final multiPv = await StudioStore.getReviewMultiPv();
     final maxPlies = await StudioStore.getReviewMaxPlies();
     final strictCc = await StudioStore.getReviewStrictChessCom();
+    final showForced = await StudioStore.getReviewShowForcedBadge();
     final useBook = await StudioStore.getReviewUseBook();
     final useTb = await StudioStore.getReviewUseTablebase();
     final evalBar = await StudioStore.getReviewShowEvalBar();
@@ -79,6 +83,8 @@ class _ReviewAnalysisSettingsScreenState
     final sfx = await StudioStore.getReviewFeedbackSfx();
     final autoMs = await StudioStore.getReviewAutoDelayMs();
     final voice = await VoiceCoach.isEnabled();
+    final speakOpp = await StudioStore.getCoachSpeakOpponent();
+    final openingGuide = await StudioStore.getCoachOpeningGuide();
     bool nnueOk = false;
     try {
       nnueOk = await ref.read(stockfishNnueServiceProvider).checkNNUEFile();
@@ -92,6 +98,7 @@ class _ReviewAnalysisSettingsScreenState
       _multiPv = multiPv;
       _maxPlies = maxPlies;
       _strictChessCom = strictCc;
+      _showForcedBadge = showForced;
       _useBook = useBook;
       _useTablebase = useTb;
       _showEvalBar = evalBar;
@@ -102,6 +109,8 @@ class _ReviewAnalysisSettingsScreenState
       _feedbackSfx = sfx;
       _autoDelayMs = autoMs;
       _voiceEnabled = voice;
+      _speakOpponent = speakOpp;
+      _coachOpeningGuide = openingGuide;
       _nnueInstalled = nnueOk;
     });
   }
@@ -414,13 +423,14 @@ class _ReviewAnalysisSettingsScreenState
                   ],
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.memory_outlined),
-                title: const Text('Download / Manage Full NNUE'),
-                onTap: () => Navigator.of(context)
-                    .push(EngineSettingsScreen.buildRoute())
-                    .then((_) => _load()),
-              ),
+              if (!_nnueInstalled || widget.fromReview)
+                ListTile(
+                  leading: const Icon(Icons.memory_outlined),
+                  title: const Text('Download / Manage Full NNUE'),
+                  onTap: () => Navigator.of(context)
+                      .push(EngineSettingsScreen.buildRoute())
+                      .then((_) => _load()),
+                ),
             ],
           ),
 
@@ -437,6 +447,17 @@ class _ReviewAnalysisSettingsScreenState
                 onChanged: (v) async {
                   setState(() => _strictChessCom = v);
                   await StudioStore.setReviewStrictChessCom(v);
+                  _markChanged();
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.east_rounded),
+                title: const Text('Show Forced (→) Badge'),
+                subtitle: const Text('Off = Chess.com 11-badge mode (single legal moves count as Best)'),
+                value: _showForcedBadge,
+                onChanged: (v) async {
+                  setState(() => _showForcedBadge = v);
+                  await StudioStore.setReviewShowForcedBadge(v);
                   _markChanged();
                 },
               ),
@@ -466,7 +487,7 @@ class _ReviewAnalysisSettingsScreenState
 
           // 5. Display, Arrows & Playback
           ListSection(
-            header: const Text('Display, Arrows & Audio'),
+            header: const Text('Shared Review & Coach Display'),
             hasLeading: true,
             children: [
               SwitchListTile(
@@ -476,6 +497,7 @@ class _ReviewAnalysisSettingsScreenState
                 onChanged: (v) async {
                   setState(() => _showEvalBar = v);
                   await StudioStore.setReviewShowEvalBar(v);
+                  await StudioStore.setCoachShowEvalBar(v);
                 },
               ),
               SwitchListTile(
@@ -494,6 +516,7 @@ class _ReviewAnalysisSettingsScreenState
                 onChanged: (v) async {
                   setState(() => _showBadges = v);
                   await StudioStore.setReviewShowMoveBadges(v);
+                  await StudioStore.setCoachShowLiveReview(v);
                 },
               ),
               SwitchListTile(
@@ -516,7 +539,8 @@ class _ReviewAnalysisSettingsScreenState
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.music_note_rounded),
-                title: const Text('Review Sound Effects (Brilliant & Tricky)'),
+                title: const Text('Feedback Sound Effects (Brilliant & Tricky)'),
+                subtitle: const Text('Shared across Game Review & Coach Mode'),
                 value: _feedbackSfx,
                 onChanged: (v) async {
                   setState(() => _feedbackSfx = v);
@@ -526,10 +550,33 @@ class _ReviewAnalysisSettingsScreenState
               SwitchListTile(
                 secondary: const Icon(Icons.volume_up_rounded),
                 title: const Text('Auto-Speak Coach Explanations'),
+                subtitle: const Text('Shared across Game Review & Coach Mode'),
                 value: _voiceEnabled,
                 onChanged: (v) async {
                   setState(() => _voiceEnabled = v);
                   await VoiceCoach.setEnabled(v);
+                  await StudioStore.setCoachAutoVoice(v);
+                  if (!v) VoiceCoach.stop();
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.forum_outlined),
+                title: const Text('Speak Opponent Moves (Coach)'),
+                subtitle: const Text('Off by default so Coach focuses on your moves'),
+                value: _speakOpponent,
+                onChanged: (v) async {
+                  setState(() => _speakOpponent = v);
+                  await StudioStore.setCoachSpeakOpponent(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.explore_outlined),
+                title: const Text('Opening Guide (Coach)'),
+                subtitle: const Text('Show opening ideas & book guidance during Coach play'),
+                value: _coachOpeningGuide,
+                onChanged: (v) async {
+                  setState(() => _coachOpeningGuide = v);
+                  await StudioStore.setCoachOpeningGuide(v);
                 },
               ),
               Padding(
@@ -557,16 +604,18 @@ class _ReviewAnalysisSettingsScreenState
                   ],
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.record_voice_over_outlined),
-                title: const Text('Voice Coach Studio'),
-                onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
-              ),
-              ListTile(
-                leading: const Icon(Icons.volume_up_outlined),
-                title: const Text('Sound Theme & Volume'),
-                onTap: () => Navigator.of(context).push(SoundSettingsScreen.buildRoute()),
-              ),
+              if (widget.fromReview)
+                ListTile(
+                  leading: const Icon(Icons.record_voice_over_outlined),
+                  title: const Text('Voice Coach Studio'),
+                  onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
+                ),
+              if (widget.fromReview)
+                ListTile(
+                  leading: const Icon(Icons.volume_up_outlined),
+                  title: const Text('Sound Theme & Volume'),
+                  onTap: () => Navigator.of(context).push(SoundSettingsScreen.buildRoute()),
+                ),
             ],
           ),
 

@@ -314,6 +314,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   bool _showGreenArrow = true;
   bool _showThreatArrow = false;
   bool _strictChessCom = false;
+  bool _showForcedBadge = false;
   bool _useTablebase = true;
   int _maxPlies = 0; // 0 = Full Game
   bool _feedbackSfxOn = true;
@@ -449,6 +450,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final arrowOn = await StudioStore.getReviewShowGreenArrow();
     final threatOn = await StudioStore.getReviewShowThreatArrow();
     final strictCC = await StudioStore.getReviewStrictChessCom();
+    final showForced = await StudioStore.getReviewShowForcedBadge();
     final useTb = await StudioStore.getReviewUseTablebase();
     final maxPlies = await StudioStore.getReviewMaxPlies();
     final sfxOn = await StudioStore.getReviewFeedbackSfx();
@@ -471,6 +473,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         _showGreenArrow = arrowOn;
         _showThreatArrow = threatOn;
         _strictChessCom = strictCC;
+        _showForcedBadge = showForced;
         _useTablebase = useTb;
         _maxPlies = maxPlies;
         _feedbackSfxOn = sfxOn;
@@ -848,6 +851,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     Position after,
     NormalMove move, {
     NormalMove? bestMove,
+    Square? prevCaptureSq,
     required bool isRecapture,
   }) =>
       ChessReviewClassifier.detectTrickyMove(
@@ -855,6 +859,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         after,
         move,
         bestMove: bestMove,
+        prevCaptureSq: prevCaptureSq,
         isRecapture: isRecapture,
       );
 
@@ -1040,7 +1045,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           }
         } catch (_) {
           bookErrStreak++;
-          bookActive = false; // Never create Book -> Good -> Book gaps!
+          if (bookErrStreak >= 2) {
+            bookActive = false; // Stop only after repeated failures so 1 hiccup doesn't drop theory
+          }
         }
       }
       beforePositions.add(pos);
@@ -1376,7 +1383,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final inBook = inBookFlags[i];
       final isOutOfBook = i > 0 && inBookFlags[i - 1] && !inBook;
       final legalCount = _totalLegalMoves(before);
-      final isForced = !inBook && legalCount == 1;
+      final isForced = _showForcedBadge && !inBook && legalCount == 1;
       final playerElo = before.turn == Side.white ? wBaseElo : bBaseElo;
 
       final eBefore = evals[i] ?? const _EvalResult(bestMove: null, bestCp: 0);
@@ -1428,6 +1435,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final isEndgame = nonPawnPieces <= 6 || (queenCount == 0 && nonPawnPieces <= 8);
       final isOpening = inBook || (!isEndgame && i < 20 && nonPawnPieces >= 11);
 
+      final isAfterEndgame = ChessReviewClassifier.isEndgamePosition(after);
+      final prevIsEndgame = i > 0
+          ? ChessReviewClassifier.isEndgamePosition(beforePositions[i - 1])
+          : isEndgame;
       final bestWp = _expectedPointsPct(bestCp, mate: mateBefore, elo: playerElo, isEndgame: isEndgame);
       final oppPrevEval = i > 0 ? evals[i - 1] : null;
       final oppPrevWp = oppPrevEval != null
@@ -1435,25 +1446,27 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               -oppPrevEval.bestCp,
               mate: oppPrevEval.mate != null ? -oppPrevEval.mate! : null,
               elo: playerElo,
-              isEndgame: isEndgame,
+              isEndgame: prevIsEndgame,
             )
           : bestWp;
-      final playedWpAfter = _expectedPointsPct(playedCp, mate: mateForMover, elo: playerElo, isEndgame: isEndgame);
+      final playedWpAfter = _expectedPointsPct(playedCp, mate: mateForMover, elo: playerElo, isEndgame: isAfterEndgame);
       final secondWp = secondCp != null
           ? _expectedPointsPct(secondCp, mate: eBefore.secondMate, elo: playerElo, isEndgame: isEndgame)
           : null;
       final secondWpLoss = secondWp != null ? math.max(0.0, bestWp - secondWp) : null;
-      final loss = inBook || isForced ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
-      final dropCp = inBook || isForced ? 0 : math.max(0, bestCp - playedCp);
+      final isSingleLegal = !inBook && legalCount == 1;
+      final loss = (inBook || isForced || isSingleLegal) ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
+      final dropCp = (inBook || isForced || isSingleLegal) ? 0 : math.max(0, bestCp - playedCp);
 
       final tiedTop = !inBook && !isForced && loss <= 0.15 && (bestCp - playedCp) <= 5;
-      final isBest = exactTop || tiedTop || after.isCheckmate;
+      final isBest = exactTop || tiedTop || isSingleLegal || after.isCheckmate;
       final trickyTag = (!_strictChessCom && !inBook && !isForced && !isBest)
           ? _trickyArchetype(
               before,
               after,
               mv,
               bestMove: eBefore.bestMove,
+              prevCaptureSq: prevCaptureSq,
               isRecapture: isRecapture,
             )
           : '';
@@ -1523,6 +1536,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         threatMove: threatMv,
         playedWpAfter: playedWpAfter,
         bestWp: bestWp,
+        trickyTag: trickyTag,
       );
 
       final mvAcc = _rawMoveAccuracy(loss, isBook: inBook || isForced);
@@ -1638,15 +1652,20 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           final refKey = pSans.length >= 2 ? pSans[1] : null;
           final sacPiece = sacSquare != null ? after.board.pieceAt(sacSquare) : null;
           final sacName = sacPiece != null ? _roleName(sacPiece.role) : 'piece';
-          final refFavorsUs = refMoverCp == null || refMoverCp >= 120;
+          final refFavorsUs = refMoverCp == null || refMoverCp >= 100;
+          final refDecisive = refMoverCp != null && refMoverCp >= 350;
           if (type == ReviewMoveType.tricky) {
             richExplanation = (refKey != null && refFavorsUs)
                 ? 'Sets a trap! If ${capRes.$2} takes the bait, $refKey answers sharply.'
                 : 'Sharp practical move — tap Show to explore what happens after ${capRes.$2}.';
           } else {
-            richExplanation = (refKey != null && refFavorsUs)
-                ? '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey keeps a decisive attack.'
-                : '${_coach.brilliantLead}! Offers the $sacName for strong initiative. Tap Show to inspect.';
+            richExplanation = refKey != null
+                ? (refDecisive
+                    ? '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey keeps a decisive attack.'
+                    : (refFavorsUs
+                        ? '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey keeps strong compensation.'
+                        : '${_coach.brilliantLead}! Offers the $sacName — if ${capRes.$2}, $refKey holds the tactical balance.'))
+                : '${_coach.brilliantLead}! Offers the $sacName to keep the initiative. Tap Show to inspect.';
           }
         } else {
           final afterPv = eAfterOpp.pv;
@@ -1682,20 +1701,27 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           proofSans = pSans;
           proofNotes = pNotes;
           if (type == ReviewMoveType.great) {
-            final isSave = playedWpAfter < 62.0;
+            final isSave = playedWpAfter < 54.0;
+            final isWin = playedWpAfter >= 65.0;
             richExplanation = pSans.isNotEmpty
                 ? (isSave
-                    ? '${_coach.greatLead}! Crucial defensive find — keeps you in the game against ${pSans.first}.'
-                    : '${_coach.greatLead}! Only critical move — after ${pSans.first}, you hold the edge.')
+                    ? '${_coach.greatLead}! Crucial defensive find — saves a tough position against ${pSans.first}.'
+                    : (isWin
+                        ? '${_coach.greatLead}! Only move keeping a winning edge after ${pSans.first}.'
+                        : '${_coach.greatLead}! Only move keeping a slight edge against ${pSans.first}.'))
                 : (isSave
-                    ? '${_coach.greatLead}! This was the only move holding the position together.'
-                    : '${_coach.greatLead}! This was the only winning continuation.');
+                    ? '${_coach.greatLead}! The only move holding the position together.'
+                    : (isWin
+                        ? '${_coach.greatLead}! The only winning continuation.'
+                        : '${_coach.greatLead}! The only move keeping control.'));
           } else if (type == ReviewMoveType.tricky) {
             richExplanation = pSans.isNotEmpty
                 ? 'Sets a tactical threat — watch ${pSans.first} closely. Tap Show to inspect.'
                 : 'Creates a tricky practical threat. Tap Show to inspect.';
           } else {
-            richExplanation = '${_coach.brilliantLead}! Creates an unstoppable tactical threat. Tap Show to see the line.';
+            richExplanation = playedWpAfter < 58.0
+                ? '${_coach.brilliantLead}! Bold sacrifice that holds the tactical balance. Tap Show to see the line.'
+                : '${_coach.brilliantLead}! Creates a powerful tactical threat. Tap Show to see the line.';
           }
         }
       } else if (type == ReviewMoveType.blunder || type == ReviewMoveType.mistake) {
@@ -1738,9 +1764,24 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           proofStart = before;
           proofMoves = pvMoves.take(5).toList();
           proofSans = pvSan.take(5).toList();
+          final bestReason = (bestMv != null && before.isLegal(bestMv) && bestSan != null)
+              ? ChessReviewClassifier.explainMove(
+                  before: before,
+                  after: before.play(bestMv),
+                  move: bestMv,
+                  san: bestSan,
+                  type: ChessMoveClass.best,
+                  bestSan: bestSan,
+                  dropCp: 0,
+                  mateShortening: false,
+                  delayedMate: false,
+                  playedWpAfter: bestWp,
+                  bestWp: bestWp,
+                )
+              : null;
           proofNotes = [
             for (int k = 0; k < proofSans.length; k++)
-              k == 0 ? 'Better move was ${proofSans[k]}.' : 'Then ${proofSans[k]}.',
+              k == 0 ? (bestReason ?? 'Better move was ${proofSans[k]}.') : 'Then ${proofSans[k]}.',
           ];
         }
       } else if (type == ReviewMoveType.miss || type == ReviewMoveType.inaccuracy) {
@@ -2826,6 +2867,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 final next = !_voiceOn;
                 setState(() => _voiceOn = next);
                 VoiceCoach.setEnabled(next);
+                StudioStore.setCoachAutoVoice(next);
                 if (!next) VoiceCoach.stop();
               },
             ),
@@ -2860,6 +2902,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 final next = !_showEvalBar;
                 setState(() => _showEvalBar = next);
                 StudioStore.setReviewShowEvalBar(next);
+                StudioStore.setCoachShowEvalBar(next);
               },
             ),
             ListTile(
@@ -3006,9 +3049,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       ReviewMoveType.miss,
       ReviewMoveType.blunder,
     ];
-    final allTypes = _strictChessCom
-        ? ReviewMoveType.values.where((t) => t != ReviewMoveType.tricky).toList()
-        : ReviewMoveType.values;
+    final allTypes = ReviewMoveType.values
+        .where((t) => (!_strictChessCom || t != ReviewMoveType.tricky) && (_showForcedBadge || t != ReviewMoveType.forced))
+        .toList();
     final hasTricky = !_strictChessCom &&
         (_countType(Side.white, ReviewMoveType.tricky) > 0 ||
             _countType(Side.black, ReviewMoveType.tricky) > 0);
@@ -3150,7 +3193,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               for (final t in rowsToShow) _buildSummaryRow(t),
               Builder(
                 builder: (_) {
-                  final keyMomentCount = _plies.where((pl) => _isKeyMomentType(pl.type)).length;
+                  final keyMomentCount = _plies.where(_isKeyMomentPly).length;
                   return Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -3309,37 +3352,42 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }
 
   (IconData, Color, String) _tacticsGrade(Side side) {
+    final totalMoves = _plies.where((pl) => pl.before.turn == side && !pl.type.isBook && !pl.type.isForced).length;
     final sharpFinds = _countType(side, ReviewMoveType.brilliant) + _countType(side, ReviewMoveType.great);
     final tacticalHits = _countType(side, ReviewMoveType.blunder) + _countType(side, ReviewMoveType.miss);
+    if (totalMoves == 0) return (Icons.remove_rounded, Colors.white38, '—');
+    final rate = tacticalHits / totalMoves;
     if (tacticalHits == 0 && sharpFinds > 0) {
       return (Icons.star_rounded, const Color(0xFF81B64C), 'Great');
     }
-    if (tacticalHits <= 1) return (Icons.check_circle_rounded, const Color(0xFF81B64C), 'Good');
-    if (tacticalHits <= 3) return (Icons.error_rounded, const Color(0xFFE6A23C), 'Fair');
+    if (rate <= 0.04) return (Icons.check_circle_rounded, const Color(0xFF81B64C), 'Good');
+    if (rate <= 0.12) return (Icons.error_rounded, const Color(0xFFE6A23C), 'Fair');
     return (Icons.cancel_rounded, const Color(0xFFCA3431), 'Weak');
   }
 
-  int _strategyAcc(int midAcc, int endAcc, bool hasMid, bool hasEnd, double fallbackAcc) {
-    if (hasMid && hasEnd) return ((midAcc + endAcc) / 2).round();
-    if (hasMid) return midAcc;
-    if (hasEnd) return endAcc;
-    return fallbackAcc.round();
-  }
-
   List<(String, (IconData, Color, String), (IconData, Color, String))> _phaseGradeRows() {
-    final wStrat = _strategyAcc(_wMidAcc, _wEndAcc, _wHasMid, _wHasEnd, _whiteAccuracy);
-    final bStrat = _strategyAcc(_bMidAcc, _bEndAcc, _bHasMid, _bHasEnd, _blackAccuracy);
     const noData = (Icons.remove_rounded, Colors.white38, '—');
     return [
       ('Opening', _wHasOpen ? _gradeFromAccuracy(_wOpenAcc) : noData, _bHasOpen ? _gradeFromAccuracy(_bOpenAcc) : noData),
+      ('Middlegame', _wHasMid ? _gradeFromAccuracy(_wMidAcc) : noData, _bHasMid ? _gradeFromAccuracy(_bMidAcc) : noData),
+      ('Endgame', _wHasEnd ? _gradeFromAccuracy(_wEndAcc) : noData, _bHasEnd ? _gradeFromAccuracy(_bEndAcc) : noData),
       ('Tactics', _tacticsGrade(Side.white), _tacticsGrade(Side.black)),
-      ('Strategy', _gradeFromAccuracy(wStrat), _gradeFromAccuracy(bStrat)),
     ];
   }
+
+  bool _isKeyMomentPly(_ReviewPly pl) =>
+      pl.isOutOfBook ||
+      pl.type == ReviewMoveType.brilliant ||
+      pl.type == ReviewMoveType.great ||
+      pl.type == ReviewMoveType.tricky ||
+      pl.type == ReviewMoveType.miss ||
+      pl.type == ReviewMoveType.mistake ||
+      pl.type == ReviewMoveType.blunder;
 
   static bool _isKeyMomentType(ReviewMoveType t) =>
       t == ReviewMoveType.brilliant ||
       t == ReviewMoveType.great ||
+      t == ReviewMoveType.tricky ||
       t == ReviewMoveType.miss ||
       t == ReviewMoveType.mistake ||
       t == ReviewMoveType.blunder;
@@ -3348,7 +3396,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     if (_plies.isEmpty) return;
     final keyIdxs = [
       for (int i = 0; i < _plies.length; i++)
-        if (_isKeyMomentType(_plies[i].type)) i,
+        if (_isKeyMomentPly(_plies[i])) i,
     ];
     if (keyIdxs.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(

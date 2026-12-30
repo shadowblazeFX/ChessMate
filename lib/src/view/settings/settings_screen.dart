@@ -16,10 +16,8 @@ import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/l10n.dart';
 import 'package:lichess_mobile/src/utils/l10n_context.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
-import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/home/home_tab_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
-import 'package:lichess_mobile/src/view/more/import_pgn_screen.dart';
 import 'package:lichess_mobile/src/view/settings/account_preferences_screen.dart';
 import 'package:lichess_mobile/src/view/settings/app_log_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
@@ -35,13 +33,11 @@ import 'package:lichess_mobile/src/widgets/adaptive_action_sheet.dart';
 import 'package:lichess_mobile/src/widgets/adaptive_choice_picker.dart';
 import 'package:lichess_mobile/src/widgets/feedback.dart';
 import 'package:lichess_mobile/src/widgets/list.dart';
-import 'package:lichess_mobile/src/widgets/misc.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:lichess_mobile/src/widgets/settings.dart';
 import 'package:lichess_mobile/src/widgets/user.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -70,13 +66,13 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           // 1. Game Review, Engine & Coach
           ListSection(
-            header: const Text('Game Review & Coach'),
+            header: const Text('ChessMate Coach & Review'),
             hasLeading: true,
             children: [
               ListTile(
                 leading: const Icon(Icons.tune_rounded, color: Color(0xFF81B64C)),
-                title: const Text('Review, Analysis & Coach Settings'),
-                subtitle: const Text('Stockfish depth, MultiPV, strict Chess.com rules, arrows & display'),
+                title: const Text('Review, Coach & Board Studio'),
+                subtitle: const Text('Coach persona, Stockfish depth, 11/12-badge rules, arrows & shared display'),
                 trailing: chevron,
                 onTap: () => Navigator.of(context).push(ReviewAnalysisSettingsScreen.buildRoute()),
               ),
@@ -132,38 +128,9 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
 
-          // 3. Games & Imports
+          // 3. Audio
           ListSection(
-            header: const Text('Games & Training'),
-            hasLeading: true,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.upload_file_outlined),
-                title: const Text('Import & Review PGN'),
-                subtitle: const Text('Paste text or open a .pgn file (multi-game supported)'),
-                trailing: chevron,
-                onTap: () => Navigator.of(context).push(ImportPgnScreen.buildRoute()),
-              ),
-              ListTile(
-                leading: const Icon(Icons.cloud_download_outlined),
-                title: const Text('Online Matches & Review'),
-                subtitle: const Text('Import & review online or Chess.com games'),
-                trailing: chevron,
-                onTap: () => Navigator.of(context).push(GameImportRoadmapScreen.buildRoute()),
-              ),
-              ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('ChessMate Studio'),
-                subtitle: const Text('Coach, Openings, Drills, Videos & Notebook'),
-                trailing: chevron,
-                onTap: () => Navigator.of(context).push(AllInOneStudioScreen.buildRoute()),
-              ),
-            ],
-          ),
-
-          // 4. Audio & Feedback
-          ListSection(
-            header: const Text('Audio & Feedback'),
+            header: const Text('Audio'),
             hasLeading: true,
             children: [
               SettingsListTile(
@@ -176,9 +143,9 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
 
-          // 5. Account & App Preferences
+          // 4. Account & App Preferences
           ListSection(
-            header: const Text('General & Account'),
+            header: const Text('Account & Preferences'),
             hasLeading: true,
             children: [
               if (authUser != null)
@@ -289,28 +256,6 @@ class SettingsScreen extends ConsumerWidget {
                 trailing: chevron,
                 onTap: () => Navigator.of(context).push(AppLogSettingsScreen.buildRoute()),
               ),
-              ListTile(
-                leading: const Icon(Icons.star_outline),
-                title: Text(context.l10n.mobileRateThisApp),
-                onTap: () async {
-                  final isAndroid = Theme.of(context).platform == TargetPlatform.android;
-                  final launched = await launchUrl(
-                    isAndroid
-                        ? Uri.parse('market://details?id=org.lichess.mobileV2')
-                        : Uri.parse('https://apps.apple.com/us/app/lichess/id1662361230'),
-                    mode: LaunchMode.externalApplication,
-                  );
-                  if (!launched && isAndroid) {
-                    launchUrl(
-                      Uri.parse(
-                        'https://play.google.com/store/apps/details?id=org.lichess.mobileV2',
-                      ),
-                      mode: LaunchMode.externalApplication,
-                    );
-                  }
-                },
-                trailing: const OpenInNewIcon(),
-              ),
             ],
           ),
 
@@ -336,7 +281,7 @@ class SettingsScreen extends ConsumerWidget {
 
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('ChessMate v2.7.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.8.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

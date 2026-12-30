@@ -327,7 +327,7 @@ class ChessReviewClassifier {
     final us = before.turn;
     final destSq = visualMoveDestSquare(before, mv);
 
-    // 1. Direct sacrifice of the moved piece (allows counter-sac recaptures & sharp pawn gambits).
+    // 1. Direct sacrifice of the moved piece (pieces + tactical pawn sacrifices).
     final isRealValueDrop = victimVal + 100 < moverVal;
     final allowedRecaptureSac =
         !isRecapture || (victimVal <= 100 && moverVal >= 320) || (victimVal + 200 < moverVal);
@@ -344,6 +344,18 @@ class ChessReviewClassifier {
         if (losingIfTaken && findSacrificeCapture(after, destSq, opp) != null) {
           return SacrificeResult(isSacrifice: true, targetSquare: destSq);
         }
+      }
+    }
+    // 1b. Direct tactical pawn sacrifice (undefended non-capture pawn offered to enemy piece/pawn,
+    //     or pawn advance opening a forcing attack — Chess.com includes pawn sacs in Brilliant).
+    if (!isRecapture && mover.role == Role.pawn && victim == null && !isEnPassant) {
+      final attackers = after.board.attacksTo(destSq, opp).squares;
+      final defenders = after.board.attacksTo(destSq, us).squares;
+      if (attackers.isNotEmpty &&
+          defenders.isEmpty &&
+          (after.isCheck || forkTargetCount(after, destSq) >= 1) &&
+          findSacrificeCapture(after, destSq, opp) != null) {
+        return SacrificeResult(isSacrifice: true, targetSquare: destSq);
       }
     }
 
@@ -454,8 +466,8 @@ class ChessReviewClassifier {
 
     // Rating-based calibration ONLY for Brilliant / Great (matches Chess.com Support article).
     final brilMaxLoss = playerElo < 1400 ? 2.8 : (playerElo < 2000 ? 2.2 : 1.6);
-    final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 95);
-    final brilMinGapWp = playerElo < 1400 ? 3.5 : (playerElo < 2000 ? 5.0 : 6.5);
+    final brilMinGapCp = playerElo < 1400 ? 35 : (playerElo < 2000 ? 55 : 80);
+    final brilMinGapWp = playerElo < 1400 ? 2.8 : (playerElo < 2000 ? 4.2 : 5.5);
     final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 14.0);
     final oppSwing = bestWp - oppPrevWp;
 
@@ -485,14 +497,18 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 3. Miss (✕): Failing to punish an opponent blunder/forced mate while staying playable (>= 42% WP).
-    //    Collapsing below 42% WP with >= 20% loss is a Blunder (??), NOT a Miss.
+    // 3. Miss (✕): Failing to punish an opponent blunder or forced mate.
+    //    - Missed mate into < +8.0 stays Miss when still playable (>= 42% WP).
+    //    - Big opponent gift (oppSwing >= 15% & bestWp >= 65%): failing to punish it
+    //      is a Miss even if eval slips below 42% WP (as long as no forced mate allowed).
+    //    - Self-inflicted collapses without an opponent gift remain Blunder (??).
     final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 800);
     if (missedMate && effLoss >= 4.0 && playedWpAfter >= 42.0) {
       return ChessMoveClass.miss;
     }
     final oppGift = oppSwing >= 10.0 && bestWp >= 60.0 && (bestCp == null || bestCp >= 120);
-    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 42.0) {
+    final bigOppGift = oppSwing >= 15.0 && bestWp >= 65.0 && (bestCp == null || bestCp >= 200);
+    if (oppGift && effLoss >= mistThresh && (playedWpAfter >= 42.0 || bigOppGift)) {
       return ChessMoveClass.miss;
     }
 
@@ -501,15 +517,15 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 5. Tricky (!?) — Chess.com Support rule: Good (2–5%) OR Inaccuracy (5–10%)
+    // 5. Tricky (!?) — Chess.com Support rule: Good (> 2–5%) OR Inaccuracy (5–10%)
     //    posing a practical tactical threat that the best move doesn't already pose.
-    //    Excludes Best, Blunder, Mistake, Miss, Book, Forced, and recaptures/retreats.
+    //    Strictly `> 2.0` so Excellent (<= 2.0%) is never stolen!
     final trickyMaxLoss = playerElo < 1200 ? 10.0 : (playerElo < 1800 ? 8.5 : 6.5);
     if (!strictChessCom &&
         isTricky &&
         !isBest &&
         !isRecapture &&
-        effLoss >= 2.0 &&
+        effLoss > excThresh &&
         effLoss <= trickyMaxLoss &&
         playedWpAfter >= 35.0 &&
         playedWpAfter <= 88.0) {
@@ -531,12 +547,12 @@ class ChessReviewClassifier {
     }
 
     // 7. Great (!): Must be the Best move (exact top choice) and uniquely critical
-    //    (turning losing->draw, draw->win, or sole move preserving a win).
+    //    (turning losing->draw, draw->win, or sole move preserving a winning edge).
     if (isBest) {
       if (bestCp != null && bestCp >= 9000) {
         final uniqueMate = secondCp != null && secondCp < 8000;
         final nonTrivial = bestCp < 9990 || matDiffBefore <= 150;
-        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 0)) {
+        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 150)) {
           return ChessMoveClass.great;
         }
       } else if (secondWp != null) {
@@ -546,10 +562,10 @@ class ChessReviewClassifier {
             secondWp <= 33.0 &&
             gapWp >= greatGap;
         final findsOnlyWin = playedWpAfter >= 65.0 &&
-            secondWp < 50.0 &&
-            gapWp >= greatGap;
+            gapWp >= greatGap &&
+            (secondWp < 50.0 || (secondWp <= 58.0 && gapWp >= greatGap + 4.0));
         final sharpOnlyMove = oppSwing >= 10.0 &&
-            secondWp < 50.0 &&
+            secondWp < 52.0 &&
             playedWpAfter >= 52.0 &&
             gapWp >= greatGap;
         final recapOk = !isRecapture || (gapWp >= greatGap + 5.0 && secondWp <= 45.0);
@@ -653,24 +669,30 @@ class ChessReviewClassifier {
     final destSq = visualMoveDestSquare(before, move);
     final sacRes = detectTrueSacrifice(before, after, move, isRecapture: isRecapture);
     if (sacRes.isSacrifice) return 'trap_bait';
-    if (forkTargetCount(after, destSq) >= 2) return 'fork';
+    final forks = forkTargetCount(after, destSq);
+    if (forks >= 2) return 'fork:$forks';
     if (createsPinToKing(after, destSq, us)) return 'pin';
 
-    // Direct mate-zone threat: defended piece attacks a square next to the enemy king
-    // creating concentrated pressure (at least 2 attackers on that king-ring square).
+    // Direct mate-zone threat: defended piece concentrates >= 2 attackers on an empty
+    // or enemy-occupied king-ring square while outnumbering defenders.
     final kingSq = after.board.kingOf(opp);
     if (kingSq != null && mover.role != Role.pawn && mover.role != Role.king) {
       final kf = _fileOf(kingSq);
       final kr = _rankOf(kingSq);
-      for (final sq in attacks(mover, destSq, after.board.occupied).squares) {
-        final df = (_fileOf(sq) - kf).abs();
-        final dr = (_rankOf(sq) - kr).abs();
-        if (df <= 1 && dr <= 1 && !(df == 0 && dr == 0)) {
-          final usAtkAfter = after.board.attacksTo(sq, us).squares.length;
-          final usAtkBefore = before.board.attacksTo(sq, us).squares.length;
-          final oppDef = after.board.attacksTo(sq, opp).squares.length;
-          if (usAtkAfter >= 2 && usAtkAfter > usAtkBefore && usAtkAfter > oppDef) {
-            return 'mate_threat';
+      final moverDefended = after.board.attacksTo(destSq, us).squares.isNotEmpty;
+      if (moverDefended) {
+        for (final sq in attacks(mover, destSq, after.board.occupied).squares) {
+          final df = (_fileOf(sq) - kf).abs();
+          final dr = (_rankOf(sq) - kr).abs();
+          if (df <= 1 && dr <= 1 && !(df == 0 && dr == 0)) {
+            final sqPiece = after.board.pieceAt(sq);
+            if (sqPiece != null && sqPiece.color == us) continue;
+            final usAtkAfter = after.board.attacksTo(sq, us).squares.length;
+            final usAtkBefore = before.board.attacksTo(sq, us).squares.length;
+            final oppDef = after.board.attacksTo(sq, opp).squares.length;
+            if (usAtkAfter >= 2 && usAtkAfter > usAtkBefore && usAtkAfter > oppDef) {
+              return 'mate_threat:${sq.name}';
+            }
           }
         }
       }
@@ -689,7 +711,7 @@ class ChessReviewClassifier {
         final alreadyHit = before.board.attacksTo(sq, us).squares.length >=
             after.board.attacksTo(sq, us).squares.length;
         if (!alreadyHit && (!tDef || tVal > ownVal)) {
-          return 'undefended_attack';
+          return 'undefended_attack:${sq.name}';
         }
       }
     }
@@ -700,12 +722,14 @@ class ChessReviewClassifier {
   /// - Excludes recaptures, backward retreats (without check/capture), stalemate, mate
   /// - Flags real bait sacrifice, fork, pin, concentrated mate-zone threat, or attack on
   ///   an undefended/higher-value piece
-  /// - Rejects when [bestMove] already poses the exact same threat type.
+  /// - Properly checks whether [bestMove] is a recapture using [prevCaptureSq]
+  /// - Rejects only when [bestMove] poses the **same specific threat**.
   static String detectTrickyMove(
     Position before,
     Position after,
     NormalMove move, {
     NormalMove? bestMove,
+    Square? prevCaptureSq,
     required bool isRecapture,
   }) {
     if (isRecapture) return '';
@@ -723,16 +747,18 @@ class ChessReviewClassifier {
         : _rankOf(destSq) > _rankOf(move.from);
     if (isRetreat && victim == null && !after.isCheck) return '';
 
-    final threat = _rawThreatType(before, after, move, isRecapture: isRecapture);
+    final threat = _rawThreatType(before, after, move, isRecapture: false);
     if (threat.isEmpty) return '';
 
     if (bestMove != null && before.isLegal(bestMove)) {
       final bestAfter = before.play(bestMove);
-      final bestIsRecap = before.board.pieceAt(bestMove.to) != null && isRecapture;
+      final bestIsRecap = prevCaptureSq != null &&
+          bestMove.to == prevCaptureSq &&
+          before.board.pieceAt(bestMove.to) != null;
       final bestThreat = _rawThreatType(before, bestAfter, bestMove, isRecapture: bestIsRecap);
       if (bestThreat == threat) return '';
     }
-    return threat;
+    return threat.split(':').first;
   }
 
   /// Returns a friendly piece square newly left undefended or attacked by a cheaper piece
@@ -777,6 +803,7 @@ class ChessReviewClassifier {
     NormalMove? threatMove,
     double? playedWpAfter,
     double? bestWp,
+    String? trickyTag,
   }) {
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
@@ -834,7 +861,9 @@ class ChessReviewClassifier {
       return 'Great find! $san was the critical move holding the position together.';
     }
     if (type == ChessMoveClass.tricky) {
-      final tag = detectTrickyMove(before, after, move, bestMove: bestMove, isRecapture: false);
+      final tag = (trickyTag != null && trickyTag.isNotEmpty)
+          ? trickyTag
+          : detectTrickyMove(before, after, move, bestMove: bestMove, isRecapture: false);
       if (tag == 'fork') return 'Tricky fork! $san puts sudden pressure on multiple targets.';
       if (tag == 'pin') return 'Tricky pin! $san pins a piece against $oppName\'s king.';
       if (tag == 'mate_threat') return 'Tricky attack! $san creates dangerous mating pressure near the king.';

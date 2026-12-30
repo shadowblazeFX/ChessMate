@@ -333,6 +333,11 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                 _ErrorRow('Inaccuracies (?!)', w.inaccuracies, b.inaccuracies, const Color(0xFFF7C045)),
                 _ErrorRow('Mistakes (?)', w.mistakes, b.mistakes, const Color(0xFFE58F2A)),
                 _ErrorRow('Blunders (??)', w.blunders, b.blunders, const Color(0xFFCA3431)),
+                const SizedBox(height: 6),
+                Text(
+                  'Tap Game Review above for full 11/12-badge Stockfish analysis (Brilliant, Great, Tricky, Miss & phases).',
+                  style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurfaceVariant),
+                ),
               ],
             ),
           ),

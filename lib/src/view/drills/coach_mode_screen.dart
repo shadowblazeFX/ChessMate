@@ -183,6 +183,7 @@ class _CoachEval {
     this.secondMove,
     this.secondCp,
     this.mate,
+    this.secondMate,
   });
 
   final NormalMove? bestMove;
@@ -190,6 +191,7 @@ class _CoachEval {
   final NormalMove? secondMove;
   final int? secondCp; // mover POV
   final int? mate;
+  final int? secondMate;
 }
 
 /// Dr. Wolf-style Live Coach Mode with:
@@ -251,6 +253,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   Set<Shape> _controlShapes = const {};
   bool _showEvalBar = true;
   bool _showLiveReview = true;
+  bool _feedbackSfxOn = true;
+  bool _showForcedBadge = false;
   bool _openingGuide = true;
   bool _interceptBlunders = true;
   String _bookStyle = 'all'; // 'all' | 'solid' | 'sharp'
@@ -444,6 +448,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         secondMove: parseUci(pv2First),
         secondCp: usePv2 != null ? scoreFrom(usePv2) : null,
         mate: usePv1?.mate,
+        secondMate: usePv2?.mate,
       );
     } catch (_) {
       return null;
@@ -525,10 +530,12 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   Future<void> _loadPrefs() async {
     final styleId = await StudioStore.getCoachStyle();
     final levelId = await StudioStore.getCoachLevelId();
-    final autoVoice = await StudioStore.getCoachAutoVoice();
+    final autoVoice = await VoiceCoach.isEnabled();
     final speakOpp = await StudioStore.getCoachSpeakOpponent();
-    final evalBar = await StudioStore.getCoachShowEvalBar();
-    final liveReview = await StudioStore.getCoachShowLiveReview();
+    final evalBar = await StudioStore.getReviewShowEvalBar();
+    final liveReview = await StudioStore.getReviewShowMoveBadges();
+    final feedbackSfx = await StudioStore.getReviewFeedbackSfx();
+    final showForced = await StudioStore.getReviewShowForcedBadge();
     final openingGuide = widget.enableOpeningGuide ?? await StudioStore.getCoachOpeningGuide();
     if (!mounted) return;
     setState(() {
@@ -538,6 +545,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _speakOpponent = speakOpp;
       _showEvalBar = evalBar;
       _showLiveReview = liveReview;
+      _feedbackSfxOn = feedbackSfx;
+      _showForcedBadge = showForced;
       _openingGuide = openingGuide;
     });
     _refreshOpeningAndBook();
@@ -972,6 +981,11 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required int bestCp,
     required int playedCp,
     required int? secondCp,
+    int? bestMate,
+    int? playedMate,
+    int? secondMate,
+    Square? prevCaptureSq,
+    required bool showForcedBadge,
     required bool isBook,
     required bool isTopMove,
     required bool usedStockfish,
@@ -981,16 +995,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   }) {
     final after = before.play(move);
     final isEndgame = ChessReviewClassifier.isEndgamePosition(before);
+    final isAfterEndgame = ChessReviewClassifier.isEndgamePosition(after);
     final dropCp = math.max(0, bestCp - playedCp);
-    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp, elo: playerElo, isEndgame: isEndgame);
-    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp, elo: playerElo, isEndgame: isEndgame);
+    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp, mate: bestMate, elo: playerElo, isEndgame: isEndgame);
+    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp, mate: playedMate, elo: playerElo, isEndgame: isAfterEndgame);
     final wpDrop = math.max(0.0, wpBefore - wpAfter);
     final secondWp = secondCp != null
-        ? ChessReviewClassifier.expectedPointsPct(secondCp, elo: playerElo, isEndgame: isEndgame)
+        ? ChessReviewClassifier.expectedPointsPct(secondCp, mate: secondMate, elo: playerElo, isEndgame: isEndgame)
         : null;
     final cleanBook = isBook && wpDrop < 5.0 && dropCp < 65;
-    final isForced = !cleanBook && _legalMoves(before).length == 1;
-    final isBest = isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate;
+    final isSingleLegal = !cleanBook && _legalMoves(before).length == 1;
+    final isForced = showForcedBadge && isSingleLegal;
+    final isBest = isTopMove || isSingleLegal || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate;
 
     final sac = usedStockfish && !cleanBook && !isForced
         ? ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: isRecapture)
@@ -1001,6 +1017,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
             after,
             move,
             bestMove: bestMove,
+            prevCaptureSq: prevCaptureSq,
             isRecapture: isRecapture,
           )
         : '';
@@ -1365,6 +1382,9 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     int bestCp = 0;
     int playedCp = 0;
     int? secondCp;
+    int? bestMate;
+    int? playedMate;
+    int? secondMate;
     NormalMove? threatMove;
     bool usedSf = false;
 
@@ -1380,10 +1400,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         bestMv = beforeEval.bestMove;
         bestCp = beforeEval.bestCp;
         secondCp = beforeEval.secondCp;
+        bestMate = beforeEval.mate;
+        secondMate = beforeEval.secondMate;
         final sameAsTop = bestMv != null &&
             ChessReviewClassifier.sameMove(beforePos, bestMv, candidate);
         if (sameAsTop) {
           playedCp = bestCp;
+          playedMate = nextPos.isCheckmate ? 0 : (bestMate != null && bestMate > 0 ? (bestMate - 1).clamp(0, 99) : bestMate);
         } else {
           final afterEval = await _searchCoachStockfish(
             uciMoves: uciAfter,
@@ -1392,7 +1415,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
           );
           if (!mounted || seq != _moveSeq) return;
           if (afterEval != null) {
-            playedCp = -afterEval.bestCp;
+            playedCp = nextPos.isCheckmate ? 10000 : -afterEval.bestCp;
+            playedMate = nextPos.isCheckmate ? 0 : (afterEval.mate != null ? -afterEval.mate! : null);
             threatMove = afterEval.bestMove;
           } else {
             playedCp = -_negamax(nextPos, 1, -40000, 40000);
@@ -1417,6 +1441,11 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         _history.last.move.to == candidate.to &&
         _history[_history.length - 2].position.board.occupied.squares.length >
             _history.last.position.board.occupied.squares.length;
+    final prevCaptureSq = (_history.length >= 2 &&
+            _history[_history.length - 2].position.board.occupied.squares.length >
+                _history.last.position.board.occupied.squares.length)
+        ? _history.last.move.to
+        : null;
     final isRecapMove = beforePos.board.pieceAt(candidate.to) != null && prevWasCaptureOnTarget;
     final isEndgameNow = ChessReviewClassifier.isEndgamePosition(beforePos);
     final oppPrevWp = _history.length >= 2
@@ -1435,6 +1464,11 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       bestCp: bestCp,
       playedCp: playedCp,
       secondCp: secondCp,
+      bestMate: bestMate,
+      playedMate: playedMate,
+      secondMate: secondMate,
+      prevCaptureSq: prevCaptureSq,
+      showForcedBadge: _showForcedBadge,
       isBook: isBook,
       isTopMove: sameAsBest,
       usedStockfish: usedSf,
@@ -1458,7 +1492,6 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     if (_interceptBlunders &&
         (quality == _MoveQuality.blunder || (quality == _MoveQuality.mistake && drop >= 210))) {
       _hadOpeningMistake = true;
-      ref.read(soundServiceProvider).play(quality == _MoveQuality.blunder ? Sound.reviewBlunder : Sound.reviewMistake);
       setState(() {
         _pendingBlunder = _PendingBlunder(
           playerMove: candidate,
@@ -1501,19 +1534,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   }) {
     if (isPlayer) {
       ref.read(moveFeedbackServiceProvider).playedMove(SanMove(san, move));
-      final feedbackSound = switch (quality) {
-        _MoveQuality.brilliant => Sound.reviewBrilliant,
-        _MoveQuality.great => Sound.reviewGreat,
-        _MoveQuality.tricky => Sound.reviewGreat,
-        _MoveQuality.best => Sound.reviewBest,
-        _MoveQuality.book => Sound.reviewBook,
-        _MoveQuality.forced => null,
-        _MoveQuality.inaccuracy => Sound.reviewInaccuracy,
-        _MoveQuality.mistake => Sound.reviewMistake,
-        _MoveQuality.miss => Sound.reviewMistake,
-        _MoveQuality.blunder => Sound.reviewBlunder,
-        _ => null,
-      };
+      final feedbackSound = !_feedbackSfxOn
+          ? null
+          : switch (quality) {
+              _MoveQuality.brilliant => Sound.reviewBrilliant,
+              _MoveQuality.tricky => Sound.reviewGreat,
+              _ => null,
+            };
       if (feedbackSound != null) {
         Future<void>.delayed(const Duration(milliseconds: 65), () {
           if (mounted) {
@@ -1730,9 +1757,14 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       return c;
     }
 
+    final brilliant = countQ(_MoveQuality.brilliant);
+    final great = countQ(_MoveQuality.great);
     final best = countQ(_MoveQuality.best);
-    final excellent = countQ(_MoveQuality.excellent) + countQ(_MoveQuality.good);
-    final brilliant = countQ(_MoveQuality.brilliant) + countQ(_MoveQuality.great);
+    final tricky = countQ(_MoveQuality.tricky);
+    final inaccuracy = countQ(_MoveQuality.inaccuracy);
+    final mistake = countQ(_MoveQuality.mistake);
+    final miss = countQ(_MoveQuality.miss);
+    final blunder = countQ(_MoveQuality.blunder);
     final winner = _pos.isCheckmate ? (_pos.turn == Side.white ? Side.black : Side.white) : null;
     final titleText = winner == _playerSide
         ? 'You Beat Coach!'
@@ -1809,9 +1841,20 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  _video2EndCount(_MoveQuality.best, best, 'Best'),
-                  _video2EndCount(_MoveQuality.excellent, excellent, 'Excellent'),
                   _video2EndCount(_MoveQuality.brilliant, brilliant, 'Brilliant'),
+                  _video2EndCount(_MoveQuality.great, great, 'Great'),
+                  _video2EndCount(_MoveQuality.best, best, 'Best'),
+                  _video2EndCount(_MoveQuality.tricky, tricky, 'Tricky'),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _video2EndCount(_MoveQuality.inaccuracy, inaccuracy, 'Inacc.'),
+                  _video2EndCount(_MoveQuality.mistake, mistake, 'Mistake'),
+                  _video2EndCount(_MoveQuality.miss, miss, 'Miss'),
+                  _video2EndCount(_MoveQuality.blunder, blunder, 'Blunder'),
                 ],
               ),
               const SizedBox(height: 18),
@@ -2196,6 +2239,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                 value: _autoVoice,
                 onChanged: (v) async {
                   await StudioStore.setCoachAutoVoice(v);
+                  await VoiceCoach.setEnabled(v);
                   if (!v) VoiceCoach.stop();
                   if (mounted) setState(() => _autoVoice = v);
                   setSheet(() {});
@@ -2217,6 +2261,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                 value: _showEvalBar,
                 onChanged: (v) async {
                   await StudioStore.setCoachShowEvalBar(v);
+                  await StudioStore.setReviewShowEvalBar(v);
                   if (mounted) setState(() => _showEvalBar = v);
                   setSheet(() {});
                 },
@@ -2227,6 +2272,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
                 value: _showLiveReview,
                 onChanged: (v) async {
                   await StudioStore.setCoachShowLiveReview(v);
+                  await StudioStore.setReviewShowMoveBadges(v);
                   if (mounted) setState(() => _showLiveReview = v);
                   setSheet(() {});
                 },

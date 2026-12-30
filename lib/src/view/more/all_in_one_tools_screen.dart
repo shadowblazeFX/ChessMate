@@ -751,6 +751,8 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
             onChanged: (v) async {
               setState(() => _enabled = v);
               await VoiceCoach.setEnabled(v);
+              await StudioStore.setCoachAutoVoice(v);
+              if (!v) VoiceCoach.stop();
             },
           ),
           const Divider(),

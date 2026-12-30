@@ -35,6 +35,7 @@ class StudioStore {
   static const String _kReviewAutoDelayMs = 'studio_review_auto_delay_v1';
   static const String _kReviewThreatArrow = 'studio_review_threat_arrow_v1';
   static const String _kReviewStrictChessCom = 'studio_review_strict_cc_v1';
+  static const String _kReviewShowForcedBadge = 'studio_review_forced_badge_v1';
   static const String _kReviewUseTablebase = 'studio_review_tablebase_v1';
   static const String _kReviewMaxPlies = 'studio_review_max_plies_v1';
 
@@ -453,6 +454,18 @@ class StudioStore {
   static Future<void> setReviewStrictChessCom(bool v) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool(_kReviewStrictChessCom, v);
+  }
+
+  /// Default `false`: matches Chess.com V2 (11 types, single legal moves score as Best).
+  /// When `true`, displays a separate Forced (→) badge.
+  static Future<bool> getReviewShowForcedBadge() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewShowForcedBadge) ?? false;
+  }
+
+  static Future<void> setReviewShowForcedBadge(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewShowForcedBadge, v);
   }
 
   static Future<bool> getReviewUseTablebase() async {
