@@ -153,6 +153,7 @@ Future<void> _loadSound(SoundTheme theme, Sound sound) async {
 
 /// Service to play game sounds.
 class SoundService(final Ref _ref) {
+  SoundTheme? _preloadedReviewTheme;
   /// Initialize the sound service.
   ///
   /// This will load the sounds from assets and make them ready to be played.
@@ -198,6 +199,7 @@ class SoundService(final Ref _ref) {
   Future<void> preloadReviewSounds() async {
     try {
       final theme = _ref.read(generalPreferencesProvider).soundTheme;
+      if (_preloadedReviewTheme == theme) return;
       const reviewSounds = <Sound>{
         Sound.move,
         Sound.capture,
@@ -212,6 +214,7 @@ class SoundService(final Ref _ref) {
         Sound.reviewBlunder,
       };
       await Future.wait(reviewSounds.map((s) => _loadSound(theme, s)));
+      _preloadedReviewTheme = theme;
     } catch (e, st) {
       _logger.warning('Failed to preload review sounds:', e, st);
     }
@@ -239,6 +242,7 @@ class SoundService(final Ref _ref) {
       play(Sound.move);
     }
     await _loadAllSounds(theme, excluded: {Sound.move});
+    _preloadedReviewTheme = theme;
   }
 
   Future<void> release() async {

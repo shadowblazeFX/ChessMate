@@ -15,7 +15,7 @@ import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/drills/opening_roadmap_data.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -299,9 +299,9 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
                 .then((_) => _loadState()),
           ),
           IconButton(
-            tooltip: 'Piece style',
-            icon: const Icon(Icons.extension_outlined),
-            onPressed: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+            tooltip: 'Board Color & Piece Style',
+            icon: const Icon(Icons.palette_outlined),
+            onPressed: () => showBoardStyleQuickSheet(context),
           ),
         ],
         bottom: TabBar(
@@ -1433,9 +1433,9 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
             ),
           ),
           IconButton(
-            tooltip: 'Piece style',
-            icon: const Icon(Icons.extension_outlined),
-            onPressed: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+            tooltip: 'Board Color & Piece Style',
+            icon: const Icon(Icons.palette_outlined),
+            onPressed: () => showBoardStyleQuickSheet(context),
           ),
         ],
       ),

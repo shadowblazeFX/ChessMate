@@ -30,6 +30,13 @@ class StudioStore {
   static const String _kWatchedVideos = 'studio_watched_videos_v1';
   static const String _kCoachSpeakOpponent = 'studio_coach_speak_opp_v1';
   static const String _kCoachLevel = 'studio_coach_level_v1';
+  static const String _kReviewFeedbackSfx = 'studio_review_sfx_v1';
+  static const String _kReviewEvalGraph = 'studio_review_eval_graph_v1';
+  static const String _kReviewAutoDelayMs = 'studio_review_auto_delay_v1';
+  static const String _kReviewThreatArrow = 'studio_review_threat_arrow_v1';
+  static const String _kReviewStrictChessCom = 'studio_review_strict_cc_v1';
+  static const String _kReviewUseTablebase = 'studio_review_tablebase_v1';
+  static const String _kReviewMaxPlies = 'studio_review_max_plies_v1';
 
   static Future<List<String>> getMasteredDrills() async {
     final p = await SharedPreferences.getInstance();
@@ -396,5 +403,104 @@ class StudioStore {
   static Future<void> setExternalUsername(String platform, String username) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('$_kExternalUserPrefix$platform', username.trim());
+  }
+
+  static Future<bool> getReviewFeedbackSfx() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewFeedbackSfx) ?? true;
+  }
+
+  static Future<void> setReviewFeedbackSfx(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewFeedbackSfx, v);
+  }
+
+  static Future<bool> getReviewShowEvalGraph() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewEvalGraph) ?? false;
+  }
+
+  static Future<void> setReviewShowEvalGraph(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewEvalGraph, v);
+  }
+
+  static Future<int> getReviewAutoDelayMs() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getInt(_kReviewAutoDelayMs) ?? 2200).clamp(1000, 5000);
+  }
+
+  static Future<void> setReviewAutoDelayMs(int v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(_kReviewAutoDelayMs, v.clamp(1000, 5000));
+  }
+
+  static Future<bool> getReviewShowThreatArrow() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewThreatArrow) ?? true;
+  }
+
+  static Future<void> setReviewShowThreatArrow(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewThreatArrow, v);
+  }
+
+  static Future<bool> getReviewStrictChessCom() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewStrictChessCom) ?? true;
+  }
+
+  static Future<void> setReviewStrictChessCom(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewStrictChessCom, v);
+  }
+
+  static Future<bool> getReviewUseTablebase() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kReviewUseTablebase) ?? true;
+  }
+
+  static Future<void> setReviewUseTablebase(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kReviewUseTablebase, v);
+  }
+
+  /// `0` = Full Game (no ply limit), otherwise max plies to analyze.
+  static Future<int> getReviewMaxPlies() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getInt(_kReviewMaxPlies) ?? 0;
+  }
+
+  static Future<void> setReviewMaxPlies(int v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(_kReviewMaxPlies, v.clamp(0, 400));
+  }
+
+  /// Unified Blunder Notebook note builder (shared by Game Review & Lichess Analysis).
+  static Map<String, dynamic> buildUnifiedBlunderNote({
+    required String title,
+    required String opening,
+    required String summary,
+    String fen = '',
+    String playedSan = '',
+    String bestSan = '',
+    String principle = '',
+    String moveType = '',
+  }) {
+    final now = DateTime.now();
+    return <String, dynamic>{
+      'id': '${now.microsecondsSinceEpoch}',
+      'title': title,
+      'opening': opening,
+      'summary': summary,
+      'note': summary,
+      'fen': fen,
+      'playedSan': playedSan,
+      'bestSan': bestSan,
+      'principle': principle,
+      'moveType': moveType,
+      'solved': false,
+      'createdAt': now.toIso8601String(),
+    };
   }
 }

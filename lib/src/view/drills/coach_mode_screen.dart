@@ -25,7 +25,8 @@ import 'package:lichess_mobile/src/view/drills/chess_review_board_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/model/analysis/chess_review_classifier.dart';
+import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -198,6 +199,7 @@ class CoachModeScreen extends ConsumerStatefulWidget {
     this.initialSide = Side.white,
     this.focusOpeningTitle,
     this.enableOpeningGuide,
+    this.initialFen,
     super.key,
   });
 
@@ -205,12 +207,14 @@ class CoachModeScreen extends ConsumerStatefulWidget {
   final Side initialSide;
   final String? focusOpeningTitle;
   final bool? enableOpeningGuide;
+  final String? initialFen;
 
   static Route<dynamic> buildRoute({
     List<String> initialMoves = const [],
     Side initialSide = Side.white,
     String? focusOpeningTitle,
     bool? enableOpeningGuide,
+    String? initialFen,
   }) {
     return buildScreenRoute(
       screen: CoachModeScreen(
@@ -218,6 +222,7 @@ class CoachModeScreen extends ConsumerStatefulWidget {
         initialSide: initialSide,
         focusOpeningTitle: focusOpeningTitle,
         enableOpeningGuide: enableOpeningGuide,
+        initialFen: initialFen,
       ),
     );
   }
@@ -284,7 +289,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     super.initState();
     _playerSide = widget.initialSide;
     _orientation = widget.initialSide;
-    _inSetupMode = widget.initialMoves.isEmpty;
+    _inSetupMode = widget.initialMoves.isEmpty && (widget.initialFen == null || widget.initialFen!.trim().isEmpty);
     _setupColor = widget.initialSide == Side.white ? 'white' : 'black';
     _applyInitialMoves();
     if (_inSetupMode) {
@@ -369,7 +374,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       final budget = ref.read(engineBudgetProvider);
       final coachThreads = budget.offlineEvalThreads.clamp(1, 2);
       final req = SearchRequest(
-        initialPosition: Chess.initial,
+        initialPosition: _coachStartPosition,
         moves: IList(uciMoves),
         variant: Variant.standard,
         limit: limit,
@@ -469,8 +474,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     super.dispose();
   }
 
+  Position get _coachStartPosition {
+    final fen = widget.initialFen?.trim();
+    if (fen != null && fen.isNotEmpty) {
+      try {
+        return Position.setupPosition(Rule.chess, Setup.parseFen(fen));
+      } catch (_) {}
+    }
+    return Chess.initial;
+  }
+
   void _applyInitialMoves() {
-    Position p = Chess.initial;
+    Position p = _coachStartPosition;
     for (final raw in widget.initialMoves) {
       final clean = raw.trim();
       if (clean.isEmpty) continue;
@@ -543,7 +558,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       shownPos = entry.position.play(entry.move);
       shownLast = entry.move;
     } else if (_reviewCursor == -1) {
-      shownPos = Chess.initial;
+      shownPos = _coachStartPosition;
       shownLast = null;
     } else {
       shownPos = _pos;
@@ -957,148 +972,52 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required bool usedStockfish,
     int playerElo = 1200,
   }) {
-    final dropCp = math.max(0, bestCp - playedCp);
-    final wpBefore = _winProb(bestCp);
-    final wpAfter = _winProb(playedCp);
-    final wpDrop = math.max(0.0, wpBefore - wpAfter);
-    final secondWp = secondCp != null ? _winProb(secondCp) : null;
-
-    if (isBook && wpDrop < 6.0 && dropCp < 65) return _MoveQuality.book;
-
-    final victim = before.board.pieceAt(move.to);
-    final mover = before.board.pieceAt(move.from);
     final after = before.play(move);
-    final opp = before.turn.opposite;
-    final us = before.turn;
-    final moverVal = mover != null ? _roleValue(mover.role) : 0;
-    final victimVal = victim != null ? _roleValue(victim.role) : 0;
+    final dropCp = math.max(0, bestCp - playedCp);
+    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp);
+    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp);
+    final wpDrop = math.max(0.0, wpBefore - wpAfter);
+    final secondWp = secondCp != null ? ChessReviewClassifier.expectedPointsPct(secondCp) : null;
 
-    // 1. Direct piece/exchange sacrifice (fixed: allows Rook-for-Knight/Bishop & recapture sacs!)
-    bool realMaterialSac = false;
-    if (usedStockfish &&
-        mover != null &&
-        mover.role != Role.pawn &&
-        mover.role != Role.king &&
-        victimVal + 100 < moverVal) {
-      final attackersOnMoved = after.board.attacksTo(move.to, opp).squares;
-      final defendersOnMoved = after.board.attacksTo(move.to, us).squares;
-      int minAtkVal = 99999;
-      for (final asq in attackersOnMoved) {
-        final ap = after.board.pieceAt(asq);
-        if (ap != null) minAtkVal = math.min(minAtkVal, _roleValue(ap.role));
-      }
-      if (attackersOnMoved.isNotEmpty && (defendersOnMoved.isEmpty || minAtkVal + 100 < moverVal)) {
-        realMaterialSac = true;
-      }
-    }
-    // 2. Indirect / pawn-push sacrifice leaving another piece hanging for compensation
-    if (usedStockfish && !realMaterialSac) {
-      for (final sq in after.board.occupied.squares) {
-        if (sq == move.to) continue;
-        final pc = after.board.pieceAt(sq);
-        if (pc == null || pc.color != us || pc.role == Role.pawn || pc.role == Role.king) continue;
-        final pVal = _roleValue(pc.role);
-        if (pVal <= victimVal + 100) continue;
-        final oppNow = after.board.attacksTo(sq, opp).squares;
-        if (oppNow.isEmpty) continue;
-        final defNow = after.board.attacksTo(sq, us).squares;
-        int minAtkNow = 99999;
-        for (final asq in oppNow) {
-          final ap = after.board.pieceAt(asq);
-          if (ap != null) minAtkNow = math.min(minAtkNow, _roleValue(ap.role));
-        }
-        if (defNow.isEmpty || minAtkNow + 100 < pVal) {
-          final wasAtk = before.board.attacksTo(sq, opp).squares.isNotEmpty;
-          final wasDef = before.board.attacksTo(sq, us).squares.isNotEmpty;
-          if (!wasAtk || wasDef || after.isCheck) {
-            realMaterialSac = true;
-            break;
-          }
-        }
-      }
-    }
+    if (isBook && wpDrop < 5.0 && dropCp < 65) return _MoveQuality.book;
 
-    int matDiffBefore = 0;
-    for (final sq in before.board.occupied.squares) {
-      final pc = before.board.pieceAt(sq);
-      if (pc == null) continue;
-      final v = _roleValue(pc.role);
-      matDiffBefore += pc.color == us ? v : -v;
-    }
-
-    final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.8 : 1.4);
-    final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 90);
-    final brilMinGapWp = playerElo < 1400 ? 3.5 : (playerElo < 2000 ? 5.0 : 6.5);
-    final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 13.5);
-    final clearGapCp = secondCp != null && (bestCp - secondCp) >= brilMinGapCp;
-    final clearGapWp = secondWp != null && (wpBefore - secondWp) >= brilMinGapWp;
-    final isMateSac = bestCp >= 9000 &&
-        (isTopMove || wpDrop <= 1.0) &&
-        (matDiffBefore <= 250 || secondCp == null || secondCp < 8000);
-    final equalOrDownSac = matDiffBefore <= 200 &&
-        (isTopMove || wpDrop <= 1.2) &&
-        wpAfter >= 48.0;
-    final notAlreadyWon = (wpBefore < 90.0 && bestCp < 650 && matDiffBefore < 500) ||
-        (secondWp != null && secondWp < 82.0);
-    if (realMaterialSac &&
-        (isTopMove || wpDrop <= brilMaxLoss) &&
-        wpAfter >= 45.0 &&
-        (isMateSac || equalOrDownSac || (notAlreadyWon && (clearGapCp || clearGapWp)))) {
-      return _MoveQuality.brilliant;
-    }
-
-    // Great move (!): rating-scaled unique critical move (including unique forcing mates)
-    if (usedStockfish && (isTopMove || wpDrop <= 0.35) && !after.isCheckmate) {
-      if (bestCp >= 9000) {
-        final uniqueMate = secondCp == null || secondCp < 9000 || (bestCp - secondCp) >= 10;
-        if (uniqueMate && (matDiffBefore <= 200 || (secondCp != null && secondCp < 9000))) {
-          return _MoveQuality.great;
-        }
-      } else if (secondWp != null &&
-          (wpBefore - secondWp) >= greatGap &&
-          notAlreadyWon &&
-          wpAfter >= 46.0) {
-        return _MoveQuality.great;
-      }
-    }
-
-    if (isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate) {
-      return _MoveQuality.best;
-    }
-
-    final movedNow = after.board.pieceAt(move.to);
-    final int threatHits = movedNow == null
-        ? 0
-        : attacks(movedNow, move.to, after.board.occupied).squares.where((sq) {
-            final t = after.board.pieceAt(sq);
-            if (t == null || t.color != opp) return false;
-            final undefended = after.board.attacksTo(sq, opp).squares.isEmpty;
-            return t.role == Role.king ||
-                (t.role != Role.pawn && (undefended || _roleValue(t.role) > _roleValue(movedNow.role)));
-          }).length;
-    final isCapture = victim != null;
-    if (!isBook &&
-        !isTopMove &&
-        !isCapture &&
-        threatHits >= 2 &&
-        wpDrop >= 2.0 &&
-        wpDrop <= 7.5 &&
-        wpAfter >= 32.0 &&
-        wpAfter <= 80.0) {
-      return _MoveQuality.tricky;
-    }
-
-    // Shortening your own forced checkmate (e.g. allowing M1 instead of M2) is an Inaccuracy
-    if (!isTopMove && bestCp <= -9000 && playedCp <= -9000 && playedCp < bestCp) {
-      return _MoveQuality.inaccuracy;
-    }
-
-    // Strict Chess.com Support Expected Points cutoffs (0 / 2 / 5 / 10 / 20%)
-    if (wpDrop <= 2.0) return _MoveQuality.excellent;
-    if (wpDrop <= 5.0) return _MoveQuality.good;
-    if (wpDrop <= 10.0) return _MoveQuality.inaccuracy;
-    if (wpDrop < 20.0) return _MoveQuality.mistake;
-    return _MoveQuality.blunder;
+    final sac = usedStockfish
+        ? ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: false)
+        : const SacrificeResult(isSacrifice: false);
+    final cls = ChessReviewClassifier.classifyMoveV2(
+      loss: wpDrop,
+      isBest: isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate,
+      playedWpAfter: wpAfter,
+      bestWp: wpBefore,
+      secondWp: secondWp,
+      sacrifice: sac.isSacrifice,
+      oppPrevWp: wpBefore,
+      playerElo: playerElo,
+      underpromoBrilliant: ChessReviewClassifier.isBrilliantUnderpromotion(before, move, wpAfter),
+      isBook: false,
+      isForced: false,
+      cpAfter: playedCp,
+      bestCp: bestCp,
+      secondCp: secondCp,
+      isRecapture: false,
+      isCheckmate: after.isCheckmate,
+      matDiffBefore: ChessReviewClassifier.materialDiff(before, before.turn),
+      strictChessCom: true,
+    );
+    return switch (cls) {
+      ChessMoveClass.brilliant => _MoveQuality.brilliant,
+      ChessMoveClass.great => _MoveQuality.great,
+      ChessMoveClass.tricky => _MoveQuality.tricky,
+      ChessMoveClass.book => _MoveQuality.book,
+      ChessMoveClass.best => _MoveQuality.best,
+      ChessMoveClass.forced => _MoveQuality.best,
+      ChessMoveClass.excellent => _MoveQuality.excellent,
+      ChessMoveClass.good => _MoveQuality.good,
+      ChessMoveClass.inaccuracy => _MoveQuality.inaccuracy,
+      ChessMoveClass.mistake => _MoveQuality.mistake,
+      ChessMoveClass.miss => _MoveQuality.mistake,
+      ChessMoveClass.blunder => _MoveQuality.blunder,
+    };
   }
 
   /// Explains WHY a move is good or bad in plain English — WITHOUT spoiling the next moves!
@@ -1398,9 +1317,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         bestCp = beforeEval.bestCp;
         secondCp = beforeEval.secondCp;
         final sameAsTop = bestMv != null &&
-            bestMv.from == candidate.from &&
-            bestMv.to == candidate.to &&
-            bestMv.promotion == candidate.promotion;
+            ChessReviewClassifier.sameMove(beforePos, bestMv, candidate);
         if (sameAsTop) {
           playedCp = bestCp;
         } else {
@@ -1430,9 +1347,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     if (!mounted || seq != _moveSeq) return;
     final drop = math.max(0, bestCp - playedCp);
     final sameAsBest = bestMv != null &&
-        bestMv.from == candidate.from &&
-        bestMv.to == candidate.to &&
-        bestMv.promotion == candidate.promotion;
+        ChessReviewClassifier.sameMove(beforePos, bestMv, candidate);
 
     final quality = _classifyMove(
       before: beforePos,
@@ -2166,8 +2081,9 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         userSide: _playerSide,
         sanMoves: sans,
         platformLabel: 'Coach Match',
-        whiteElo: _playerSide == Side.white ? 1200 : _level.elo,
-        blackElo: _playerSide == Side.black ? 1200 : _level.elo,
+        initialFen: widget.initialFen,
+        whiteElo: _playerSide == Side.white ? null : _level.elo,
+        blackElo: _playerSide == Side.black ? null : _level.elo,
       ),
     );
   }
@@ -2422,7 +2338,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
               title: const Text('Board & Piece Style', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.of(ctx).pop();
-                Navigator.of(context).push(PieceSetScreen.buildRoute());
+                showBoardStyleQuickSheet(context);
               },
             ),
             ListTile(

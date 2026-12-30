@@ -38,6 +38,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
     super.initState();
     _refreshVoiceMeta();
     VoiceCoach.setListeners(
+      owner: 'server_analysis',
       onStart: () {
         if (mounted) {
           setState(() {
@@ -77,7 +78,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
 
   @override
   void dispose() {
-    VoiceCoach.clearListeners();
+    VoiceCoach.clearListeners(owner: 'server_analysis');
     super.dispose();
   }
 
@@ -131,14 +132,14 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
     final whiteName = widget.pgnHeaders.get('White') ?? 'White';
     final blackName = widget.pgnHeaders.get('Black') ?? 'Black';
     final opening = widget.pgnHeaders.get('Opening') ?? 'Reviewed Game';
-    await StudioStore.addBlunderNote(<String, dynamic>{
-      'id': DateTime.now().millisecondsSinceEpoch.toString(),
-      'title': '$whiteName vs $blackName',
-      'opening': opening,
-      'summary':
-          'White: ${w.blunders} blunders, ${w.mistakes} mistakes · Black: ${b.blunders} blunders, ${b.mistakes} mistakes',
-      'solved': false,
-    });
+    await StudioStore.addBlunderNote(
+      StudioStore.buildUnifiedBlunderNote(
+        title: '$whiteName vs $blackName',
+        opening: opening,
+        summary:
+            'White: ${w.blunders} blunders, ${w.mistakes} mistakes · Black: ${b.blunders} blunders, ${b.mistakes} mistakes',
+      ),
+    );
     if (mounted) {
       setState(() => _saved = true);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -260,7 +261,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                   children: [
                     FilterChip(
                       visualDensity: VisualDensity.compact,
-                      label: const Text('Eval Bar', style: TextStyle(fontSize: 11.5)),
+                      label: const Text('Eval Bar (Review/Coach)', style: TextStyle(fontSize: 11.5)),
                       selected: _showEval,
                       onSelected: (v) async {
                         await StudioStore.setReviewShowEvalBar(v);
@@ -270,7 +271,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                     ),
                     FilterChip(
                       visualDensity: VisualDensity.compact,
-                      label: const Text('Move Badges', style: TextStyle(fontSize: 11.5)),
+                      label: const Text('Badges (Review/Coach)', style: TextStyle(fontSize: 11.5)),
                       selected: _showMoveBadges,
                       onSelected: (v) async {
                         await StudioStore.setReviewShowMoveBadges(v);
@@ -295,7 +296,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Move Classification Guide (All 10 Types)',
+                  'Move Classification Guide (11 Chess.com Types)',
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),

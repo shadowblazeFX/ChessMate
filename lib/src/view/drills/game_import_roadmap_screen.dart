@@ -187,7 +187,7 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
   Future<List<_ImportedGame>> _fetchLichessGames(String username) async {
     final uri = Uri.parse(
       'https://lichess.org/api/games/user/${Uri.encodeComponent(username)}'
-      '?max=15&opening=true&moves=true&pgnInJson=false&perfType=bullet,blitz,rapid,classical,correspondence',
+      '?max=30&opening=true&moves=true&pgnInJson=false&perfType=bullet,blitz,rapid,classical,correspondence',
     );
     final res = await http.get(
       uri,
@@ -265,19 +265,22 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
     final archives = (archJson['archives'] as List<dynamic>? ?? []).cast<String>();
     if (archives.isEmpty) return const [];
 
-    final latestUrl = archives.last;
-    final gamesRes = await http.get(
-      Uri.parse(latestUrl),
-      headers: const {'Accept': 'application/json', 'User-Agent': 'ChessMate/1.1.0 (https://github.com/shadowblazeFX/ChessMate)'},
-    ).timeout(const Duration(seconds: 20));
-    if (gamesRes.statusCode != 200) {
-      throw Exception('Chess.com archive HTTP ${gamesRes.statusCode}');
+    final recentArchives = archives.length > 3 ? archives.sublist(archives.length - 3) : archives;
+    final rawGames = <dynamic>[];
+    for (final archUrl in recentArchives.reversed) {
+      final gamesRes = await http.get(
+        Uri.parse(archUrl),
+        headers: const {'Accept': 'application/json', 'User-Agent': 'ChessMate/3.0.0 (https://github.com/shadowblazeFX/ChessMate)'},
+      ).timeout(const Duration(seconds: 20));
+      if (gamesRes.statusCode != 200) continue;
+      final gamesJson = jsonDecode(gamesRes.body) as Map<String, dynamic>;
+      final monthGames = (gamesJson['games'] as List<dynamic>? ?? []).reversed;
+      rawGames.addAll(monthGames);
+      if (rawGames.length >= 45) break;
     }
-    final gamesJson = jsonDecode(gamesRes.body) as Map<String, dynamic>;
-    final rawGames = (gamesJson['games'] as List<dynamic>? ?? []).reversed.toList();
     final out = <_ImportedGame>[];
     for (final raw in rawGames) {
-      if (out.length >= 15) break;
+      if (out.length >= 30) break;
       final m = raw as Map<String, dynamic>;
       if ((m['rules'] as String? ?? 'chess') != 'chess') continue;
       final pgn = m['pgn'] as String? ?? '';
@@ -798,7 +801,7 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
                         ChessReviewBoardScreen.buildRoute(
                           whiteName: g.white,
                           blackName: g.black,
-                          resultLabel: g.result == 'win' ? 'Win' : (g.result == 'loss' ? 'Loss' : 'Draw'),
+                          resultLabel: g.result == 'draw' ? '1/2-1/2' : ((g.result == 'win') == (g.userSide == Side.white) ? '1-0' : '0-1'),
                           openingName: g.eco.isNotEmpty ? '${g.eco} · ${g.openingName}' : g.openingName,
                           userSide: g.userSide,
                           sanMoves: g.sanMoves,
@@ -815,7 +818,7 @@ class _GameImportRoadmapScreenState extends ConsumerState<GameImportRoadmapScree
                       ChessReviewBoardScreen.buildRoute(
                         whiteName: g.white,
                         blackName: g.black,
-                        resultLabel: g.result == 'win' ? 'Win' : (g.result == 'loss' ? 'Loss' : 'Draw'),
+                        resultLabel: g.result == 'draw' ? '1/2-1/2' : ((g.result == 'win') == (g.userSide == Side.white) ? '1-0' : '0-1'),
                         openingName: g.eco.isNotEmpty ? '${g.eco} · ${g.openingName}' : g.openingName,
                         userSide: g.userSide,
                         sanMoves: g.sanMoves,

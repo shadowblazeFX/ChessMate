@@ -95,7 +95,7 @@ class ImportPgnScreen extends StatelessWidget {
     return (m != null && m.isNotEmpty) ? m : fallback;
   }
 
-  static void reviewPgnText(BuildContext context, String text, {Side userSide = Side.white}) {
+  static Future<void> reviewPgnText(BuildContext context, String text, {Side userSide = Side.white}) async {
     final trimmed = text.replaceAll('\uFEFF', '').trim();
     if (trimmed.isEmpty) {
       showSnackBar(context, context.l10n.invalidPgn, type: .error);
@@ -115,8 +115,71 @@ class ImportPgnScreen extends StatelessWidget {
     String? initialFen;
     try {
       final games = PgnGame.parseMultiGameLazy(trimmed);
+      if (games.length > 1) {
+        final picked = await showModalBottomSheet<int>(
+          context: context,
+          showDragHandle: true,
+          builder: (ctx) => SafeArea(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: games.length,
+              itemBuilder: (_, idx) {
+                final h = games[idx].headers;
+                final wn = h['White'] ?? 'White';
+                final bn = h['Black'] ?? 'Black';
+                final rs = h['Result'] ?? '*';
+                return ListTile(
+                  leading: CircleAvatar(child: Text('${idx + 1}')),
+                  title: Text('$wn vs $bn'),
+                  subtitle: Text(rs),
+                  onTap: () => Navigator.of(ctx).pop(idx),
+                );
+              },
+            ),
+          ),
+        );
+        if (picked == null || !context.mounted) return;
+        final selGame = games[picked];
+        final h = selGame.headers;
+        final variantHdr = h['Variant']?.trim() ?? '';
+        if (variantHdr.isNotEmpty && variantHdr.toLowerCase() != 'standard') {
+          showSnackBar(context, 'Warning: "$variantHdr" variant reviewed with standard rules.', type: .info);
+        }
+        final out = <String>[];
+        PgnNode<PgnNodeData> node = selGame.moves;
+        while (node.children.isNotEmpty) {
+          final child = node.children.first;
+          final san = _normalizeSan(child.data.san);
+          if (san.isNotEmpty) out.add(san);
+          node = child;
+        }
+        if (out.isEmpty) {
+          showSnackBar(context, context.l10n.invalidPgn, type: .error);
+          return;
+        }
+        final rawFen = h['FEN']?.trim();
+        Navigator.of(context).pushHidingTabBar(
+          ChessReviewBoardScreen.buildRoute(
+            whiteName: h['White']?.trim().isNotEmpty == true ? h['White']!.trim() : white,
+            blackName: h['Black']?.trim().isNotEmpty == true ? h['Black']!.trim() : black,
+            resultLabel: h['Result']?.trim().isNotEmpty == true ? h['Result']!.trim() : result,
+            openingName: h['Opening']?.trim().isNotEmpty == true ? h['Opening']!.trim() : opening,
+            userSide: userSide,
+            sanMoves: out,
+            platformLabel: 'PGN Import',
+            initialFen: (rawFen != null && rawFen.isNotEmpty && rawFen != Chess.initial.fen) ? rawFen : null,
+            whiteElo: parseElo(h['WhiteElo'] ?? ''),
+            blackElo: parseElo(h['BlackElo'] ?? ''),
+          ),
+        );
+        return;
+      }
       if (games.isNotEmpty) {
         final h = games.first.headers;
+        final variantHdr = h['Variant']?.trim() ?? '';
+        if (variantHdr.isNotEmpty && variantHdr.toLowerCase() != 'standard') {
+          showSnackBar(context, 'Note: "$variantHdr" PGNs use standard rules in Game Review.', type: .info);
+        }
         white = h['White']?.trim().isNotEmpty == true ? h['White']!.trim() : white;
         black = h['Black']?.trim().isNotEmpty == true ? h['Black']!.trim() : black;
         result = h['Result']?.trim().isNotEmpty == true ? h['Result']!.trim() : result;
@@ -156,7 +219,7 @@ class ImportPgnScreen extends StatelessWidget {
     );
   }
 
-  static void handlePgnText(BuildContext context, String text) {
+  static void handlePgnText(BuildContext context, String text, {Side orientation = Side.white}) {
     try {
       final games = PgnGame.parseMultiGameLazy(text);
       if (games.isEmpty) {
@@ -170,7 +233,7 @@ class ImportPgnScreen extends StatelessWidget {
           AnalysisScreen.buildRoute(
             AnalysisOptions.pgn(
               id: const StringId('pgn_import_single_game'),
-              orientation: .white,
+              orientation: orientation,
               pgn: text,
               isComputerAnalysisAllowed: true,
               initialMoveCursor: 1,
@@ -280,7 +343,7 @@ class _BodyState extends ConsumerState<_Body> {
                       if (_ctrl.text.trim().isEmpty) {
                         _pasteFromClipboard(openAnalysis: true);
                       } else {
-                        ImportPgnScreen.handlePgnText(context, _ctrl.text);
+                        ImportPgnScreen.handlePgnText(context, _ctrl.text, orientation: _side);
                       }
                     },
                   ),
@@ -310,7 +373,7 @@ class _BodyState extends ConsumerState<_Body> {
     if (openReview) {
       ImportPgnScreen.reviewPgnText(context, text, userSide: _side);
     } else if (openAnalysis) {
-      ImportPgnScreen.handlePgnText(context, text);
+      ImportPgnScreen.handlePgnText(context, text, orientation: _side);
     }
   }
 

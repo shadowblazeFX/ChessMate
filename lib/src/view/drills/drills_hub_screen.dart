@@ -11,7 +11,7 @@ import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/drills/drills_data.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/board_thumbnail.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
@@ -291,9 +291,9 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Piece style',
-              icon: const Icon(Icons.extension_outlined),
-              onPressed: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+              tooltip: 'Board Color & Piece Style',
+              icon: const Icon(Icons.palette_outlined),
+              onPressed: () => showBoardStyleQuickSheet(context),
             ),
           ],
         ),
@@ -505,9 +505,9 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
         title: const Text('Drills Hub'),
         actions: [
           IconButton(
-            tooltip: 'Choose Piece Set',
-            icon: const Icon(Icons.extension_outlined),
-            onPressed: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+            tooltip: 'Board Color & Piece Style',
+            icon: const Icon(Icons.palette_outlined),
+            onPressed: () => showBoardStyleQuickSheet(context),
           ),
         ],
       ),

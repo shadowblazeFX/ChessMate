@@ -14,7 +14,7 @@ import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/drills/opening_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/explorer/opening_explorer_screen.dart';
 import 'package:lichess_mobile/src/view/practice/practice_screen.dart';
-import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/view/watch/in_app_webview_screen.dart';
 import 'package:lichess_mobile/src/view/watch/video_library_screen.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
@@ -209,7 +209,7 @@ class AllInOneStudioScreen extends StatelessWidget {
             Icons.extension_outlined,
             'Piece Set & Board Style',
             'Choose cburnett, merida, alpha & board theme',
-            () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+            () => showBoardStyleQuickSheet(context),
           ),
         ],
       ),

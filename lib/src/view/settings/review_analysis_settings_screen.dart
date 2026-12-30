@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
+import 'package:lichess_mobile/src/service/weights_service.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/view/settings/engine_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
 import 'package:lichess_mobile/src/view/settings/sound_settings_screen.dart';
@@ -13,9 +15,8 @@ import 'package:lichess_mobile/src/widgets/list.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Unified ChessMate Settings: Coach Personality, Board Color & Pieces,
-/// Stockfish Review Engine, Speed/Depth, MultiPV Lines, Display & Audio.
-/// Returns `true` when popped if the caller wants to re-analyze.
+/// Unified, organized ChessMate settings for Game Review, Coach, Engine & Board Style.
+/// Returns `true` when popped if the caller should re-analyze the game.
 class ReviewAnalysisSettingsScreen extends ConsumerStatefulWidget {
   const ReviewAnalysisSettingsScreen({this.fromReview = false, super.key});
 
@@ -34,27 +35,24 @@ class ReviewAnalysisSettingsScreen extends ConsumerStatefulWidget {
 
 class _ReviewAnalysisSettingsScreenState
     extends ConsumerState<ReviewAnalysisSettingsScreen> {
-  static const List<BoardTheme> _kBoardPresets = [
-    BoardTheme.green,
-    BoardTheme.brown,
-    BoardTheme.blue,
-    BoardTheme.grey,
-    BoardTheme.olive,
-    BoardTheme.purple,
-    BoardTheme.wood,
-    BoardTheme.maple,
-  ];
-
   String _coachId = 'tactical';
   String _engine = 'auto';
   String _depthMode = 'balanced';
   int _fixedDepth = 12;
   int _multiPv = 2;
+  int _maxPlies = 0; // 0 = Full Game
+  bool _strictChessCom = true;
   bool _useBook = true;
+  bool _useTablebase = true;
   bool _showEvalBar = true;
+  bool _showEvalGraph = false;
   bool _showBadges = true;
   bool _showGreenArrow = true;
+  bool _showThreatArrow = true;
+  bool _feedbackSfx = true;
+  int _autoDelayMs = 2200;
   bool _voiceEnabled = true;
+  bool _nnueInstalled = false;
   bool _changed = false;
 
   @override
@@ -69,11 +67,22 @@ class _ReviewAnalysisSettingsScreenState
     final depthMode = await StudioStore.getReviewDepthMode();
     final fixedDepth = await StudioStore.getReviewFixedDepth();
     final multiPv = await StudioStore.getReviewMultiPv();
+    final maxPlies = await StudioStore.getReviewMaxPlies();
+    final strictCc = await StudioStore.getReviewStrictChessCom();
     final useBook = await StudioStore.getReviewUseBook();
+    final useTb = await StudioStore.getReviewUseTablebase();
     final evalBar = await StudioStore.getReviewShowEvalBar();
+    final evalGraph = await StudioStore.getReviewShowEvalGraph();
     final badges = await StudioStore.getReviewShowMoveBadges();
     final arrow = await StudioStore.getReviewShowGreenArrow();
+    final threatArrow = await StudioStore.getReviewShowThreatArrow();
+    final sfx = await StudioStore.getReviewFeedbackSfx();
+    final autoMs = await StudioStore.getReviewAutoDelayMs();
     final voice = await VoiceCoach.isEnabled();
+    bool nnueOk = false;
+    try {
+      nnueOk = await ref.read(stockfishNnueServiceProvider).checkNNUEFile();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _coachId = coachId;
@@ -81,11 +90,19 @@ class _ReviewAnalysisSettingsScreenState
       _depthMode = depthMode;
       _fixedDepth = fixedDepth;
       _multiPv = multiPv;
+      _maxPlies = maxPlies;
+      _strictChessCom = strictCc;
       _useBook = useBook;
+      _useTablebase = useTb;
       _showEvalBar = evalBar;
+      _showEvalGraph = evalGraph;
       _showBadges = badges;
       _showGreenArrow = arrow;
+      _showThreatArrow = threatArrow;
+      _feedbackSfx = sfx;
+      _autoDelayMs = autoMs;
       _voiceEnabled = voice;
+      _nnueInstalled = nnueOk;
     });
   }
 
@@ -98,368 +115,476 @@ class _ReviewAnalysisSettingsScreenState
     final boardPrefs = ref.watch(boardPreferencesProvider);
     final activeTheme = boardPrefs.boardTheme;
 
-    return PopScope(
-      canPop: true,
-      onPopInvokedWithResult: (didPop, _) {},
-      child: PlatformScaffold(
-        appBar: PlatformAppBar(
-          title: const Text('Review, Coach & Board'),
-          actions: [
-            if (widget.fromReview)
-              TextButton.icon(
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Apply'),
-                onPressed: () => Navigator.of(context).pop(_changed || true),
-              ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            ListSection(
-              header: const Text('Coach Personality'),
-              hasLeading: false,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                  child: Row(
-                    children: [
-                      for (final persona in kCoachPersonalities)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () async {
-                                setState(() => _coachId = persona.id);
-                                await StudioStore.setCoachStyle(persona.id);
-                                _markChanged();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                                decoration: BoxDecoration(
+    return PlatformScaffold(
+      appBar: PlatformAppBar(
+        title: const Text('Review, Coach & Board'),
+        actions: [
+          if (widget.fromReview)
+            TextButton.icon(
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Apply'),
+              onPressed: () => Navigator.of(context).pop(_changed),
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          // 1. Coach Personality
+          ListSection(
+            header: const Text('Coach Personality'),
+            hasLeading: false,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: Row(
+                  children: [
+                    for (final persona in kCoachPersonalities)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () async {
+                              setState(() => _coachId = persona.id);
+                              await StudioStore.setCoachStyle(persona.id);
+                              _markChanged();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                              decoration: BoxDecoration(
+                                color: _coachId == persona.id
+                                    ? persona.accentColor.withValues(alpha: 0.16)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
                                   color: _coachId == persona.id
-                                      ? persona.accentColor.withValues(alpha: 0.16)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: _coachId == persona.id
-                                        ? persona.accentColor
-                                        : Colors.grey.withValues(alpha: 0.25),
-                                    width: _coachId == persona.id ? 2 : 1,
+                                      ? persona.accentColor
+                                      : Colors.grey.withValues(alpha: 0.25),
+                                  width: _coachId == persona.id ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CoachAvatarWidget(persona: persona, size: 44),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    persona.name.replaceFirst('Coach ', ''),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                                   ),
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    CoachAvatarWidget(persona: persona, size: 46),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      persona.name.replaceFirst('Coach ', ''),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    Text(
-                                      persona.role.split(' ').first,
-                                      maxLines: 1,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        color: Colors.grey,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  Text(
+                                    persona.role.split(' ').first,
+                                    maxLines: 1,
+                                    style: const TextStyle(fontSize: 10.5, color: Colors.grey),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Board Color & Pieces'),
-              hasLeading: false,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final theme in _kBoardPresets)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () async {
-                            await ref
-                                .read(boardPreferencesProvider.notifier)
-                                .setBoardTheme(theme);
-                          },
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(
-                                    color: activeTheme == theme
-                                        ? const Color(0xFF81B64C)
-                                        : Colors.grey.withValues(alpha: 0.35),
-                                    width: activeTheme == theme ? 2.6 : 1,
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Expanded(child: Container(color: theme.colors.lightSquare)),
-                                          Expanded(child: Container(color: theme.colors.darkSquare)),
-                                        ],
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Expanded(child: Container(color: theme.colors.darkSquare)),
-                                          Expanded(child: Container(color: theme.colors.lightSquare)),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                theme.label,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: activeTheme == theme
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.grid_view_rounded),
-                  title: const Text('All Board Themes'),
-                  trailing: Text(
-                    activeTheme.label,
-                    style: const TextStyle(fontSize: 12.5, color: Colors.grey),
-                  ),
-                  onTap: () => Navigator.of(context).push(BoardChoiceScreen.buildRoute()),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.extension_outlined),
-                  title: const Text('Piece Style'),
-                  trailing: Text(
-                    boardPrefs.pieceSet.label,
-                    style: const TextStyle(fontSize: 12.5, color: Colors.grey),
-                  ),
-                  onTap: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
-                ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Stockfish Review Engine & Depth'),
-              hasLeading: false,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _engineChip('auto', 'Auto (Best)'),
-                          _engineChip('sf_latest', 'Stockfish Latest'),
-                          _engineChip('sf_light', 'Stockfish Light'),
-                          _engineChip('fast_local', 'Fast Local'),
-                        ],
                       ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Analysis Speed & Accuracy',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _depthChip('fast', 'Fast (~260ms)'),
-                          _depthChip('balanced', 'Balanced (~550ms)'),
-                          _depthChip('deep', 'Deep (Depth 16)'),
-                          _depthChip('ultra', 'Ultra (Depth 18)'),
-                          _depthChip('depth', 'Fixed Depth'),
-                        ],
-                      ),
-                      if (_depthMode == 'depth') ...[
-                        const SizedBox(height: 12),
-                        Row(
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // 2. Board Color & Pieces
+          ListSection(
+            header: const Text('Board Color & Pieces'),
+            hasLeading: false,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final theme in kQuickBoardThemes)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () async {
+                          await ref.read(boardPreferencesProvider.notifier).setBoardTheme(theme);
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('Target Depth', style: TextStyle(fontWeight: FontWeight.w600)),
-                            const Spacer(),
+                            Container(
+                              width: 46,
+                              height: 46,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: activeTheme == theme
+                                      ? const Color(0xFF81B64C)
+                                      : Colors.grey.withValues(alpha: 0.35),
+                                  width: activeTheme == theme ? 2.6 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: Container(color: theme.colors.lightSquare)),
+                                        Expanded(child: Container(color: theme.colors.darkSquare)),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: Container(color: theme.colors.darkSquare)),
+                                        Expanded(child: Container(color: theme.colors.lightSquare)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 3),
                             Text(
-                              'Depth $_fixedDepth',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF81B64C),
+                              theme.label,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: activeTheme == theme ? FontWeight.w800 : FontWeight.w500,
                               ),
                             ),
                           ],
                         ),
-                        Slider(
-                          value: _fixedDepth.toDouble(),
-                          min: 8,
-                          max: 18,
-                          divisions: 10,
-                          label: 'Depth $_fixedDepth',
-                          onChanged: (v) async {
-                            final d = v.round();
-                            setState(() => _fixedDepth = d);
-                            await StudioStore.setReviewFixedDepth(d);
-                            _markChanged();
-                          },
+                      ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.grid_view_rounded),
+                title: const Text('All 26 Board Colors'),
+                trailing: Text(
+                  activeTheme.label,
+                  style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+                onTap: () => Navigator.of(context).push(BoardChoiceScreen.buildRoute()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.extension_outlined),
+                title: const Text('Piece Style'),
+                trailing: Text(
+                  boardPrefs.pieceSet.label,
+                  style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+                onTap: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.dark_mode_outlined),
+                title: const Text('Dim board in dark mode'),
+                value: boardPrefs.dimInDarkMode,
+                onChanged: (_) => ref.read(boardPreferencesProvider.notifier).toggleDimInDarkMode(),
+              ),
+            ],
+          ),
+
+          // 3. Engine, Depth & MultiPV
+          ListSection(
+            header: const Text('Engine & Accuracy'),
+            hasLeading: false,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          _nnueInstalled ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                          size: 16,
+                          color: _nnueInstalled ? const Color(0xFF81B64C) : const Color(0xFFE6A23C),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _nnueInstalled
+                                ? 'Full Stockfish NNUE installed & ready'
+                                : 'Full NNUE not downloaded yet (uses bundled Light engine)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: _nnueInstalled ? const Color(0xFF81B64C) : const Color(0xFFE6A23C),
+                            ),
+                          ),
                         ),
                       ],
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Candidate Lines (MultiPV)',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 8),
-                      SegmentedButton<int>(
-                        segments: const [
-                          ButtonSegment(value: 1, label: Text('1 Line')),
-                          ButtonSegment(value: 2, label: Text('2 Lines')),
-                          ButtonSegment(value: 3, label: Text('3 Lines')),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _engineChip('auto', 'Auto (Best)'),
+                        _engineChip('sf_latest', 'Stockfish Latest'),
+                        _engineChip('sf_light', 'Stockfish Light'),
+                        _engineChip('fast_local', 'Fast Local'),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Analysis Speed & Target Depth',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _depthChip('fast', 'Fast (~260ms)'),
+                        _depthChip('balanced', 'Balanced (~550ms)'),
+                        _depthChip('deep', 'Deep (D16)'),
+                        _depthChip('ultra', 'Ultra (D18)'),
+                        _depthChip('depth', 'Fixed Depth'),
+                      ],
+                    ),
+                    if (_depthMode == 'depth') ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          const Text('Target Depth', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const Spacer(),
+                          Text(
+                            'Depth $_fixedDepth',
+                            style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF81B64C)),
+                          ),
                         ],
-                        selected: {_multiPv},
-                        onSelectionChanged: (s) async {
-                          final v = s.first;
-                          setState(() => _multiPv = v);
-                          await StudioStore.setReviewMultiPv(v);
+                      ),
+                      Slider(
+                        value: _fixedDepth.toDouble(),
+                        min: 8,
+                        max: 18,
+                        divisions: 10,
+                        label: 'Depth $_fixedDepth',
+                        onChanged: (v) async {
+                          final d = v.round();
+                          setState(() => _fixedDepth = d);
+                          await StudioStore.setReviewFixedDepth(d);
                           _markChanged();
                         },
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _multiPv == 1
-                            ? 'Brilliant & Great need 2+ lines — Game Review automatically upgrades key moves to 2 lines so nothing is missed.'
-                            : '2+ lines power Chess.com-style Brilliant / Great Move accuracy and comparison arrows.',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: _multiPv == 1 ? const Color(0xFFE6A23C) : Colors.grey,
-                        ),
-                      ),
                     ],
-                  ),
-                ),
-              ],
-            ),
-            ListSection(
-              header: const Text('Review Display & Audio'),
-              hasLeading: true,
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.menu_book_rounded),
-                  title: const Text('Use Opening Book'),
-                  value: _useBook,
-                  onChanged: (v) async {
-                    setState(() => _useBook = v);
-                    await StudioStore.setReviewUseBook(v);
-                    _markChanged();
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.vertical_align_center_rounded),
-                  title: const Text('Show Evaluation Bar'),
-                  value: _showEvalBar,
-                  onChanged: (v) async {
-                    setState(() => _showEvalBar = v);
-                    await StudioStore.setReviewShowEvalBar(v);
-                    _markChanged();
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.verified_outlined),
-                  title: const Text('Show Move Badges'),
-                  value: _showBadges,
-                  onChanged: (v) async {
-                    setState(() => _showBadges = v);
-                    await StudioStore.setReviewShowMoveBadges(v);
-                    _markChanged();
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.assistant_direction_rounded),
-                  title: const Text('Show Best Move Arrow'),
-                  value: _showGreenArrow,
-                  onChanged: (v) async {
-                    setState(() => _showGreenArrow = v);
-                    await StudioStore.setReviewShowGreenArrow(v);
-                    _markChanged();
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.volume_up_rounded),
-                  title: const Text('Auto-Speak Coach Explanations'),
-                  value: _voiceEnabled,
-                  onChanged: (v) async {
-                    setState(() => _voiceEnabled = v);
-                    await VoiceCoach.setEnabled(v);
-                    _markChanged();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.record_voice_over_outlined),
-                  title: const Text('Voice Coach Studio'),
-                  onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.memory_outlined),
-                  title: const Text('Download Latest NNUE Engine'),
-                  onTap: () => Navigator.of(context).push(EngineSettingsScreen.buildRoute()),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.music_note_outlined),
-                  title: const Text('Sound & Move Volume'),
-                  onTap: () => Navigator.of(context).push(SoundSettingsScreen.buildRoute()),
-                ),
-              ],
-            ),
-            if (widget.fromReview)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF81B64C),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Re-Analyze Game Now', style: TextStyle(fontWeight: FontWeight.w800)),
-                  onPressed: () => Navigator.of(context).pop(true),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Candidate Lines (MultiPV)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 1, label: Text('1 Line')),
+                        ButtonSegment(value: 2, label: Text('2 Lines')),
+                        ButtonSegment(value: 3, label: Text('3 Lines')),
+                      ],
+                      selected: {_multiPv},
+                      onSelectionChanged: (s) async {
+                        setState(() => _multiPv = s.first);
+                        await StudioStore.setReviewMultiPv(s.first);
+                        _markChanged();
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Max Game Length',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 0, label: Text('Full Game')),
+                        ButtonSegment(value: 120, label: Text('120 plies')),
+                        ButtonSegment(value: 90, label: Text('90 plies')),
+                      ],
+                      selected: {const [0, 120, 90].contains(_maxPlies) ? _maxPlies : 0},
+                      onSelectionChanged: (s) async {
+                        setState(() => _maxPlies = s.first);
+                        await StudioStore.setReviewMaxPlies(s.first);
+                        _markChanged();
+                      },
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
+              ListTile(
+                leading: const Icon(Icons.memory_outlined),
+                title: const Text('Download / Manage Full NNUE'),
+                onTap: () => Navigator.of(context)
+                    .push(EngineSettingsScreen.buildRoute())
+                    .then((_) => _load()),
+              ),
+            ],
+          ),
+
+          // 4. Classification & Analysis Rules
+          ListSection(
+            header: const Text('Classification & Online Tools'),
+            hasLeading: true,
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.verified_rounded),
+                title: const Text('Strict Chess.com (11 Move Types)'),
+                subtitle: const Text('Disables non-standard Tricky badge so Inaccuracy matches Chess.com'),
+                value: _strictChessCom,
+                onChanged: (v) async {
+                  setState(() => _strictChessCom = v);
+                  await StudioStore.setReviewStrictChessCom(v);
+                  _markChanged();
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.menu_book_rounded),
+                title: const Text('Use Opening Book'),
+                value: _useBook,
+                onChanged: (v) async {
+                  setState(() => _useBook = v);
+                  await StudioStore.setReviewUseBook(v);
+                  _markChanged();
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.table_chart_outlined),
+                title: const Text('7-Piece Syzygy Tablebase'),
+                subtitle: const Text('Exact Win/Draw/Loss & DTM in endgames (uses Lichess API)'),
+                value: _useTablebase,
+                onChanged: (v) async {
+                  setState(() => _useTablebase = v);
+                  await StudioStore.setReviewUseTablebase(v);
+                  _markChanged();
+                },
+              ),
+            ],
+          ),
+
+          // 5. Display, Arrows & Playback
+          ListSection(
+            header: const Text('Display, Arrows & Audio'),
+            hasLeading: true,
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.vertical_align_center_rounded),
+                title: const Text('Show Evaluation Bar'),
+                value: _showEvalBar,
+                onChanged: (v) async {
+                  setState(() => _showEvalBar = v);
+                  await StudioStore.setReviewShowEvalBar(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.show_chart_rounded),
+                title: const Text('Show Inline Eval Graph'),
+                value: _showEvalGraph,
+                onChanged: (v) async {
+                  setState(() => _showEvalGraph = v);
+                  await StudioStore.setReviewShowEvalGraph(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.verified_outlined),
+                title: const Text('Show Move Badges'),
+                value: _showBadges,
+                onChanged: (v) async {
+                  setState(() => _showBadges = v);
+                  await StudioStore.setReviewShowMoveBadges(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.assistant_direction_rounded),
+                title: const Text('Show Best Move Arrow (Green)'),
+                value: _showGreenArrow,
+                onChanged: (v) async {
+                  setState(() => _showGreenArrow = v);
+                  await StudioStore.setReviewShowGreenArrow(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.warning_amber_rounded),
+                title: const Text('Show Threat Arrow (Red/Orange)'),
+                value: _showThreatArrow,
+                onChanged: (v) async {
+                  setState(() => _showThreatArrow = v);
+                  await StudioStore.setReviewShowThreatArrow(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.music_note_rounded),
+                title: const Text('Review Feedback Sound Effects'),
+                value: _feedbackSfx,
+                onChanged: (v) async {
+                  setState(() => _feedbackSfx = v);
+                  await StudioStore.setReviewFeedbackSfx(v);
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.volume_up_rounded),
+                title: const Text('Auto-Speak Coach Explanations'),
+                value: _voiceEnabled,
+                onChanged: (v) async {
+                  setState(() => _voiceEnabled = v);
+                  await VoiceCoach.setEnabled(v);
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Auto-Play Speed',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 3200, label: Text('Slow')),
+                        ButtonSegment(value: 2200, label: Text('Normal')),
+                        ButtonSegment(value: 1300, label: Text('Fast')),
+                      ],
+                      selected: {const [3200, 2200, 1300].contains(_autoDelayMs) ? _autoDelayMs : 2200},
+                      onSelectionChanged: (s) async {
+                        setState(() => _autoDelayMs = s.first);
+                        await StudioStore.setReviewAutoDelayMs(s.first);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.record_voice_over_outlined),
+                title: const Text('Voice Coach Studio'),
+                onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.volume_up_outlined),
+                title: const Text('Sound Theme & Volume'),
+                onTap: () => Navigator.of(context).push(SoundSettingsScreen.buildRoute()),
+              ),
+            ],
+          ),
+
+          if (widget.fromReview)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF81B64C),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Re-Analyze Game Now', style: TextStyle(fontWeight: FontWeight.w800)),
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+            ),
+        ],
       ),
     );
   }

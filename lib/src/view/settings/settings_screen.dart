@@ -7,6 +7,7 @@ import 'package:lichess_mobile/src/db/database.dart';
 import 'package:lichess_mobile/src/model/account/account_repository.dart';
 import 'package:lichess_mobile/src/model/auth/auth_controller.dart';
 import 'package:lichess_mobile/src/model/common/preloaded_data.dart';
+import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
 import 'package:lichess_mobile/src/model/settings/general_preferences.dart';
 import 'package:lichess_mobile/src/model/user/user.dart';
 import 'package:lichess_mobile/src/network/connectivity.dart';
@@ -15,17 +16,19 @@ import 'package:lichess_mobile/src/styles/styles.dart';
 import 'package:lichess_mobile/src/utils/l10n.dart';
 import 'package:lichess_mobile/src/utils/l10n_context.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
-import 'package:lichess_mobile/src/view/home/home_tab_screen.dart';
-import 'package:lichess_mobile/src/view/settings/account_preferences_screen.dart';
-import 'package:lichess_mobile/src/view/settings/app_log_settings_screen.dart';
-import 'package:lichess_mobile/src/view/settings/board_settings_screen.dart';
-import 'package:lichess_mobile/src/view/settings/broadcast_settings_screen.dart';
 import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
+import 'package:lichess_mobile/src/view/home/home_tab_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:lichess_mobile/src/view/more/import_pgn_screen.dart';
+import 'package:lichess_mobile/src/view/settings/account_preferences_screen.dart';
+import 'package:lichess_mobile/src/view/settings/app_log_settings_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
+import 'package:lichess_mobile/src/view/settings/board_settings_screen.dart';
+import 'package:lichess_mobile/src/view/settings/broadcast_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/engine_settings_screen.dart';
-import 'package:lichess_mobile/src/view/settings/review_analysis_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/http_log_screen.dart';
+import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_analysis_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/sound_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/theme_settings_screen.dart';
 import 'package:lichess_mobile/src/widgets/adaptive_action_sheet.dart';
@@ -40,7 +43,9 @@ import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class const SettingsScreen({super.key}) extends ConsumerWidget {
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
   static Route<dynamic> buildRoute() {
     return buildScreenRoute(screen: const SettingsScreen());
   }
@@ -49,70 +54,134 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isOnline = ref.watch(isDeviceOnlineProvider);
     final generalPrefs = ref.watch(generalPreferencesProvider);
+    final boardPrefs = ref.watch(boardPreferencesProvider);
     final packageInfo = ref.read(preloadedDataProvider).requireValue.packageInfo;
     final authUser = ref.watch(authControllerProvider);
     final account = ref.watch(accountProvider);
     final signOutState = ref.watch(signOutMutation);
     final dbSize = ref.watch(getDbSizeInBytesProvider);
+    final chevron = Theme.of(context).platform == TargetPlatform.iOS
+        ? const CupertinoListTileChevron()
+        : null;
 
     return PlatformScaffold(
       appBar: PlatformAppBar(title: Text(context.l10n.settingsSettings), largeTitle: true),
       body: ListView(
         children: [
+          // 1. Game Review, Engine & Coach
           ListSection(
-            header: const Text('ChessMate Review, Coach & Board'),
+            header: const Text('Game Review & Coach'),
             hasLeading: true,
             children: [
               ListTile(
                 leading: const Icon(Icons.tune_rounded, color: Color(0xFF81B64C)),
-                title: const Text('Review, Coach & Board Settings'),
-                subtitle: const Text('Coach Avatars, Board Colors, Stockfish Depth, MultiPV & Voice'),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(ReviewAnalysisSettingsScreen.buildRoute());
-                },
+                title: const Text('Review, Analysis & Coach Settings'),
+                subtitle: const Text('Stockfish depth, MultiPV, strict Chess.com rules, arrows & display'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(ReviewAnalysisSettingsScreen.buildRoute()),
               ),
+              ListTile(
+                leading: const Icon(Icons.memory_outlined),
+                title: const Text('Stockfish NNUE Engine'),
+                subtitle: const Text('Download or manage full neural network weights'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(EngineSettingsScreen.buildRoute()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.record_voice_over_outlined),
+                title: const Text('Voice Coach Studio'),
+                subtitle: const Text('Kokoro neural voice, speed, pitch & coach style'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
+              ),
+            ],
+          ),
+
+          // 2. Board & Appearance (clear direct Board Color + Piece Set!)
+          ListSection(
+            header: const Text('Board & Appearance'),
+            hasLeading: true,
+            children: [
+              ListTile(
+                leading: _MiniBoardSwatch(theme: boardPrefs.boardTheme),
+                title: const Text('Board Color & Theme'),
+                subtitle: Text('Current: ${boardPrefs.boardTheme.label} (26 styles)'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(BoardChoiceScreen.buildRoute()),
+              ),
+              SettingsListTile(
+                icon: const Icon(LichessIcons.chess_pawn),
+                settingsLabel: Text(context.l10n.pieceSet),
+                settingsValue: boardPrefs.pieceSet.label,
+                onTap: () => Navigator.of(context).push(PieceSetScreen.buildRoute()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: Text(context.l10n.mobileTheme),
+                subtitle: const Text('App background, brightness, contrast & shape colors'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(ThemeSettingsScreen.buildRoute()),
+              ),
+              ListTile(
+                leading: const Icon(Symbols.chess_pawn),
+                title: Text(context.l10n.mobileBoardSettings, overflow: TextOverflow.ellipsis),
+                subtitle: const Text('Coordinates, animations, castling & piece drag behavior'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(BoardSettingsScreen.buildRoute()),
+              ),
+            ],
+          ),
+
+          // 3. Games & Imports
+          ListSection(
+            header: const Text('Games & Training'),
+            hasLeading: true,
+            children: [
               ListTile(
                 leading: const Icon(Icons.upload_file_outlined),
                 title: const Text('Import & Review PGN'),
-                subtitle: const Text('Paste or open a .pgn file to review'),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(ImportPgnScreen.buildRoute());
-                },
+                subtitle: const Text('Paste text or open a .pgn file (multi-game supported)'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(ImportPgnScreen.buildRoute()),
               ),
               ListTile(
                 leading: const Icon(Icons.cloud_download_outlined),
                 title: const Text('Online Matches & Review'),
-                subtitle: const Text('Lichess.org & Chess.com games'),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(GameImportRoadmapScreen.buildRoute());
-                },
+                subtitle: const Text('Import recent Lichess.org & Chess.com games'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(GameImportRoadmapScreen.buildRoute()),
               ),
               ListTile(
                 leading: const Icon(Icons.auto_awesome_outlined),
                 title: const Text('ChessMate Studio Hub'),
-                subtitle: const Text('Coach, Openings, Drills, Videos & Style'),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(AllInOneStudioScreen.buildRoute());
-                },
+                subtitle: const Text('Coach, Openings, Drills, Videos & Notebook'),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(AllInOneStudioScreen.buildRoute()),
               ),
             ],
           ),
-          if (authUser != null)
-            ListSection(
-              hasLeading: true,
-              children: [
+
+          // 4. Audio & Feedback
+          ListSection(
+            header: const Text('Audio & Feedback'),
+            hasLeading: true,
+            children: [
+              SettingsListTile(
+                icon: const Icon(Icons.music_note_outlined),
+                settingsLabel: Text(context.l10n.sound),
+                settingsValue:
+                    '${soundThemeL10n(context, generalPrefs.soundTheme)} (${volumeLabel(generalPrefs.masterVolume)})',
+                onTap: () => Navigator.of(context).push(SoundSettingsScreen.buildRoute()),
+              ),
+            ],
+          ),
+
+          // 5. Account & App Preferences
+          ListSection(
+            header: const Text('General & Account'),
+            hasLeading: true,
+            children: [
+              if (authUser != null)
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                   leading: switch (account) {
@@ -122,71 +191,25 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                     ),
                     _ => const Icon(Icons.manage_accounts_outlined),
                   },
-                  trailing: Theme.of(context).platform == TargetPlatform.iOS
-                      ? const CupertinoListTileChevron()
-                      : null,
+                  trailing: chevron,
                   title: Text(context.l10n.mobileAccountPreferences),
                   enabled: isOnline,
-                  onTap: () {
-                    Navigator.of(context).push(AccountPreferencesScreen.buildRoute());
-                  },
+                  onTap: () => Navigator.of(context).push(AccountPreferencesScreen.buildRoute()),
                 ),
-              ],
-            ),
-          ListSection(
-            hasLeading: true,
-            children: [
-              SettingsListTile(
-                icon: const Icon(Icons.music_note_outlined),
-                settingsLabel: Text(context.l10n.sound),
-                settingsValue:
-                    '${soundThemeL10n(context, generalPrefs.soundTheme)} (${volumeLabel(generalPrefs.masterVolume)})',
-                onTap: () {
-                  Navigator.of(context).push(SoundSettingsScreen.buildRoute());
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.palette_outlined),
-                title: Text(context.l10n.mobileTheme),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(ThemeSettingsScreen.buildRoute());
-                },
-              ),
               ListTile(
                 leading: const Icon(Icons.app_registration),
                 title: Text(context.l10n.mobileSettingsHomeWidgets),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
+                trailing: chevron,
                 onTap: () {
-                  Navigator.of(
-                    context,
-                    rootNavigator: true,
-                  ).push(HomeTabScreen.buildRoute(editModeEnabled: true));
-                },
-              ),
-              ListTile(
-                leading: const Icon(Symbols.chess_pawn),
-                title: Text(context.l10n.mobileBoardSettings, overflow: TextOverflow.ellipsis),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(BoardSettingsScreen.buildRoute());
+                  Navigator.of(context, rootNavigator: true)
+                      .push(HomeTabScreen.buildRoute(editModeEnabled: true));
                 },
               ),
               ListTile(
                 leading: const Icon(LichessIcons.radio_tower_lichess),
-                title: Text(context.l10n.broadcastBroadcasts, overflow: .ellipsis),
-                trailing: Theme.of(context).platform == .iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(BroadcastSettingsScreen.buildRoute());
-                },
+                title: Text(context.l10n.broadcastBroadcasts, overflow: TextOverflow.ellipsis),
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(BroadcastSettingsScreen.buildRoute()),
               ),
               SettingsListTile(
                 icon: const Icon(Icons.language_outlined),
@@ -211,7 +234,10 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
               ),
             ],
           ),
+
+          // 6. Network & Diagnostics
           ListSection(
+            header: const Text('Network & Storage'),
             hasLeading: true,
             footer: Padding(
               padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 8.0),
@@ -228,8 +254,8 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                 icon: const Icon(Icons.lan_outlined),
                 settingsLabel: Text(context.l10n.preferencesNetwork),
                 settingsValue: switch (generalPrefs.socketRouting) {
-                  .direct => context.l10n.preferencesUseDirectRouting,
-                  .cdn => context.l10n.preferencesUseCdnRouting,
+                  SocketRouting.direct => context.l10n.preferencesUseDirectRouting,
+                  SocketRouting.cdn => context.l10n.preferencesUseCdnRouting,
                 },
                 onTap: () {
                   showChoicePicker<SocketRouting>(
@@ -238,19 +264,14 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                     choices: SocketRouting.values,
                     selectedItem: generalPrefs.socketRouting,
                     labelBuilder: (routing) => Text(switch (routing) {
-                      .direct => context.l10n.preferencesUseDirectRouting,
-                      .cdn => context.l10n.preferencesUseCdnRouting,
+                      SocketRouting.direct => context.l10n.preferencesUseDirectRouting,
+                      SocketRouting.cdn => context.l10n.preferencesUseCdnRouting,
                     }),
                     onSelectedItemChanged: (routing) =>
                         ref.read(generalPreferencesProvider.notifier).setSocketRouting(routing),
                   );
                 },
               ),
-            ],
-          ),
-          ListSection(
-            hasLeading: true,
-            children: [
               ListTile(
                 leading: const Icon(Icons.storage_outlined),
                 title: Text(context.l10n.mobileLocalDatabaseSize),
@@ -260,19 +281,13 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                 leading: const Icon(Icons.http),
                 title: Text(context.l10n.mobileHttpLogs),
                 onTap: () => Navigator.push(context, HttpLogScreen.buildRoute()),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
+                trailing: chevron,
               ),
               ListTile(
                 leading: const Icon(Icons.bug_report),
                 title: Text(context.l10n.mobileAppLogs),
-                trailing: Theme.of(context).platform == TargetPlatform.iOS
-                    ? const CupertinoListTileChevron()
-                    : null,
-                onTap: () {
-                  Navigator.of(context).push(AppLogSettingsScreen.buildRoute());
-                },
+                trailing: chevron,
+                onTap: () => Navigator.of(context).push(AppLogSettingsScreen.buildRoute()),
               ),
               ListTile(
                 leading: const Icon(Icons.star_outline),
@@ -298,6 +313,7 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
               ),
             ],
           ),
+
           if (authUser != null)
             ListSection(
               hasLeading: true,
@@ -317,9 +333,10 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
                 },
               ],
             ),
+
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('v${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('v${packageInfo.version} · ChessMate v3.0', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),
@@ -369,6 +386,43 @@ class const SettingsScreen({super.key}) extends ConsumerWidget {
   }
 
   String _getSizeString(int? bytes) => '${_bytesToMB(bytes ?? 0).toStringAsFixed(2)}MB';
-
   double _bytesToMB(int bytes) => bytes * 0.000001;
+}
+
+class _MiniBoardSwatch extends StatelessWidget {
+  const _MiniBoardSwatch({required this.theme});
+  final BoardTheme theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 24,
+      height: 24,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: Container(color: theme.colors.lightSquare)),
+                Expanded(child: Container(color: theme.colors.darkSquare)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: Container(color: theme.colors.darkSquare)),
+                Expanded(child: Container(color: theme.colors.lightSquare)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
