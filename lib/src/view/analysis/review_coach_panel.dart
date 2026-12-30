@@ -4,6 +4,7 @@ import 'package:lichess_mobile/src/model/game/player.dart';
 import 'package:lichess_mobile/src/utils/studio_store.dart';
 import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
+import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -304,19 +305,26 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                   runSpacing: 6,
                   children: MoveClassification.values.map((c) {
                     return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                       decoration: BoxDecoration(
-                        color: c.color.withValues(alpha: 0.16),
+                        color: c.color.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: c.color.withValues(alpha: 0.45)),
+                        border: Border.all(color: c.color.withValues(alpha: 0.42)),
                       ),
-                      child: Text(
-                        '${c.glyph} ${c.label}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: c.color,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FlatReviewBadge(kind: _badgeKindFor(c), size: 15),
+                          const SizedBox(width: 5),
+                          Text(
+                            c.label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: c.color,
+                            ),
+                          ),
+                        ],
                       ),
                     );
                   }).toList(),
@@ -333,6 +341,21 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
     );
   }
 }
+
+ReviewBadgeKind _badgeKindFor(MoveClassification c) => switch (c) {
+      MoveClassification.brilliant => ReviewBadgeKind.brilliant,
+      MoveClassification.great => ReviewBadgeKind.great,
+      MoveClassification.best => ReviewBadgeKind.best,
+      MoveClassification.excellent => ReviewBadgeKind.excellent,
+      MoveClassification.good => ReviewBadgeKind.good,
+      MoveClassification.book => ReviewBadgeKind.book,
+      MoveClassification.forced => ReviewBadgeKind.forced,
+      MoveClassification.tricky => ReviewBadgeKind.tricky,
+      MoveClassification.inaccuracy => ReviewBadgeKind.inaccuracy,
+      MoveClassification.mistake => ReviewBadgeKind.mistake,
+      MoveClassification.miss => ReviewBadgeKind.miss,
+      MoveClassification.blunder => ReviewBadgeKind.blunder,
+    };
 
 class _ErrorRow extends StatelessWidget {
   const _ErrorRow(this.label, this.whiteCount, this.blackCount, this.color);

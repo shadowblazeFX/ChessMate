@@ -431,8 +431,8 @@ class _ReviewAnalysisSettingsScreenState
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.verified_rounded),
-                title: const Text('Strict Chess.com (11 Move Types)'),
-                subtitle: const Text('Disables non-standard Tricky badge so Inaccuracy matches Chess.com'),
+                title: const Text('Hide Tricky (!?) Badge'),
+                subtitle: const Text('Classic 11-badge mode (turn off to include Chess.com Tricky !? moves)'),
                 value: _strictChessCom,
                 onChanged: (v) async {
                   setState(() => _strictChessCom = v);

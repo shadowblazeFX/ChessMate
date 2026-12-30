@@ -11,8 +11,8 @@ enum ChessMoveClass {
   brilliant('Brilliant', '!!'),
   great('Great', '!'),
   best('Best', '★'),
-  excellent('Excellent', '++'),
-  good('Good', '+'),
+  excellent('Excellent', '👍'),
+  good('Good', '✓'),
   book('Book', 'B'),
   forced('Forced', '→'),
   inaccuracy('Inaccuracy', '?!'),
@@ -120,10 +120,16 @@ class ChessReviewClassifier {
     return '*';
   }
 
-  /// Objective uniform Expected Points (0..100%) using Lichess/Chess.com-aligned
-  /// sigmoid slope (`k = 0.00368208`), with real **mate-distance differentiation**
-  /// so delaying mate (e.g. M1 -> M10) loses Expected Points instead of scoring 100%!
-  static double expectedPointsPct(int cp, {int? mate, int elo = 1800}) {
+  /// Expected Points (0..100%) anchored on Lichess/Chess.com logistic slope
+  /// (`k = 0.00368208` at 1600 Elo), with gentle rating-aware slope adjustment,
+  /// mild endgame draw-sensitivity, and **mate-distance differentiation** so
+  /// delaying mate (e.g. M1 -> M10) loses Expected Points instead of scoring 100%.
+  static double expectedPointsPct(
+    int cp, {
+    int? mate,
+    int elo = 1800,
+    bool isEndgame = false,
+  }) {
     if (mate != null) {
       if (mate == 0) return cp >= 0 ? 100.0 : 0.0;
       final dist = mate.abs().clamp(1, 30);
@@ -136,9 +142,25 @@ class ChessReviewClassifier {
       final mateEdge = (0.05 + (dist - 1) * 0.22).clamp(0.05, 8.0);
       return cp > 0 ? (100.0 - mateEdge) : mateEdge;
     }
-    // Exact uniform Chess.com/Lichess logistic slope so 0/2/5/10/20% EP cutoffs match across all ratings.
-    final z = (0.00368208 * cp).clamp(-40.0, 40.0);
+    // Gentle rating-aware slope around 1600 Elo (kept narrow to preserve Chess.com cutoffs).
+    final k = (0.00368208 + ((elo - 1600) / 1000.0) * 0.00035).clamp(0.00325, 0.00415);
+    // Slight draw-sensitivity for near-equal endgames so tiny slips aren't overstated.
+    final effCp = (isEndgame && cp.abs() <= 160) ? (cp * 0.88) : cp.toDouble();
+    final z = (k * effCp).clamp(-40.0, 40.0);
     return 100.0 / (1.0 + math.exp(-z));
+  }
+
+  /// True when the position is in the endgame (<= 6 non-pawn/king pieces, or queenless <= 8).
+  static bool isEndgamePosition(Position pos) {
+    int nonPawnPieces = 0;
+    int queenCount = 0;
+    for (final sq in pos.board.occupied.squares) {
+      final pc = pos.board.pieceAt(sq);
+      if (pc == null || pc.role == Role.pawn || pc.role == Role.king) continue;
+      nonPawnPieces++;
+      if (pc.role == Role.queen) queenCount++;
+    }
+    return nonPawnPieces <= 6 || (queenCount == 0 && nonPawnPieces <= 8);
   }
 
   /// Exponential CAPS2-style move accuracy (0..100%) with NO artificial 68% winning floor.
@@ -463,10 +485,10 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 3. Miss (✕): Failing to punish an opponent blunder/mate while staying playable (>= 42% WP).
+    // 3. Miss (✕): Failing to punish an opponent blunder/forced mate while staying playable (>= 42% WP).
     //    Collapsing below 42% WP with >= 20% loss is a Blunder (??), NOT a Miss.
-    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 600);
-    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 42.0) {
+    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 800);
+    if (missedMate && effLoss >= 4.0 && playedWpAfter >= 42.0) {
       return ChessMoveClass.miss;
     }
     final oppGift = oppSwing >= 10.0 && bestWp >= 60.0 && (bestCp == null || bestCp >= 120);
@@ -479,16 +501,18 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 5. Tricky (!?) — strictly genuine bait/trap moves inside 0.8–4.5% EP loss
-    //    so ordinary Good/Excellent/Inaccuracy/Mistake/Blunder moves match Chess.com!
+    // 5. Tricky (!?) — Chess.com Support rule: Good (2–5%) OR Inaccuracy (5–10%)
+    //    posing a practical tactical threat that the best move doesn't already pose.
+    //    Excludes Best, Blunder, Mistake, Miss, Book, Forced, and recaptures/retreats.
+    final trickyMaxLoss = playerElo < 1200 ? 10.0 : (playerElo < 1800 ? 8.5 : 6.5);
     if (!strictChessCom &&
         isTricky &&
         !isBest &&
         !isRecapture &&
-        effLoss >= 0.8 &&
-        effLoss <= 4.5 &&
-        playedWpAfter >= 38.0 &&
-        playedWpAfter <= 82.0) {
+        effLoss >= 2.0 &&
+        effLoss <= trickyMaxLoss &&
+        playedWpAfter >= 35.0 &&
+        playedWpAfter <= 88.0) {
       return ChessMoveClass.tricky;
     }
 
@@ -614,6 +638,129 @@ class ChessReviewClassifier {
     return blockers == 1 && enemyBlocker;
   }
 
+  /// Returns a practical tactical threat tag if [move] poses a real trap/problem
+  /// that [bestMove] does not already pose identically (Chess.com Tricky !? rules).
+  static String _rawThreatType(
+    Position before,
+    Position after,
+    NormalMove move, {
+    required bool isRecapture,
+  }) {
+    final mover = before.board.pieceAt(move.from);
+    if (mover == null) return '';
+    final us = before.turn;
+    final opp = us.opposite;
+    final destSq = visualMoveDestSquare(before, move);
+    final sacRes = detectTrueSacrifice(before, after, move, isRecapture: isRecapture);
+    if (sacRes.isSacrifice) return 'trap_bait';
+    if (forkTargetCount(after, destSq) >= 2) return 'fork';
+    if (createsPinToKing(after, destSq, us)) return 'pin';
+
+    // Direct mate-zone threat: defended piece attacks a square next to the enemy king
+    // creating concentrated pressure (at least 2 attackers on that king-ring square).
+    final kingSq = after.board.kingOf(opp);
+    if (kingSq != null && mover.role != Role.pawn && mover.role != Role.king) {
+      final kf = _fileOf(kingSq);
+      final kr = _rankOf(kingSq);
+      for (final sq in attacks(mover, destSq, after.board.occupied).squares) {
+        final df = (_fileOf(sq) - kf).abs();
+        final dr = (_rankOf(sq) - kr).abs();
+        if (df <= 1 && dr <= 1 && !(df == 0 && dr == 0)) {
+          final usAtkAfter = after.board.attacksTo(sq, us).squares.length;
+          final usAtkBefore = before.board.attacksTo(sq, us).squares.length;
+          final oppDef = after.board.attacksTo(sq, opp).squares.length;
+          if (usAtkAfter >= 2 && usAtkAfter > usAtkBefore && usAtkAfter > oppDef) {
+            return 'mate_threat';
+          }
+        }
+      }
+    }
+
+    // Newly attacking an undefended non-pawn piece or higher-value enemy piece.
+    if (mover.role != Role.king) {
+      final ownVal = materialValue(mover.role);
+      for (final sq in attacks(mover, destSq, after.board.occupied).squares) {
+        final target = after.board.pieceAt(sq);
+        if (target == null || target.color != opp || target.role == Role.pawn || target.role == Role.king) {
+          continue;
+        }
+        final tDef = after.board.attacksTo(sq, opp).squares.isNotEmpty;
+        final tVal = materialValue(target.role);
+        final alreadyHit = before.board.attacksTo(sq, us).squares.length >=
+            after.board.attacksTo(sq, us).squares.length;
+        if (!alreadyHit && (!tDef || tVal > ownVal)) {
+          return 'undefended_attack';
+        }
+      }
+    }
+    return '';
+  }
+
+  /// Shared Chess.com-style `Tricky (!?)` detector:
+  /// - Excludes recaptures, backward retreats (without check/capture), stalemate, mate
+  /// - Flags real bait sacrifice, fork, pin, concentrated mate-zone threat, or attack on
+  ///   an undefended/higher-value piece
+  /// - Rejects when [bestMove] already poses the exact same threat type.
+  static String detectTrickyMove(
+    Position before,
+    Position after,
+    NormalMove move, {
+    NormalMove? bestMove,
+    required bool isRecapture,
+  }) {
+    if (isRecapture) return '';
+    if (after.isStalemate || after.isInsufficientMaterial || after.isCheckmate) return '';
+    final mover = before.board.pieceAt(move.from);
+    if (mover == null) return '';
+    final us = before.turn;
+    final destSq = visualMoveDestSquare(before, move);
+    final isCastling = mover.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2;
+    if (mover.role == Role.king && !isCastling && !after.isCheck) return '';
+
+    final victim = before.board.pieceAt(move.to);
+    final isRetreat = us == Side.white
+        ? _rankOf(destSq) < _rankOf(move.from)
+        : _rankOf(destSq) > _rankOf(move.from);
+    if (isRetreat && victim == null && !after.isCheck) return '';
+
+    final threat = _rawThreatType(before, after, move, isRecapture: isRecapture);
+    if (threat.isEmpty) return '';
+
+    if (bestMove != null && before.isLegal(bestMove)) {
+      final bestAfter = before.play(bestMove);
+      final bestIsRecap = before.board.pieceAt(bestMove.to) != null && isRecapture;
+      final bestThreat = _rawThreatType(before, bestAfter, bestMove, isRecapture: bestIsRecap);
+      if (bestThreat == threat) return '';
+    }
+    return threat;
+  }
+
+  /// Returns a friendly piece square newly left undefended or attacked by a cheaper piece
+  /// after [move] (excluding the moved piece itself).
+  static (Square, Piece)? _findNewlyHangingAlly(Position before, Position after, Square movedDest, Side us) {
+    final opp = us.opposite;
+    for (final sq in after.board.occupied.squares) {
+      if (sq == movedDest) continue;
+      final ally = after.board.pieceAt(sq);
+      if (ally == null || ally.color != us || ally.role == Role.pawn || ally.role == Role.king) continue;
+      final oppAfter = after.board.attacksTo(sq, opp).squares;
+      if (oppAfter.isEmpty) continue;
+      final defAfter = after.board.attacksTo(sq, us).squares;
+      final oppBefore = before.board.attacksTo(sq, opp).squares;
+      final defBefore = before.board.attacksTo(sq, us).squares;
+      int minAtkAfter = 999999;
+      for (final asq in oppAfter) {
+        final ap = after.board.pieceAt(asq);
+        if (ap != null) minAtkAfter = math.min(minAtkAfter, attackerValue(ap.role));
+      }
+      final losingAfter = defAfter.isEmpty || minAtkAfter + 100 < materialValue(ally.role);
+      if (!losingAfter) continue;
+      final newlyExposed = oppAfter.length > oppBefore.length || defAfter.length < defBefore.length;
+      if (newlyExposed) return (sq, ally);
+    }
+    return null;
+  }
+
   /// Plain-English position-aware explanation (no future-move spoilers on good moves!).
   static String explainMove({
     required Position before,
@@ -625,44 +772,98 @@ class ChessReviewClassifier {
     required int dropCp,
     required bool mateShortening,
     required bool delayedMate,
+    String? openingName,
+    NormalMove? bestMove,
+    NormalMove? threatMove,
+    double? playedWpAfter,
+    double? bestWp,
   }) {
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
     final destSq = visualMoveDestSquare(before, move);
-    final opp = before.turn.opposite;
+    final us = before.turn;
+    final opp = us.opposite;
     final oppName = opp == Side.white ? 'White' : 'Black';
-    final isAttacked = after.board.attacksTo(destSq, opp).squares.isNotEmpty;
-    final isDefended = after.board.attacksTo(destSq, before.turn).squares.isNotEmpty;
+    final oppAttackers = after.board.attacksTo(destSq, opp).squares;
+    final isAttacked = oppAttackers.isNotEmpty;
+    final isDefended = after.board.attacksTo(destSq, us).squares.isNotEmpty;
     final isCastling = mover?.role == Role.king && (_fileOf(move.from) - _fileOf(move.to)).abs() >= 2;
     final isCenter = _fileOf(destSq) >= 2 && _fileOf(destSq) <= 5 && _rankOf(destSq) >= 2 && _rankOf(destSq) <= 5;
+    int minOppAtkVal = 999999;
+    for (final asq in oppAttackers) {
+      final ap = after.board.pieceAt(asq);
+      if (ap != null) minOppAtkVal = math.min(minOppAtkVal, attackerValue(ap.role));
+    }
+    final isUnderDefended = mover != null &&
+        mover.role != Role.pawn &&
+        mover.role != Role.king &&
+        isAttacked &&
+        minOppAtkVal + 100 < materialValue(mover.role);
 
     if (after.isCheckmate) return 'Checkmate! $san ends the game immediately.';
     if (type == ChessMoveClass.forced) return 'Only legal move — $san is forced.';
-    if (type == ChessMoveClass.book) return '$san follows established opening theory.';
+    if (type == ChessMoveClass.book) {
+      final cleanOpening = (openingName ?? '').trim();
+      if (cleanOpening.isNotEmpty && cleanOpening != 'Starting position') {
+        return '$san follows established $cleanOpening theory.';
+      }
+      return '$san follows established opening theory.';
+    }
     if (type == ChessMoveClass.brilliant) {
       final sacName = mover != null ? roleName(mover.role) : 'piece';
+      final isEqualizing = playedWpAfter != null && playedWpAfter < 58.0;
+      if (isEqualizing) {
+        return victim != null
+            ? 'Brilliant $sacName sacrifice! $san fights back and holds the tactical balance.'
+            : 'Brilliant move! $san offers the $sacName to neutralize $oppName\'s pressure.';
+      }
       return victim != null
           ? 'Brilliant $sacName sacrifice! $san shatters $oppName\'s position.'
           : 'Brilliant move! $san offers the $sacName for a decisive attack.';
     }
     if (type == ChessMoveClass.great) {
-      return after.isCheckmate
-          ? 'Great find! $san delivers the only winning checkmate.'
-          : 'Great find! $san was the critical move keeping the game firmly in your favor.';
+      if (after.isCheckmate) {
+        return 'Great find! $san delivers the only winning checkmate.';
+      }
+      if (playedWpAfter != null && playedWpAfter < 62.0) {
+        return 'Great defensive find! $san is the only move that keeps you fighting.';
+      }
+      if (playedWpAfter != null && playedWpAfter >= 65.0) {
+        return 'Great find! $san is the only move that keeps a winning advantage.';
+      }
+      return 'Great find! $san was the critical move holding the position together.';
     }
     if (type == ChessMoveClass.tricky) {
-      final forks = forkTargetCount(after, destSq);
-      if (forks >= 2) return 'Tricky fork! $san puts sudden pressure on multiple targets.';
-      if (createsPinToKing(after, destSq, before.turn)) {
-        return 'Tricky pin! $san poses a sharp tactical problem for $oppName.';
-      }
+      final tag = detectTrickyMove(before, after, move, bestMove: bestMove, isRecapture: false);
+      if (tag == 'fork') return 'Tricky fork! $san puts sudden pressure on multiple targets.';
+      if (tag == 'pin') return 'Tricky pin! $san pins a piece against $oppName\'s king.';
+      if (tag == 'mate_threat') return 'Tricky attack! $san creates dangerous mating pressure near the king.';
+      if (tag == 'trap_bait') return 'Tricky trap! $san baits $oppName with an offered piece.';
+      if (tag == 'undefended_attack') return 'Tricky threat! $san asks $oppName a sharp tactical question.';
       return 'Tricky move! $san poses a practical tactical test for $oppName.';
     }
     if (type == ChessMoveClass.miss) {
       if (dropCp >= 9000) {
         return 'Missed checkmate! ${bestSan != null ? "$bestSan forced checkmate." : "A forced mate was available."}';
       }
-      return 'Missed opportunity! ${bestSan != null ? "$bestSan punished $oppName cleanly." : "A strong tactic was available."}';
+      if (bestMove != null && before.isLegal(bestMove) && bestSan != null) {
+        final bestCap = before.board.pieceAt(bestMove.to);
+        if (bestCap != null && bestCap.color == opp && bestCap.role != Role.pawn) {
+          final capDef = before.board.attacksTo(bestMove.to, opp).squares.isNotEmpty;
+          return capDef
+              ? 'Missed tactic! $bestSan won the ${roleName(bestCap.role)} on ${bestMove.to.name}.'
+              : 'Missed free ${roleName(bestCap.role)}! $bestSan picked it up cleanly on ${bestMove.to.name}.';
+        }
+        final bAfter = before.play(bestMove);
+        final bDest = visualMoveDestSquare(before, bestMove);
+        if (forkTargetCount(bAfter, bDest) >= 2) {
+          return 'Missed fork! $bestSan attacked multiple targets at once.';
+        }
+        if (createsPinToKing(bAfter, bDest, us)) {
+          return 'Missed pin! $bestSan pinned a piece against $oppName\'s king.';
+        }
+      }
+      return 'Missed opportunity! ${bestSan != null ? "$bestSan punished $oppName cleanly." : "A strong winning tactic was available."}';
     }
     if (type == ChessMoveClass.blunder || type == ChessMoveClass.mistake) {
       if (dropCp >= 9000) {
@@ -671,7 +872,26 @@ class ChessReviewClassifier {
       if (isAttacked && !isDefended && mover != null && mover.role != Role.pawn) {
         return '$san leaves your ${roleName(mover.role)} hanging on ${destSq.name}. ${bestSan != null ? "Best was $bestSan." : ""}';
       }
-      if (after.isCheck == false && dropCp >= 180) {
+      if (isUnderDefended && mover != null) {
+        return '$san puts your ${roleName(mover.role)} on ${destSq.name} under attack from a cheaper piece. ${bestSan != null ? "Best was $bestSan." : ""}';
+      }
+      final hangingAlly = _findNewlyHangingAlly(before, after, destSq, us);
+      if (hangingAlly != null) {
+        return '$san leaves your ${roleName(hangingAlly.$2.role)} on ${hangingAlly.$1.name} vulnerable. ${bestSan != null ? "Best was $bestSan." : ""}';
+      }
+      if (threatMove != null) {
+        final tPiece = after.board.pieceAt(threatMove.to);
+        if (tPiece != null && tPiece.color == us && tPiece.role != Role.pawn) {
+          return '$san lets $oppName target your ${roleName(tPiece.role)} on ${threatMove.to.name}. ${bestSan != null ? "Best was $bestSan." : ""}';
+        }
+      }
+      if (bestWp != null && bestWp >= 65.0 && playedWpAfter != null && playedWpAfter < 42.0) {
+        return '$san throws away a winning position. ${bestSan != null ? "$bestSan kept the win intact." : "Check threats first."}';
+      }
+      if (playedWpAfter != null && playedWpAfter < 35.0 && bestWp != null && bestWp >= 48.0) {
+        return '$san drops into a losing position. ${bestSan != null ? "$bestSan kept things playable." : "Look for active defense."}';
+      }
+      if (!after.isCheck && dropCp >= 180) {
         final pawns = (dropCp / 100.0).toStringAsFixed(1);
         final tip = bestSan != null ? '$bestSan was much stronger.' : "Check $oppName's threats first.";
         return '$san drops roughly $pawns pawns of advantage. $tip';
@@ -685,6 +905,12 @@ class ChessReviewClassifier {
       if (delayedMate) {
         return '$san delays your forced checkmate — ${bestSan ?? "another line"} finished faster.';
       }
+      if (playedWpAfter != null && playedWpAfter < 42.0) {
+        return '$san makes defending harder — ${bestSan != null ? "$bestSan offered stiffer resistance" : "a tougher defense existed"}.';
+      }
+      if (bestWp != null && bestWp >= 62.0 && playedWpAfter != null && playedWpAfter < 58.0) {
+        return '$san gives back some of your edge — ${bestSan != null ? "$bestSan kept stronger pressure" : "a sharper move existed"}.';
+      }
       return '$san is playable, though ${bestSan != null ? "$bestSan kept tighter control" : "a sharper square existed"}.';
     }
     if (isCastling) {
@@ -696,7 +922,7 @@ class ChessReviewClassifier {
     if (forkCount >= 2) {
       return '$san creates a dangerous fork attacking multiple targets at once!';
     }
-    if (createsPinToKing(after, destSq, before.turn)) {
+    if (createsPinToKing(after, destSq, us)) {
       return '$san pins a piece directly against $oppName\'s king.';
     }
     if (after.isCheck) {
@@ -704,7 +930,7 @@ class ChessReviewClassifier {
           ? 'Best move! $san delivers check and keeps the initiative.'
           : '$san gives check and keeps pressure on the king.';
     }
-    if (mover?.role == Role.pawn && isPassedPawn(after, destSq, before.turn)) {
+    if (mover?.role == Role.pawn && isPassedPawn(after, destSq, us)) {
       return '$san advances a dangerous passed pawn toward promotion!';
     }
     if (victim != null) {
@@ -712,12 +938,35 @@ class ChessReviewClassifier {
           ? 'Best move! $san wins the ${roleName(victim.role)} on ${destSq.name}.'
           : '$san captures the ${roleName(victim.role)} on ${destSq.name}.';
     }
+    // Check rescuing an attacked piece or defending a hanging ally for Best moves.
+    if (type == ChessMoveClass.best && mover != null && mover.role != Role.pawn) {
+      final wasAttacked = before.board.attacksTo(move.from, opp).squares.isNotEmpty;
+      if (wasAttacked && !isAttacked) {
+        return 'Best move! $san saves your ${roleName(mover.role)} and improves its square.';
+      }
+      for (final sq in after.board.occupied.squares) {
+        if (sq == destSq) continue;
+        final ally = after.board.pieceAt(sq);
+        if (ally == null || ally.color != us || ally.role == Role.king) continue;
+        final atkBefore = before.board.attacksTo(sq, opp).squares.isNotEmpty;
+        final defBefore = before.board.attacksTo(sq, us).squares.isNotEmpty;
+        final defAfter = after.board.attacksTo(sq, us).squares.isNotEmpty;
+        if (atkBefore && !defBefore && defAfter) {
+          return 'Best move! $san defends your ${roleName(ally.role)} on ${sq.name}.';
+        }
+      }
+    }
     if ((mover?.role == Role.knight || mover?.role == Role.bishop) &&
-        ((before.turn == Side.white && _rankOf(move.from) == 0) ||
-            (before.turn == Side.black && _rankOf(move.from) == 7))) {
+        ((us == Side.white && _rankOf(move.from) == 0) ||
+            (us == Side.black && _rankOf(move.from) == 7))) {
       return '$san develops a minor piece actively${isCenter ? " toward the center" : ""}.';
     }
-    if (type == ChessMoveClass.best) return 'Best move! $san matches the top engine choice.';
+    if (type == ChessMoveClass.best) {
+      if (playedWpAfter != null && playedWpAfter < 45.0) {
+        return 'Best move! $san puts up the toughest possible defense.';
+      }
+      return 'Best move! $san matches the top engine choice.';
+    }
     if (type == ChessMoveClass.excellent) return '$san is nearly as strong as the engine\'s top choice.';
     if (mover?.role == Role.pawn && isCenter) return '$san claims important central space and opens lines.';
     return '$san improves piece harmony and controls useful squares.';

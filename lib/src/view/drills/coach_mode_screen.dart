@@ -91,13 +91,15 @@ enum _BotLevel {
 enum _MoveQuality {
   brilliant('Brilliant', '!!', Color(0xFF1BACA6), 'assets/images/review/brilliant.png'),
   great('Great', '!', Color(0xFF5C8BB0), 'assets/images/review/great_find.png'),
-  tricky('Tricky', '!?', Color(0xFF9B51E0), 'assets/images/review/tricky.png'),
+  tricky('Tricky', '!?', Color(0xFF7B67F7), 'assets/images/review/tricky.png'),
   book('Book', 'B', Color(0xFFA88865), 'assets/images/review/book.png'),
+  forced('Forced', '→', Color(0xFF96AF8B), 'assets/images/review/forced.png'),
   best('Best', '★', Color(0xFF95BB4A), 'assets/images/review/best.png'),
-  excellent('Excellent', '++', Color(0xFF81B64C), 'assets/images/review/excellent.png'),
-  good('Good', '+', Color(0xFF8FA86A), 'assets/images/review/good.png'),
-  inaccuracy('Inaccuracy', '?!', Color(0xFFF7C631), 'assets/images/review/inaccuracy.png'),
+  excellent('Excellent', '👍', Color(0xFF81B64C), 'assets/images/review/excellent.png'),
+  good('Good', '✓', Color(0xFF8FA86A), 'assets/images/review/good.png'),
+  inaccuracy('Inaccuracy', '?!', Color(0xFFF7C045), 'assets/images/review/inaccuracy.png'),
   mistake('Mistake', '?', Color(0xFFE58F2A), 'assets/images/review/mistake.png'),
+  miss('Miss', '✕', Color(0xFFEE6C4D), 'assets/images/review/incorrect.png'),
   blunder('Blunder', '??', Color(0xFFCA3431), 'assets/images/review/blunder.png');
   const _MoveQuality(this.label, this.symbol, this.color, this.assetPath);
   final String label;
@@ -109,11 +111,13 @@ enum _MoveQuality {
         _MoveQuality.great => ReviewBadgeKind.great,
         _MoveQuality.tricky => ReviewBadgeKind.tricky,
         _MoveQuality.book => ReviewBadgeKind.book,
+        _MoveQuality.forced => ReviewBadgeKind.forced,
         _MoveQuality.best => ReviewBadgeKind.best,
         _MoveQuality.excellent => ReviewBadgeKind.excellent,
         _MoveQuality.good => ReviewBadgeKind.good,
         _MoveQuality.inaccuracy => ReviewBadgeKind.inaccuracy,
         _MoveQuality.mistake => ReviewBadgeKind.mistake,
+        _MoveQuality.miss => ReviewBadgeKind.miss,
         _MoveQuality.blunder => ReviewBadgeKind.blunder,
       };
 }
@@ -964,6 +968,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   static _MoveQuality _classifyMove({
     required Position before,
     required NormalMove move,
+    NormalMove? bestMove,
     required int bestCp,
     required int playedCp,
     required int? secondCp,
@@ -975,19 +980,33 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     int playerElo = 1200,
   }) {
     final after = before.play(move);
+    final isEndgame = ChessReviewClassifier.isEndgamePosition(before);
     final dropCp = math.max(0, bestCp - playedCp);
-    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp, elo: playerElo);
-    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp, elo: playerElo);
+    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp, elo: playerElo, isEndgame: isEndgame);
+    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp, elo: playerElo, isEndgame: isEndgame);
     final wpDrop = math.max(0.0, wpBefore - wpAfter);
-    final secondWp = secondCp != null ? ChessReviewClassifier.expectedPointsPct(secondCp, elo: playerElo) : null;
+    final secondWp = secondCp != null
+        ? ChessReviewClassifier.expectedPointsPct(secondCp, elo: playerElo, isEndgame: isEndgame)
+        : null;
     final cleanBook = isBook && wpDrop < 5.0 && dropCp < 65;
+    final isForced = !cleanBook && _legalMoves(before).length == 1;
+    final isBest = isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate;
 
-    final sac = usedStockfish && !cleanBook
+    final sac = usedStockfish && !cleanBook && !isForced
         ? ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: isRecapture)
         : const SacrificeResult(isSacrifice: false);
+    final trickyTag = usedStockfish && !cleanBook && !isForced && !isBest
+        ? ChessReviewClassifier.detectTrickyMove(
+            before,
+            after,
+            move,
+            bestMove: bestMove,
+            isRecapture: isRecapture,
+          )
+        : '';
     final cls = ChessReviewClassifier.classifyMoveV2(
       loss: wpDrop,
-      isBest: isTopMove || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate,
+      isBest: isBest,
       playedWpAfter: wpAfter,
       bestWp: wpBefore,
       secondWp: secondWp,
@@ -996,7 +1015,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       playerElo: playerElo,
       underpromoBrilliant: ChessReviewClassifier.isBrilliantUnderpromotion(before, move, wpAfter),
       isBook: cleanBook,
-      isForced: false,
+      isForced: isForced,
       cpAfter: playedCp,
       bestCp: bestCp,
       secondCp: secondCp,
@@ -1004,19 +1023,21 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       isCheckmate: after.isCheckmate,
       matDiffBefore: ChessReviewClassifier.materialDiff(before, before.turn),
       strictChessCom: false,
+      isTricky: trickyTag.isNotEmpty,
+      isCapture: before.board.pieceAt(move.to) != null,
     );
     return switch (cls) {
       ChessMoveClass.brilliant => _MoveQuality.brilliant,
       ChessMoveClass.great => _MoveQuality.great,
       ChessMoveClass.tricky => _MoveQuality.tricky,
       ChessMoveClass.book => _MoveQuality.book,
+      ChessMoveClass.forced => _MoveQuality.forced,
       ChessMoveClass.best => _MoveQuality.best,
-      ChessMoveClass.forced => _MoveQuality.best,
       ChessMoveClass.excellent => _MoveQuality.excellent,
       ChessMoveClass.good => _MoveQuality.good,
       ChessMoveClass.inaccuracy => _MoveQuality.inaccuracy,
       ChessMoveClass.mistake => _MoveQuality.mistake,
-      ChessMoveClass.miss => _MoveQuality.mistake,
+      ChessMoveClass.miss => _MoveQuality.miss,
       ChessMoveClass.blunder => _MoveQuality.blunder,
     };
   }
@@ -1132,13 +1153,55 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       ]);
     }
 
+    // 0. Forced / Miss explanations
+    if (quality == _MoveQuality.forced) {
+      return 'Only legal move — $san is forced.';
+    }
+    if (quality == _MoveQuality.miss) {
+      return _pickLine([
+        'Missed chance! Something sharper was available against my last move.',
+        'Ooh, you missed a strong opportunity there — still a playable game!',
+      ]);
+    }
+
     // 1. Bad moves (warm, human warning without leaking lines)
     if (quality == _MoveQuality.blunder || quality == _MoveQuality.mistake) {
-      if (movedNowAttacked && !movedNowDefended && mover != null) {
+      if (movedNowAttacked && !movedNowDefended && mover != null && mover.role != Role.pawn) {
         return _pickLine([
           'Careful, I see a chance to take your undefended ${_roleName(mover.role)} on ${move.to.name}.',
           'Hold on — your ${_roleName(mover.role)} on ${move.to.name} looks completely loose right now.',
         ]);
+      }
+      // Check if moved piece is attacked by a lower-value piece.
+      if (movedNowAttacked && mover != null && mover.role != Role.pawn && mover.role != Role.king) {
+        int minAtk = 999999;
+        for (final asq in after.board.attacksTo(move.to, oppSide).squares) {
+          final ap = after.board.pieceAt(asq);
+          if (ap != null) minAtk = math.min(minAtk, ChessReviewClassifier.attackerValue(ap.role));
+        }
+        if (minAtk + 100 < ChessReviewClassifier.materialValue(mover.role)) {
+          return _pickLine([
+            'Watch out — your ${_roleName(mover.role)} on ${move.to.name} can be hit by a smaller piece.',
+            'Careful with $san — a cheaper piece is eyeing your ${_roleName(mover.role)} on ${move.to.name}.',
+          ]);
+        }
+      }
+      // Check if another friendly piece was left hanging on the board.
+      for (final sq in Square.values) {
+        if (sq == move.to) continue;
+        final ally = after.board.pieceAt(sq);
+        if (ally == null || ally.color != mySide || ally.role == Role.pawn || ally.role == Role.king) continue;
+        final atkAfter = after.board.attacksTo(sq, oppSide).squares;
+        if (atkAfter.isEmpty) continue;
+        final defAfter = after.board.attacksTo(sq, mySide).squares;
+        final atkBefore = before.board.attacksTo(sq, oppSide).squares;
+        final defBefore = before.board.attacksTo(sq, mySide).squares;
+        if (defAfter.isEmpty && (atkAfter.length > atkBefore.length || defAfter.length < defBefore.length)) {
+          return _pickLine([
+            'Careful — $san leaves your ${_roleName(ally.role)} on ${sq.name} hanging!',
+            'Hold on, your ${_roleName(ally.role)} on ${sq.name} just became undefended.',
+          ]);
+        }
       }
       if (after.board.attacksTo(after.board.kingOf(mySide) ?? move.to, oppSide).squares.isNotEmpty) {
         return _pickLine([
@@ -1355,17 +1418,20 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         _history[_history.length - 2].position.board.occupied.squares.length >
             _history.last.position.board.occupied.squares.length;
     final isRecapMove = beforePos.board.pieceAt(candidate.to) != null && prevWasCaptureOnTarget;
+    final isEndgameNow = ChessReviewClassifier.isEndgamePosition(beforePos);
     final oppPrevWp = _history.length >= 2
         ? ChessReviewClassifier.expectedPointsPct(
             beforePos.turn == Side.white
                 ? _history[_history.length - 2].evalWhiteCp
                 : -_history[_history.length - 2].evalWhiteCp,
             elo: _level.elo,
+            isEndgame: isEndgameNow,
           )
         : null;
     final quality = _classifyMove(
       before: beforePos,
       move: candidate,
+      bestMove: bestMv,
       bestCp: bestCp,
       playedCp: playedCp,
       secondCp: secondCp,
@@ -1438,10 +1504,13 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       final feedbackSound = switch (quality) {
         _MoveQuality.brilliant => Sound.reviewBrilliant,
         _MoveQuality.great => Sound.reviewGreat,
+        _MoveQuality.tricky => Sound.reviewGreat,
         _MoveQuality.best => Sound.reviewBest,
         _MoveQuality.book => Sound.reviewBook,
+        _MoveQuality.forced => null,
         _MoveQuality.inaccuracy => Sound.reviewInaccuracy,
         _MoveQuality.mistake => Sound.reviewMistake,
+        _MoveQuality.miss => Sound.reviewMistake,
         _MoveQuality.blunder => Sound.reviewBlunder,
         _ => null,
       };
