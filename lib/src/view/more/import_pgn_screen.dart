@@ -146,7 +146,7 @@ class ImportPgnScreen extends StatelessWidget {
           showSnackBar(context, 'Warning: "$variantHdr" variant reviewed with standard rules.', type: .info);
         }
         final out = <String>[];
-        PgnNode<PgnNodeData> node = selGame.moves;
+        PgnNode<PgnNodeData> node = selGame.toPgnGame().moves;
         while (node.children.isNotEmpty) {
           final child = node.children.first;
           final san = _normalizeSan(child.data.san);

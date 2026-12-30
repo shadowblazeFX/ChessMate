@@ -1695,7 +1695,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         isRecapture: isRecapture,
       );
       final isSac = sacRes.isSacrifice;
-      final sacSquare = sacRes.sacSquare;
+      final sacSquare = sacRes.targetSquare;
 
       final bestCp = eBefore.bestCp;
       final secondCp = eBefore.secondCp;
@@ -3722,13 +3722,14 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     for (final m in bad) {
       await StudioStore.addBlunderNote(
         StudioStore.buildUnifiedBlunderNote(
+          title: '${m.openingLabel} · Move ${m.before.fullmoves}',
+          opening: m.openingLabel,
+          summary: 'Played ${m.san} (${m.type.label}). Best: ${m.bestSan ?? "?"}. Principle: ${m.principle}.',
           fen: m.before.fen,
-          moveNumber: m.before.fullmoves,
-          san: m.san,
-          label: m.type.label,
-          bestSan: m.bestSan,
-          openingLabel: m.openingLabel,
+          playedSan: m.san,
+          bestSan: m.bestSan ?? '',
           principle: m.principle,
+          moveType: m.type.label,
         ),
       );
       saved++;

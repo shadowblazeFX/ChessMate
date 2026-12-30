@@ -71,6 +71,22 @@ class ChessReviewClassifier {
         Role.king => 'king',
       };
 
+  static Square visualMoveDestSquare(Position before, NormalMove move) {
+    final piece = before.board.pieceAt(move.from);
+    if (piece != null && piece.role == Role.king) {
+      final target = before.board.pieceAt(move.to);
+      final fromFile = move.from.value & 7;
+      final fromRank = move.from.value >> 3;
+      final toFile = move.to.value & 7;
+      final isRookCastle = target != null && target.color == piece.color && target.role == Role.rook;
+      if (isRookCastle || (toFile - fromFile).abs() >= 2) {
+        final kingDestFile = toFile > fromFile ? 6 : 2;
+        return Square.fromCoords(File.values[kingDestFile], Rank.values[fromRank]);
+      }
+    }
+    return move.to;
+  }
+
   static int materialDiff(Position pos, Side side) {
     int diff = 0;
     for (final sq in pos.board.occupied.squares) {
