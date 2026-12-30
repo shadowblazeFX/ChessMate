@@ -147,13 +147,13 @@ class SettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.cloud_download_outlined),
                 title: const Text('Online Matches & Review'),
-                subtitle: const Text('Import recent Lichess.org & Chess.com games'),
+                subtitle: const Text('Import & review online or Chess.com games'),
                 trailing: chevron,
                 onTap: () => Navigator.of(context).push(GameImportRoadmapScreen.buildRoute()),
               ),
               ListTile(
                 leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('ChessMate Studio Hub'),
+                title: const Text('ChessMate Studio'),
                 subtitle: const Text('Coach, Openings, Drills, Videos & Notebook'),
                 trailing: chevron,
                 onTap: () => Navigator.of(context).push(AllInOneStudioScreen.buildRoute()),
@@ -336,7 +336,7 @@ class SettingsScreen extends ConsumerWidget {
 
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('v${packageInfo.version} · ChessMate v3.0', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.5.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

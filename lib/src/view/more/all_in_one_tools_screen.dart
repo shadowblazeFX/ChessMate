@@ -8,6 +8,7 @@ import 'package:lichess_mobile/src/utils/voice_coach.dart';
 import 'package:lichess_mobile/src/view/board_editor/board_editor_screen.dart';
 import 'package:lichess_mobile/src/view/coordinate_training/coordinate_training_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
+import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/drills/drills_data.dart';
 import 'package:lichess_mobile/src/view/drills/drills_hub_screen.dart';
 import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
@@ -54,14 +55,14 @@ class AllInOneStudioScreen extends StatelessWidget {
         [
           _StudioItem(
             Icons.psychology_alt_outlined,
-            'Coach Mode (Dr. Wolf Style)',
+            'Coach Mode',
             'Live hints, blunder warnings, take-backs & voice coach',
             () => Navigator.of(context).push(CoachModeScreen.buildRoute()),
           ),
           _StudioItem(
             Icons.record_voice_over_outlined,
-            'Professional Voice Coach Studio',
-            'Studio AI Voice (Gemini TTS) & HD neural voice picker',
+            'Voice Coach Studio (4 TTS Voices)',
+            '4 instant Male & Female coach voices (no cloud lag)',
             () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
           ),
           _StudioItem(
@@ -90,8 +91,8 @@ class AllInOneStudioScreen extends StatelessWidget {
           ),
           _StudioItem(
             Icons.cloud_download_outlined,
-            'Game Review (11 Badges + Tricky)',
-            'Chess.com-style review with Brilliant, Great, Tricky (!?) & Book',
+            'Game Review (Brilliant & Tricky)',
+            'Analyze any game with accuracy, rating & coach feedback',
             () => Navigator.of(context).push(GameImportRoadmapScreen.buildRoute()),
           ),
           _StudioItem(
@@ -108,8 +109,8 @@ class AllInOneStudioScreen extends StatelessWidget {
           ),
           _StudioItem(
             Icons.explore_outlined,
-            'Opening Explorer (Native)',
-            'Explore master & Lichess database inside the app',
+            'Opening Explorer',
+            'Master & live server opening database',
             () => Navigator.of(context).push(
               OpeningExplorerScreen.buildRoute(
                 const AnalysisOptions.pgn(
@@ -131,7 +132,7 @@ class AllInOneStudioScreen extends StatelessWidget {
           _StudioItem(
             Icons.track_changes_outlined,
             'Drills Hub (Openings, Middlegame & Mates)',
-            'Official board & pieces with hints & sounds',
+            'Interactive board with hints & instant feedback',
             () => Navigator.of(context).push(DrillsHubScreen.buildRoute(initialCategory: DrillCategory.opening)),
           ),
           _StudioItem(
@@ -142,14 +143,14 @@ class AllInOneStudioScreen extends StatelessWidget {
           ),
           _StudioItem(
             Icons.school_outlined,
-            'Endgame Practice (Native)',
-            'Official interactive checkmates & rook endings',
+            'Endgame Practice',
+            'Interactive checkmates & rook endings',
             () => Navigator.of(context).push(PracticeScreen.buildRoute()),
           ),
           _StudioItem(
             Icons.grid_on_outlined,
-            'Coordinate Trainer (Native)',
-            'Official Lichess board vision & speed drill',
+            'Coordinate Trainer',
+            'Fast board vision & coordinate drill',
             () => Navigator.of(context).push(CoordinateTrainingScreen.buildRoute()),
           ),
           _StudioItem(
@@ -167,22 +168,22 @@ class AllInOneStudioScreen extends StatelessWidget {
         ],
       ),
       _StudioSection(
-        'Video & Media (Outside Learn)',
+        'Video & Media',
         const Color(0xFF8E44AD),
         [
           _StudioItem(
             Icons.video_library_outlined,
-            'In-App Video Library (32+ & Live)',
+            'Video Library (32+ Lessons)',
             'Openings, tactics, endgames & speedruns — all in-app',
             () => Navigator.of(context).push(VideoLibraryScreen.buildRoute()),
           ),
           _StudioItem(
             Icons.public_outlined,
-            'Lichess Video Browse (In-App)',
-            'Live lichess.org/video in native WebView',
+            'Chess Videos (Live Feed)',
+            'Curated live video feed inside ChessMate',
             () => Navigator.of(context).push(
               InAppWebViewScreen.buildRoute(
-                title: 'Lichess Video',
+                title: 'Chess Videos',
                 url: 'https://lichess.org/video',
               ),
             ),
@@ -195,7 +196,7 @@ class AllInOneStudioScreen extends StatelessWidget {
         [
           _StudioItem(
             Icons.edit_note_outlined,
-            'Board Editor (Native)',
+            'Board Editor',
             'Set up custom FEN positions inside the app',
             () => Navigator.of(context).push(
               BoardEditorScreen.buildRoute((
@@ -644,11 +645,11 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
   final _endpointCtrl = TextEditingController();
 
   bool _enabled = true;
-  String _mode = 'hf_kokoro'; // 'hf_kokoro' | 'hd_voice' | 'studio_ai'
-  double _rate = 1.0;
-  double _pitch = 0.96;
-  String _voiceName = '';
+  String _mode = 'hd_voice'; // 'hd_voice' (instant default) | 'hf_kokoro' | 'studio_ai'
+  double _rate = 0.98;
+  double _pitch = 1.0;
   String _persona = 'Charon';
+  Map<String, String> _coachVoices = {};
   List<VoiceOption> _voices = const [];
   String _status = '';
   bool _loadingVoices = true;
@@ -657,6 +658,7 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
   void initState() {
     super.initState();
     VoiceCoach.setListeners(
+      owner: 'voice_settings',
       onStart: () {
         if (mounted) setState(() => _status = 'Playing voice preview…');
       },
@@ -675,11 +677,14 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
     final mode = await VoiceCoach.getMode();
     final rate = await VoiceCoach.getRate();
     final pitch = await VoiceCoach.getPitch();
-    final voiceName = await VoiceCoach.getVoiceName();
     final persona = await VoiceCoach.getStudioPersona();
     final apiKey = await VoiceCoach.getApiKey();
     final endpoint = await VoiceCoach.getCustomEndpoint();
     final voices = await VoiceCoach.getVoices();
+    final overrides = <String, String>{};
+    for (final c in kCoachPersonalities) {
+      overrides[c.id] = await VoiceCoach.getCoachVoiceName(c.id);
+    }
     if (!mounted) return;
     _apiKeyCtrl.text = apiKey;
     _endpointCtrl.text = endpoint;
@@ -688,8 +693,8 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
       _mode = mode;
       _rate = rate;
       _pitch = pitch;
-      _voiceName = voiceName;
       _persona = persona;
+      _coachVoices = overrides;
       _voices = voices;
       _loadingVoices = false;
     });
@@ -697,10 +702,37 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
 
   @override
   void dispose() {
-    VoiceCoach.clearListeners();
+    VoiceCoach.clearListeners(owner: 'voice_settings');
     _apiKeyCtrl.dispose();
     _endpointCtrl.dispose();
     super.dispose();
+  }
+
+  List<VoiceOption> _voicesForCoach(CoachPersonality coach) {
+    final targetGender = coach.isFemale ? 'female' : 'male';
+    final exact = _voices.where((v) => v.gender == targetGender).toList();
+    if (exact.isNotEmpty) return exact;
+    final neutral = _voices.where((v) => v.gender == 'unknown').toList();
+    return neutral.isNotEmpty ? neutral : _voices;
+  }
+
+  void _previewCoach(CoachPersonality coach) {
+    final sample = coach.isFemale
+        ? 'Great move! Developing your pieces toward the center keeps your king safe.'
+        : switch (coach.id) {
+            'tactical' => 'Brilliant shot! That knight sacrifice opens the king immediately.',
+            'endgame' => 'Precise endgame play. Activate your king before pushing the passed pawn.',
+            _ => 'Nice steady move! Keep your pieces active and stay alert for tactics.',
+          };
+    setState(() => _status = 'Previewing ${coach.name} (${coach.isFemale ? "Female" : "Male"})…');
+    VoiceCoach.speak(
+      sample,
+      rate: _rate * coach.voiceRateFactor,
+      pitch: coach.voicePitch,
+      coachId: coach.id,
+      force: true,
+      interrupt: true,
+    );
   }
 
   @override
@@ -712,8 +744,9 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('Enable Voice Coach'),
-            subtitle: const Text('Speak review summaries & drill concepts aloud'),
+            subtitle: const Text('Instant spoken explanations during review & coach mode'),
             value: _enabled,
             onChanged: (v) async {
               setState(() => _enabled = v);
@@ -725,8 +758,8 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
           const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'hf_kokoro', icon: Icon(Icons.record_voice_over_rounded), label: Text('HF Kokoro')),
-              ButtonSegment(value: 'hd_voice', icon: Icon(Icons.graphic_eq), label: Text('Device')),
+              ButtonSegment(value: 'hd_voice', icon: Icon(Icons.flash_on_rounded), label: Text('Instant TTS')),
+              ButtonSegment(value: 'hf_kokoro', icon: Icon(Icons.cloud_outlined), label: Text('HF Cloud')),
               ButtonSegment(value: 'studio_ai', icon: Icon(Icons.auto_awesome), label: Text('Custom API')),
             ],
             selected: {_mode},
@@ -736,8 +769,144 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
               await VoiceCoach.setMode(next);
             },
           ),
-          const SizedBox(height: 16),
-          if (_mode == 'hf_kokoro') ...[
+          const SizedBox(height: 14),
+          if (_mode == 'hd_voice') ...[
+            Text(
+              '4 Distinct Coach Voices (Gender-Locked)',
+              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Zero download delay. Local on-device TTS runs first with strict Male/Female separation so voices never mix up.',
+              style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 10),
+            if (_loadingVoices)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator.adaptive()),
+              )
+            else
+              ...kCoachPersonalities.map((coach) {
+                final options = _voicesForCoach(coach);
+                final current = _coachVoices[coach.id] ?? '';
+                final genderLabel = coach.isFemale ? 'Female' : 'Male';
+                final genderColor = coach.isFemale ? const Color(0xFFD86BA0) : const Color(0xFF3692E7);
+                final accentNote = switch (coach.id) {
+                  'tactical' => 'Crisp Analytical · IN/GB',
+                  'mentor' => 'Warm Mentor · US',
+                  'opening' => 'Clear Expressive · US/GB',
+                  'endgame' => 'Deep GM · GB/AU',
+                  _ => 'Balanced',
+                };
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            CoachAvatarWidget(persona: coach, size: 38),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          coach.name,
+                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: genderColor.withValues(alpha: 0.16),
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          genderLabel,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: genderColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    '$accentNote · Pitch ${coach.voicePitch.toStringAsFixed(2)}',
+                                    style: TextStyle(fontSize: 11.5, color: theme.colorScheme.onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              onPressed: () => _previewCoach(coach),
+                              icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                              label: const Text('Test', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                        if (options.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              isDense: true,
+                              value: options.any((v) => v.name == current) ? current : '',
+                              items: [
+                                DropdownMenuItem(
+                                  value: '',
+                                  child: Text(
+                                    'Auto — Best distinct $genderLabel voice',
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                ...options.map(
+                                  (v) => DropdownMenuItem(
+                                    value: v.name,
+                                    child: Text(
+                                      v.label,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (val) async {
+                                final next = val ?? '';
+                                setState(() => _coachVoices[coach.id] = next);
+                                await VoiceCoach.setCoachVoiceName(coach.id, next);
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh, size: 17),
+                label: const Text('Refresh Device Voices'),
+              ),
+            ),
+          ] else if (_mode == 'hf_kokoro') ...[
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -745,25 +914,25 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Free Hugging Face Kokoro-82M (0 MB · No API Key · No Account)',
+                      'Optional Cloud HF Kokoro-82M (Slower)',
                       style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Uses free CPU-hosted Kokoro-82M neural voices with automatic backup and local caching — falls back to Device TTS only if offline.',
+                      'Public cloud spaces can take several seconds per line. Switch back to Instant TTS for zero-delay coaching during reviews.',
                       style: TextStyle(fontSize: 12.5, color: Colors.grey),
                     ),
                     const SizedBox(height: 10),
-                    const Text('• Coach Vishy → bm_lewis (calm, analytical)', style: TextStyle(fontSize: 12.5)),
-                    const Text('• Coach David → am_michael (warm mentor)', style: TextStyle(fontSize: 12.5)),
-                    const Text('• Coach Maya → af_heart (expressive female)', style: TextStyle(fontSize: 12.5)),
-                    const Text('• Coach Viktor → bm_george (sharp British GM)', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach Vishy (Male) → bm_lewis', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach David (Male) → am_michael', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach Maya (Female) → af_heart', style: TextStyle(fontSize: 12.5)),
+                    const Text('• Coach Viktor (Male) → bm_george', style: TextStyle(fontSize: 12.5)),
                   ],
                 ),
               ),
             ),
-          ] else if (_mode == 'studio_ai') ...[
-            Text('Studio AI Coach Persona (24kHz WAV)', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+          ] else ...[
+            Text('Custom API Persona', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             ...kStudioVoicePersonas.map((p) {
               return Card(
@@ -787,7 +956,7 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
               controller: _apiKeyCtrl,
               obscureText: true,
               decoration: const InputDecoration(
-                labelText: 'Gemini API Key (stored only on this device)',
+                labelText: 'API Key (stored only on this device)',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -804,62 +973,8 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
               ),
               onChanged: VoiceCoach.setCustomEndpoint,
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Uses gemini-3.8-flash-lite-tts for studio grandmaster narration. Add either a Gemini API key or your own /api/tts URL. Audio clips are cached locally.',
-              style: TextStyle(fontSize: 11.5, color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ] else ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Pick HD Voice (Cloud Neural Ranked First)', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                IconButton(
-                  tooltip: 'Refresh voices',
-                  icon: const Icon(Icons.refresh, size: 18),
-                  onPressed: _load,
-                ),
-              ],
-            ),
-            if (_loadingVoices)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator.adaptive()),
-              )
-            else if (_voices.isEmpty)
-              const Text(
-                'No extra English neural voices reported by this device yet. Switch to Studio AI (TTS) for real studio narration.',
-                style: TextStyle(fontSize: 12),
-              )
-            else
-              Card(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    value: _voices.any((v) => v.name == _voiceName) ? _voiceName : '',
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Auto — Highest Quality Neural Voice'),
-                      ),
-                      ..._voices.map(
-                        (v) => DropdownMenuItem(
-                          value: v.name,
-                          child: Text(v.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                        ),
-                      ),
-                    ],
-                    onChanged: (val) async {
-                      final next = val ?? '';
-                      setState(() => _voiceName = next);
-                      await VoiceCoach.setVoiceName(next);
-                    },
-                  ),
-                ),
-              ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Text('Speech Rate: ${_rate.toStringAsFixed(2)}x'),
           Slider(
             value: _rate,
@@ -872,7 +987,7 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
             },
           ),
           if (_mode == 'hd_voice') ...[
-            Text('Voice Pitch: ${_pitch.toStringAsFixed(2)}'),
+            Text('Default Fallback Pitch: ${_pitch.toStringAsFixed(2)}'),
             Slider(
               value: _pitch,
               min: 0.80,
@@ -884,19 +999,21 @@ class _VoiceCoachSettingsScreenState extends State<VoiceCoachSettingsScreen> {
               },
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
                   icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Test Voice'),
+                  label: const Text('Test Active Voice'),
                   onPressed: () {
                     setState(() => _status = 'Starting voice preview…');
                     VoiceCoach.speak(
                       'Brilliant move! Sacrificing the knight opens the center and forces checkmate.',
                       rate: _rate,
+                      coachId: 'tactical',
                       force: true,
+                      interrupt: true,
                     );
                   },
                 ),

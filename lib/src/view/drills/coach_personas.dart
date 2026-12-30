@@ -324,6 +324,7 @@ class CoachPersonality {
     required this.hasGlasses,
     required this.hasBeard,
     required this.longHair,
+    required this.isFemale,
     required this.voiceRateFactor,
     required this.voicePitch,
     required this.greetings,
@@ -344,6 +345,7 @@ class CoachPersonality {
   final bool hasGlasses;
   final bool hasBeard;
   final bool longHair;
+  final bool isFemale;
   final double voiceRateFactor;
   final double voicePitch;
   final List<String> greetings;
@@ -366,8 +368,9 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasGlasses: true,
     hasBeard: false,
     longHair: false,
-    voiceRateFactor: 1.00,
-    voicePitch: 1.03,
+    isFemale: false,
+    voiceRateFactor: 1.02,
+    voicePitch: 1.00,
     greetings: [
       'Spot the tactics early and keep your king safe!',
       'Let us calculate cleanly — look for checks, captures, and threats.',
@@ -390,8 +393,9 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasGlasses: false,
     hasBeard: false,
     longHair: false,
-    voiceRateFactor: 0.96,
-    voicePitch: 0.94,
+    isFemale: false,
+    voiceRateFactor: 0.95,
+    voicePitch: 0.91,
     greetings: [
       'Play calmly and enjoy the game — I will guide you step by step.',
       'Focus on active pieces and safe development. You have got this!',
@@ -414,6 +418,7 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasGlasses: false,
     hasBeard: false,
     longHair: true,
+    isFemale: true,
     voiceRateFactor: 0.98,
     voicePitch: 1.08,
     greetings: [
@@ -438,8 +443,9 @@ const List<CoachPersonality> kCoachPersonalities = [
     hasGlasses: true,
     hasBeard: true,
     longHair: false,
-    voiceRateFactor: 0.93,
-    voicePitch: 0.85,
+    isFemale: false,
+    voiceRateFactor: 0.92,
+    voicePitch: 0.83,
     greetings: [
       'Small edges decide games. Keep every pawn move purposeful.',
       'Activate your pieces and deny your opponent counterplay.',

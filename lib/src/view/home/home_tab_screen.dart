@@ -229,7 +229,7 @@ class _HomeScreenState() extends ConsumerState<HomeTabScreen> {
                       onPressed: () {
                         launchUrl(Uri.parse('https://lichess.org/about'));
                       },
-                      child: Text(context.l10n.aboutX('Lichess...')),
+                      child: Text(context.l10n.aboutX('ChessMate')),
                     ),
                   ),
                   const _HomeCustomizationTip(),

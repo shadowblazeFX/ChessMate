@@ -123,7 +123,7 @@ class ChessReviewClassifier {
   /// Objective uniform Expected Points (0..100%) using Lichess/Chess.com-aligned
   /// sigmoid slope (`k = 0.00368208`), with real **mate-distance differentiation**
   /// so delaying mate (e.g. M1 -> M10) loses Expected Points instead of scoring 100%!
-  static double expectedPointsPct(int cp, {int? mate}) {
+  static double expectedPointsPct(int cp, {int? mate, int elo = 1800}) {
     if (mate != null) {
       if (mate == 0) return cp >= 0 ? 100.0 : 0.0;
       final dist = mate.abs().clamp(1, 30);
@@ -136,7 +136,10 @@ class ChessReviewClassifier {
       final mateEdge = (0.05 + (dist - 1) * 0.22).clamp(0.05, 8.0);
       return cp > 0 ? (100.0 - mateEdge) : mateEdge;
     }
-    final z = (0.00368208 * cp).clamp(-40.0, 40.0);
+    // Rating-aware slope (gentler at lower Elo, sharper at master level — single clean pass).
+    final eloC = elo.clamp(400, 3200).toDouble();
+    final scale = (1.0 + 0.00028 * (eloC - 1800.0)).clamp(0.70, 1.30);
+    final z = (0.00368208 * scale * cp).clamp(-40.0, 40.0);
     return 100.0 / (1.0 + math.exp(-z));
   }
 
@@ -234,14 +237,20 @@ class ChessReviewClassifier {
     final hasKnownResult = resultScore != null;
     double blended = accElo;
     if (hasRealElo) {
+      final opp = oppElo.clamp(400, 3200).toDouble();
+      final gap = accElo - opp;
       final outcomeAdj = hasKnownResult
-          ? (resultScore >= 0.9 ? 250.0 : (resultScore <= 0.1 ? -250.0 : 0.0))
+          ? (resultScore >= 0.9
+              ? (220.0 - (gap.clamp(-300.0, 300.0) * 0.25)).clamp(100.0, 300.0)
+              : (resultScore <= 0.1
+                  ? (-220.0 - (gap.clamp(-300.0, 300.0) * 0.25)).clamp(-300.0, -100.0)
+                  : 0.0))
           : 0.0;
-      final oppPerf = (oppElo.clamp(400, 3200) + outcomeAdj).clamp(100.0, 3200.0);
+      final oppPerf = (opp + outcomeAdj).clamp(100.0, 3200.0);
       blended = (0.65 * accElo + 0.35 * oppPerf).clamp(100.0, 3200.0);
     }
     return GameRatingResult(
-      rating: (blended / 50.0).round() * 50,
+      rating: (blended / 10.0).round() * 10,
       hasRealElo: hasRealElo,
       hasKnownResult: hasKnownResult,
     );
@@ -296,13 +305,11 @@ class ChessReviewClassifier {
     final us = before.turn;
     final destSq = visualMoveDestSquare(before, mv);
 
-    // 1. Direct sacrifice of the moved piece (excludes plain equal/winning recaptures).
+    // 1. Direct sacrifice of the moved piece (allows counter-sac recaptures & sharp pawn gambits).
     final isRealValueDrop = victimVal + 100 < moverVal;
-    final allowedRecaptureSac = !isRecapture || (victimVal <= 100 && moverVal >= 320);
-    if (mover.role != Role.pawn &&
-        mover.role != Role.king &&
-        isRealValueDrop &&
-        allowedRecaptureSac) {
+    final allowedRecaptureSac =
+        !isRecapture || (victimVal <= 100 && moverVal >= 320) || (victimVal + 200 < moverVal);
+    if (mover.role != Role.king && isRealValueDrop && allowedRecaptureSac) {
       final attackers = after.board.attacksTo(destSq, opp).squares;
       if (attackers.isNotEmpty) {
         final defenders = after.board.attacksTo(destSq, us).squares;
@@ -311,7 +318,9 @@ class ChessReviewClassifier {
           final ap = after.board.pieceAt(sq);
           if (ap != null) minAtk = math.min(minAtk, attackerValue(ap.role));
         }
-        final losingIfTaken = defenders.isEmpty || minAtk + 100 < moverVal;
+        final losingIfTaken = mover.role == Role.pawn
+            ? (defenders.isEmpty && (after.isCheck || forkTargetCount(after, destSq) >= 1))
+            : (defenders.isEmpty || minAtk + 100 < moverVal);
         if (losingIfTaken && findSacrificeCapture(after, destSq, opp) != null) {
           return SacrificeResult(isSacrifice: true, targetSquare: destSq);
         }
@@ -357,11 +366,9 @@ class ChessReviewClassifier {
           return defBefore.isEmpty || minAtkBefore + 100 < pVal;
         })();
 
-        // Allow causal indirect sacrifices AND desperado / intermediate-check counter-sacrifices!
-        final isDesperadoCheck = wasAttackedAndLosingBefore && after.isCheck && pVal >= 320;
+        // Causal indirect sacrifices only (no false desperado firing on ordinary checks).
         if ((!wasAttackedAndLosingBefore && (newlyAttacked || lostDefender)) ||
-            (createdWithCheck && newlyAttacked) ||
-            isDesperadoCheck) {
+            (createdWithCheck && newlyAttacked)) {
           if (findSacrificeCapture(after, sq, opp) != null) {
             return SacrificeResult(isSacrifice: true, targetSquare: sq);
           }
@@ -426,13 +433,13 @@ class ChessReviewClassifier {
     const double blunThresh = 20.0;
 
     // Rating-based calibration for Brilliant / Great (matches Chess.com Support article).
-    final brilMaxLoss = playerElo < 1400 ? 3.0 : (playerElo < 2000 ? 2.0 : 1.4);
-    final brilMinGapCp = playerElo < 1400 ? 40 : (playerElo < 2000 ? 65 : 90);
-    final brilMinGapWp = playerElo < 1400 ? 3.0 : (playerElo < 2000 ? 4.5 : 6.0);
-    final greatGap = playerElo < 1400 ? 9.5 : (playerElo < 2000 ? 11.5 : 13.5);
+    final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.6 : 1.2);
+    final brilMinGapCp = playerElo < 1400 ? 45 : (playerElo < 2000 ? 70 : 95);
+    final brilMinGapWp = playerElo < 1400 ? 3.2 : (playerElo < 2000 ? 4.8 : 6.2);
+    final greatGap = playerElo < 1400 ? 9.0 : (playerElo < 2000 ? 11.0 : 13.0);
     final oppSwing = bestWp - oppPrevWp;
 
-    // 1. Brilliant (!!): true piece sacrifice (or saving/mating underpromotion),
+    // 1. Brilliant (!!): true piece/tactical sacrifice (or saving/mating underpromotion),
     //    top/near-top move, doesn't leave you worse, and isn't trivially already won (+7/+8).
     if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
       final notBadAfter = playedWpAfter >= 45.0 && (cpAfter == null || cpAfter >= -50);
@@ -455,15 +462,14 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 3. Miss (✕): MUST be checked BEFORE >= 20% Blunder!
-    //    When the opponent just blundered a piece or forced mate and you fail to punish it
-    //    while staying equal/ahead (not hanging yourself into a lost position), that is a Miss.
+    // 3. Miss (✕): Failing to punish an opponent error/mate while staying playable (>= 45% WP).
+    //    Collapsing below 45% WP with >= 20% loss is a Blunder (??), NOT a Miss.
     final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 450);
-    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 40.0) {
+    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 45.0) {
       return ChessMoveClass.miss;
     }
-    final oppGift = oppSwing >= 11.0 && bestWp >= 65.0 && (bestCp == null || bestCp >= 150);
-    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 38.0) {
+    final oppGift = oppSwing >= 9.0 && bestWp >= 62.0 && (bestCp == null || bestCp >= 140);
+    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 45.0) {
       return ChessMoveClass.miss;
     }
 
@@ -472,14 +478,15 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 5. Tricky (!?) — ON by default (matches demo video with Brilliant + Tricky SFX!).
+    // 5. Tricky (!?) — ON by default (Brilliant + Tricky SFX), strictly bounded inside 1.0–5.0%
+    //    so it NEVER steals Inaccuracy (5–10%), Mistake (10–20%), or Blunder (20%+).
     if (!strictChessCom &&
         isTricky &&
         !isBest &&
         !isRecapture &&
-        effLoss >= 1.5 &&
-        effLoss <= 8.5 &&
-        playedWpAfter >= 32.0 &&
+        effLoss >= 1.0 &&
+        effLoss <= 5.0 &&
+        playedWpAfter >= 35.0 &&
         playedWpAfter <= 82.0) {
       return ChessMoveClass.tricky;
     }
@@ -488,48 +495,41 @@ class ChessReviewClassifier {
     if (effLoss > mistThresh) return ChessMoveClass.mistake;
     if (effLoss > inaccThresh) return ChessMoveClass.inaccuracy;
 
-    // Delaying checkmate / allowing faster mate against you
-    if (!isBest &&
-        bestCp != null &&
-        bestCp <= -9000 &&
-        cpAfter != null &&
-        cpAfter <= -9000 &&
-        cpAfter < bestCp) {
-      return ChessMoveClass.inaccuracy;
+    // Delaying checkmate / allowing faster mate against you (severe swings -> Mistake!)
+    if (!isBest && bestCp != null && bestCp <= -9000 && cpAfter != null && cpAfter <= -9000 && cpAfter < bestCp) {
+      return (bestCp - cpAfter) >= 40 ? ChessMoveClass.mistake : ChessMoveClass.inaccuracy;
     }
-    if (!isBest &&
-        bestCp != null &&
-        bestCp >= 9000 &&
-        cpAfter != null &&
-        cpAfter >= 9000 &&
-        (bestCp - cpAfter) >= 30) {
-      return ChessMoveClass.inaccuracy;
+    if (!isBest && bestCp != null && bestCp >= 9000 && cpAfter != null && cpAfter >= 9000) {
+      final delta = bestCp - cpAfter;
+      if (delta >= 50) return ChessMoveClass.mistake;
+      if (delta >= 25) return ChessMoveClass.inaccuracy;
     }
 
     // 7. Great (!): Only critical move turning losing->draw, draw->win, or sole non-losing move.
-    if ((isBest || effLoss <= 0.6) && !isRecapture && !isCheckmate) {
+    //    Allows recaptures/checkmates ONLY when genuinely unique (not routine forced trades).
+    if (isBest || effLoss <= 0.6) {
       if (bestCp != null && bestCp >= 9000) {
         final uniqueMate = secondCp == null || secondCp < 8000;
         final nonTrivial = bestCp < 9990 || matDiffBefore <= 200;
-        if (uniqueMate && nonTrivial) {
+        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 150)) {
           return ChessMoveClass.great;
         }
       } else if (secondWp != null) {
         final gapWp = bestWp - secondWp;
         final savesDraw = playedWpAfter >= 40.0 &&
             playedWpAfter <= 62.0 &&
-            oppPrevWp <= 48.0 &&
-            secondWp <= 34.0 &&
+            oppPrevWp <= 52.0 &&
+            secondWp <= 35.0 &&
             gapWp >= greatGap;
         final findsOnlyWin = playedWpAfter >= 64.0 &&
-            secondWp < 54.0 &&
-            oppPrevWp < 72.0 &&
+            secondWp < 52.0 &&
+            oppPrevWp < 76.0 &&
             gapWp >= greatGap;
-        final sharpOnlyMove = oppSwing >= 10.0 &&
+        final sharpOnlyMove = oppSwing >= 9.0 &&
             secondWp < 52.0 &&
             playedWpAfter >= 52.0 &&
             gapWp >= greatGap;
-        if (savesDraw || findsOnlyWin || sharpOnlyMove) {
+        if ((!isRecapture || gapWp >= greatGap + 4.0) && (savesDraw || findsOnlyWin || sharpOnlyMove)) {
           return ChessMoveClass.great;
         }
       }
@@ -640,15 +640,23 @@ class ChessReviewClassifier {
     if (type == ChessMoveClass.forced) return 'Only legal move — $san is forced.';
     if (type == ChessMoveClass.book) return '$san follows established opening theory.';
     if (type == ChessMoveClass.brilliant) {
+      final sacName = mover != null ? roleName(mover.role) : 'piece';
       return victim != null
-          ? 'Brilliant sacrifice! $san breaks open the position and leaves $oppName scrambling.'
-          : 'Brilliant! $san offers material for a decisive attack or tactical win.';
+          ? 'Brilliant $sacName sacrifice! $san shatters $oppName's position.'
+          : 'Brilliant move! $san offers the $sacName for a decisive attack.';
     }
     if (type == ChessMoveClass.great) {
-      return 'Great find! $san was the only critical move preserving your result.';
+      return after.isCheckmate
+          ? 'Great find! $san delivers the only winning checkmate.'
+          : 'Great find! $san was the critical move keeping the game firmly in your favor.';
     }
     if (type == ChessMoveClass.tricky) {
-      return 'Tricky move! $san poses a sharp tactical question for $oppName.';
+      final forks = forkTargetCount(after, destSq);
+      if (forks >= 2) return 'Tricky fork! $san puts sudden pressure on multiple targets.';
+      if (createsPinToKing(after, destSq, before.turn)) {
+        return 'Tricky pin! $san poses a sharp tactical problem for $oppName.';
+      }
+      return 'Tricky move! $san poses a practical tactical test for $oppName.';
     }
     if (type == ChessMoveClass.miss) {
       if (dropCp >= 9000) {
@@ -663,8 +671,11 @@ class ChessReviewClassifier {
       if (isAttacked && !isDefended && mover != null && mover.role != Role.pawn) {
         return '$san leaves your ${roleName(mover.role)} hanging on ${destSq.name}. ${bestSan != null ? "Best was $bestSan." : ""}';
       }
-      final pawns = (dropCp / 100.0).toStringAsFixed(1);
-      return '$san loses about $pawns pawns. ${bestSan != null ? "$bestSan was much stronger." : "Look for active defense."}';
+      if (after.isCheck == false && dropCp >= 180) {
+        final pawns = (dropCp / 100.0).toStringAsFixed(1);
+        return '$san drops roughly $pawns pawns of advantage. ${bestSan != null ? "$bestSan was much stronger." : "Check $oppName's threats first."}';
+      }
+      return '$san weakens your position sharply. ${bestSan != null ? "$bestSan kept things solid." : "Look for more active defense."}';
     }
     if (type == ChessMoveClass.inaccuracy) {
       if (mateShortening) {

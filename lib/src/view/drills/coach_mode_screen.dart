@@ -970,19 +970,20 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required bool isBook,
     required bool isTopMove,
     required bool usedStockfish,
+    bool isRecapture = false,
+    double? oppPrevWpOverride,
     int playerElo = 1200,
   }) {
     final after = before.play(move);
     final dropCp = math.max(0, bestCp - playedCp);
-    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp);
-    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp);
+    final wpBefore = ChessReviewClassifier.expectedPointsPct(bestCp, elo: playerElo);
+    final wpAfter = ChessReviewClassifier.expectedPointsPct(playedCp, elo: playerElo);
     final wpDrop = math.max(0.0, wpBefore - wpAfter);
-    final secondWp = secondCp != null ? ChessReviewClassifier.expectedPointsPct(secondCp) : null;
+    final secondWp = secondCp != null ? ChessReviewClassifier.expectedPointsPct(secondCp, elo: playerElo) : null;
+    final cleanBook = isBook && wpDrop < 5.0 && dropCp < 65;
 
-    if (isBook && wpDrop < 5.0 && dropCp < 65) return _MoveQuality.book;
-
-    final sac = usedStockfish
-        ? ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: false)
+    final sac = usedStockfish && !cleanBook
+        ? ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: isRecapture)
         : const SacrificeResult(isSacrifice: false);
     final cls = ChessReviewClassifier.classifyMoveV2(
       loss: wpDrop,
@@ -991,15 +992,15 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       bestWp: wpBefore,
       secondWp: secondWp,
       sacrifice: sac.isSacrifice,
-      oppPrevWp: wpBefore,
+      oppPrevWp: oppPrevWpOverride ?? wpBefore,
       playerElo: playerElo,
       underpromoBrilliant: ChessReviewClassifier.isBrilliantUnderpromotion(before, move, wpAfter),
-      isBook: false,
+      isBook: cleanBook,
       isForced: false,
       cpAfter: playedCp,
       bestCp: bestCp,
       secondCp: secondCp,
-      isRecapture: false,
+      isRecapture: isRecapture,
       isCheckmate: after.isCheckmate,
       matDiffBefore: ChessReviewClassifier.materialDiff(before, before.turn),
       strictChessCom: false,
@@ -1349,6 +1350,19 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final sameAsBest = bestMv != null &&
         ChessReviewClassifier.sameMove(beforePos, bestMv, candidate);
 
+    final prevWasCaptureOnTarget = _history.length >= 2 &&
+        _history.last.move.to == candidate.to &&
+        _history[_history.length - 2].position.board.occupied.squares.length >
+            _history.last.position.board.occupied.squares.length;
+    final isRecapMove = beforePos.board.pieceAt(candidate.to) != null && prevWasCaptureOnTarget;
+    final oppPrevWp = _history.length >= 2
+        ? ChessReviewClassifier.expectedPointsPct(
+            beforePos.turn == Side.white
+                ? _history[_history.length - 2].evalWhiteCp
+                : -_history[_history.length - 2].evalWhiteCp,
+            elo: _level.elo,
+          )
+        : null;
     final quality = _classifyMove(
       before: beforePos,
       move: candidate,
@@ -1358,6 +1372,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       isBook: isBook,
       isTopMove: sameAsBest,
       usedStockfish: usedSf,
+      isRecapture: isRecapMove,
+      oppPrevWpOverride: oppPrevWp,
       playerElo: _level.elo,
     );
     final explanation = _explainMoveOutcome(

@@ -10,6 +10,7 @@ class VoiceOption {
     required this.quality,
     required this.isNetwork,
     required this.label,
+    this.gender = 'unknown',
   });
 
   final String name;
@@ -17,6 +18,7 @@ class VoiceOption {
   final int quality;
   final bool isNetwork;
   final String label;
+  final String gender; // 'male' | 'female' | 'unknown'
 }
 
 class StudioVoicePersona {
@@ -62,7 +64,7 @@ class VoiceCoach {
 
   static const MethodChannel _channel = MethodChannel('mobile.lichess.org/tts');
   static const String _kEnabled = 'voice_coach_enabled';
-  static const String _kMode = 'voice_coach_mode_v3'; // 'hf_kokoro' | 'hd_voice' | 'studio_ai'
+  static const String _kMode = 'voice_coach_mode_v4'; // 'hd_voice' | 'hf_kokoro' | 'studio_ai'
   static const String _kRate = 'voice_coach_rate';
   static const String _kPitch = 'voice_coach_pitch_v2';
   static const String _kVoiceName = 'voice_coach_voice_name_v2';
@@ -153,7 +155,7 @@ class VoiceCoach {
 
   static Future<String> getMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kMode) ?? 'hf_kokoro';
+    return prefs.getString(_kMode) ?? 'hd_voice';
   }
 
   static Future<void> setMode(String mode) async {
@@ -192,6 +194,21 @@ class VoiceCoach {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kVoiceName, name);
   }
+
+  static Future<String> getCoachVoiceName(String coachId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final specific = prefs.getString('voice_coach_for_${coachId.toLowerCase()}_v1');
+    if (specific != null && specific.isNotEmpty) return specific;
+    return '';
+  }
+
+  static Future<void> setCoachVoiceName(String coachId, String voiceName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('voice_coach_for_${coachId.toLowerCase()}_v1', voiceName);
+  }
+
+  static String coachGenderLabel(String? coachId) =>
+      coachId?.toLowerCase() == 'opening' ? 'Female' : 'Male';
 
   static Future<String> getStudioPersona() async {
     final prefs = await SharedPreferences.getInstance();
@@ -234,16 +251,16 @@ class VoiceCoach {
   static Future<String> activeEngineLabel() async {
     final mode = await getMode();
     if (mode == 'hf_kokoro') {
-      return 'Free HF Kokoro · Neural';
+      return 'Cloud HF Kokoro · Slow Backup';
     }
     final key = await getApiKey();
     final endpoint = await getCustomEndpoint();
     if (mode == 'studio_ai' && (key.isNotEmpty || endpoint.isNotEmpty)) {
       final persona = await getStudioPersona();
-      return 'Studio AI Voice · $persona';
+      return 'Custom API Voice · $persona';
     }
     final name = await getVoiceName();
-    return name.isNotEmpty ? 'Device Voice · ${name.split('-').last}' : 'Device Neural TTS';
+    return name.isNotEmpty ? 'Instant TTS · ${name.split('-').last}' : 'Instant TTS · 4 Coach Voices';
   }
 
   static Future<List<VoiceOption>> getVoices() async {
@@ -259,6 +276,7 @@ class VoiceCoach {
           quality: m['quality'] as int? ?? 0,
           isNetwork: m['isNetwork'] as bool? ?? false,
           label: m['label'] as String? ?? (m['name'] as String? ?? 'Voice'),
+          gender: m['gender'] as String? ?? 'unknown',
         );
       }).toList();
     } on MissingPluginException {
@@ -420,7 +438,10 @@ class VoiceCoach {
 
     try {
       final effectivePitch = pitch ?? await getPitch();
-      final voiceName = await getVoiceName();
+      final perCoachVoice = coachId != null && coachId.isNotEmpty
+          ? await getCoachVoiceName(coachId)
+          : '';
+      final voiceName = perCoachVoice.isNotEmpty ? perCoachVoice : await getVoiceName();
       if (seq != _speakSeq && interrupt) return;
       _activeEngine = 'hd';
       await _channel.invokeMethod<void>('speak', <String, dynamic>{

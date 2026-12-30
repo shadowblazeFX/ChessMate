@@ -1,6 +1,7 @@
+import 'package:lichess_mobile/src/model/analysis/chess_review_classifier.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// All 11 official Chess.com Game Review move classifications (strict 0/2/5/10/20% EP).
+/// Unified ChessMate move classifications (backed by ChessReviewClassifier).
 enum MoveClassification {
   brilliant('!!', 'Brilliant', Color(0xFF1BACA6), 'A bold, sound sacrifice that keeps or grows your edge.'),
   great('!', 'Great', Color(0xFF5C8BB0), 'Finds the only critical move that saves or wins the game.'),
@@ -9,9 +10,10 @@ enum MoveClassification {
   good('+', 'Good', Color(0xFFA3B86C), 'Solid, playable move (2–5% EP loss).'),
   book('B', 'Book', Color(0xFFA88764), 'Established opening theory.'),
   forced('→', 'Forced', Color(0xFF96AF8B), 'The only legal move in the position.'),
+  tricky('!?', 'Tricky', Color(0xFFAB47BC), 'Sharp practical move posing a tough tactical test (1–5% EP loss).'),
   inaccuracy('?!', 'Inaccuracy', Color(0xFFF7C045), 'Slightly weakens your position (5–10% EP loss).'),
   mistake('?', 'Mistake', Color(0xFFE58F2A), 'Gives your opponent a clear advantage (10–20% EP loss).'),
-  miss('×', 'Miss', Color(0xFFEE6B5B), 'Overlooked a key tactical chance or opponent blunder (<20% EP loss).'),
+  miss('×', 'Miss', Color(0xFFEE6B5B), 'Overlooked a key tactical chance while staying playable.'),
   blunder('??', 'Blunder', Color(0xFFCA3431), 'Serious error losing 20%+ expected points.');
 
   const MoveClassification(this.glyph, this.label, this.color, this.description);
@@ -30,17 +32,43 @@ MoveClassification classifyMove({
   bool isOnlyGoodMove = false,
   bool isSoundSacrifice = false,
   bool opponentBlunderedBefore = false,
+  double playedWpAfter = 55.0,
+  double bestWp = 55.0,
+  int playerElo = 1500,
 }) {
-  if (isBookMove) return MoveClassification.book;
-  if (isForcedMove) return MoveClassification.forced;
-  final loss = winProbLoss < 0 ? 0.0 : winProbLoss;
-  if (isSoundSacrifice && (isBestMove || loss <= 0.02)) return MoveClassification.brilliant;
-  if (loss >= 0.20) return MoveClassification.blunder;
-  if (opponentBlunderedBefore && loss >= 0.10) return MoveClassification.miss;
-  if (loss > 0.10) return MoveClassification.mistake;
-  if (loss > 0.05) return MoveClassification.inaccuracy;
-  if (isOnlyGoodMove && isBestMove) return MoveClassification.great;
-  if (isBestMove) return MoveClassification.best;
-  if (loss <= 0.02) return MoveClassification.excellent;
-  return MoveClassification.good;
+  final lossPct = (winProbLoss < 0 ? 0.0 : winProbLoss) * 100.0;
+  final cls = ChessReviewClassifier.classifyMoveV2(
+    loss: lossPct,
+    isBest: isBestMove,
+    playedWpAfter: playedWpAfter,
+    bestWp: bestWp,
+    secondWp: isOnlyGoodMove ? (bestWp - 14.0).clamp(0.0, 100.0) : null,
+    sacrifice: isSoundSacrifice,
+    oppPrevWp: opponentBlunderedBefore ? (bestWp - 14.0).clamp(0.0, 100.0) : bestWp,
+    playerElo: playerElo,
+    underpromoBrilliant: false,
+    isBook: isBookMove,
+    isForced: isForcedMove,
+    cpAfter: null,
+    bestCp: null,
+    secondCp: null,
+    isRecapture: false,
+    isCheckmate: false,
+    matDiffBefore: 0,
+    strictChessCom: false,
+  );
+  return switch (cls) {
+    ChessMoveClass.brilliant => MoveClassification.brilliant,
+    ChessMoveClass.great => MoveClassification.great,
+    ChessMoveClass.best => MoveClassification.best,
+    ChessMoveClass.excellent => MoveClassification.excellent,
+    ChessMoveClass.good => MoveClassification.good,
+    ChessMoveClass.book => MoveClassification.book,
+    ChessMoveClass.forced => MoveClassification.forced,
+    ChessMoveClass.tricky => MoveClassification.tricky,
+    ChessMoveClass.inaccuracy => MoveClassification.inaccuracy,
+    ChessMoveClass.mistake => MoveClassification.mistake,
+    ChessMoveClass.miss => MoveClassification.miss,
+    ChessMoveClass.blunder => MoveClassification.blunder,
+  };
 }

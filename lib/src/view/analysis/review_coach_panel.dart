@@ -8,8 +8,7 @@ import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Appends Chess.com-style 10-type classification guide & Professional Voice Coach summary
-/// cleanly beneath Lichess's official GameSummaryTable without altering official widgets.
+/// Unified ChessMate Coach summary & 12-type move classification guide.
 class ReviewCoachPanel extends StatefulWidget {
   const ReviewCoachPanel({
     required this.playersAnalysis,
@@ -177,7 +176,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Professional Voice Coach',
+                            'ChessMate Coach',
                             style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           Text(
@@ -251,7 +250,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
                     OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).push(GameImportRoadmapScreen.buildRoute()),
                       icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                      label: const Text('Build Roadmap'),
+                      label: const Text('Game Review'),
                     ),
                   ],
                 ),
@@ -296,7 +295,7 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Move Classification Guide (11 Chess.com Types)',
+                  'Move Classification Guide (12 Types)',
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),

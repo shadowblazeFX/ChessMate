@@ -263,71 +263,39 @@ class MainActivity : FlutterActivity() {
     return chunks
   }
 
-  private fun pickBestVoice(preferredName: String?, coachId: String? = null): Voice? {
-    val voices = try {
-      tts?.voices?.toList() ?: emptyList()
-    } catch (_: Exception) {
-      emptyList()
+  private fun detectVoiceGender(v: Voice): String {
+    val n = v.name.lowercase(Locale.US)
+    // 1. Explicit gender tags in voice name always win (e.g. #female_1, #male_2, wavenet-f, etc.)
+    if (Regex("(^|[#\\-_\\s])(female|woman|girl|zira|aria|jenny|samantha|victoria|karen|moira|tessa|serena|kate)([#\\-_\\s\\d]|$)").containsMatchIn(n)) {
+      return "female"
     }
-    if (voices.isEmpty()) return null
-    // If user didn't pick a specific coach persona, honor explicit voiceName first.
-    if (coachId.isNullOrBlank() && !preferredName.isNullOrBlank()) {
-      voices.firstOrNull { it.name == preferredName }?.let { return it }
+    if (Regex("(^|[#\\-_\\s])(male|man|boy|david|mark|george|daniel|oliver|arthur|alex|fred|rishi|aaron)([#\\-_\\s\\d]|$)").containsMatchIn(n)) {
+      return "male"
     }
-    val english = voices.filter { v ->
-      v.locale.language.equals("en", ignoreCase = true) &&
-        !(v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) ?: false)
-    }
-    if (english.isEmpty()) return null
-
-    // Always rank neural/network HD voices first (ZERO API key required on Android Google TTS!).
-    val ranked = english.sortedWith(
-      compareByDescending<Voice> { it.isNetworkConnectionRequired }
-        .thenByDescending { it.quality }
-        .thenBy { it.name },
+    // 2. Verified Google Speech Services speaker-code lookup (en-us/en-gb/en-in/en-au)
+    val femaleCodes = setOf(
+      "tpc", "tpf", "iog", "sfb", "oaf", "ova",       // en-US female
+      "gba", "gbc", "gbg", "fis",                      // en-GB female
+      "ena", "enc", "ahp", "cxx",                      // en-IN female
+      "aua", "auc", "afh",                             // en-AU female
     )
-
-    if (!coachId.isNullOrBlank()) {
-      val targetCountry = when (coachId) {
-        "tactical" -> "IN" // Coach Vishy — crisp Indian English
-        "mentor" -> "US"   // Coach David — warm American English
-        "opening" -> "US"  // Coach Maya — clear female English
-        "endgame" -> "GB"  // Coach Viktor — calm British English
-        else -> "US"
-      }
-      val wantFemale = coachId == "opening"
-      fun matchesGender(v: Voice): Boolean {
-        val n = v.name.lowercase(Locale.US)
-        val femaleHints = listOf("sfg", "tpc", "tpf", "iol", "iog", "sfb", "fis", "rjs", "female", "woman")
-        val maleHints = listOf("iom", "iob", "tpd", "sfe", "gba", "gbb", "gbc", "ind", "male", "man")
-        return if (wantFemale) {
-          femaleHints.any { n.contains(it) } || !maleHints.any { n.contains(it) }
-        } else {
-          maleHints.any { n.contains(it) } || !femaleHints.any { n.contains(it) }
-        }
-      }
-      // 1st choice: matching accent + gender + highest quality neural voice
-      ranked.firstOrNull { it.locale.country.equals(targetCountry, ignoreCase = true) && matchesGender(it) }?.let { return it }
-      // 2nd choice: matching accent
-      ranked.firstOrNull { it.locale.country.equals(targetCountry, ignoreCase = true) }?.let { return it }
-      // 3rd choice: pick distinct index among top ranked voices so every coach sounds different!
-      val distinctIdx = when (coachId) {
-        "tactical" -> 0
-        "mentor" -> 1
-        "opening" -> 2
-        "endgame" -> 3
-        else -> 0
-      }
-      return ranked[distinctIdx % ranked.size]
+    val maleCodes = setOf(
+      "tpd", "iom", "iol", "sfe", "oam",              // en-US male
+      "gbb", "gbd", "rjs",                             // en-GB male
+      "end", "ene", "cfz",                             // en-IN male
+      "aub", "aud",                                    // en-AU male
+    )
+    val m = Regex("en-[a-z]{2}-x-([a-z]{3})").find(n)
+      ?: Regex("-(?:x-)?([a-z]{3})(?:[#\\-]|$)").find(n)
+    val code = m?.groupValues?.getOrNull(1)
+    if (code != null) {
+      if (code in femaleCodes) return "female"
+      if (code in maleCodes) return "male"
     }
-
-    if (!preferredName.isNullOrBlank()) {
-      voices.firstOrNull { it.name == preferredName }?.let { return it }
-    }
-    return ranked.firstOrNull()
+    return "unknown"
   }
 
-  private fun listRankedVoices(): List<Map<String, Any>> {
+  private fun installedEnglishVoices(): List<Voice> {
     val voices = try {
       tts?.voices?.toList() ?: emptyList()
     } catch (_: Exception) {
@@ -338,25 +306,112 @@ class MainActivity : FlutterActivity() {
         v.locale.language.equals("en", ignoreCase = true) &&
           !(v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) ?: false)
       }
+      // Prefer FAST on-device local voices first (instant playback, zero network lag), then highest quality!
       .sortedWith(
-        compareByDescending<Voice> { it.isNetworkConnectionRequired }
+        compareBy<Voice> { it.isNetworkConnectionRequired }
           .thenByDescending { it.quality }
           .thenBy { it.name },
       )
-      .take(40)
-      .map { v ->
-        val qualityLabel = when {
-          v.quality >= Voice.QUALITY_VERY_HIGH -> "Studio HD"
-          v.quality >= Voice.QUALITY_HIGH -> "High Quality"
-          else -> "Standard"
+  }
+
+  private fun pickBestVoice(preferredName: String?, coachId: String? = null): Voice? {
+    val ranked = installedEnglishVoices()
+    if (ranked.isEmpty()) return null
+
+    // Always honor explicit user-chosen voice for this coach/session if installed!
+    if (!preferredName.isNullOrBlank()) {
+      ranked.firstOrNull { it.name == preferredName }?.let { return it }
+    }
+
+    if (!coachId.isNullOrBlank()) {
+      val id = coachId.lowercase(Locale.ROOT)
+      val wantGender = if (id == "opening") "female" else "male"
+      val preferredCountries = when (id) {
+        "tactical" -> listOf("IN", "GB", "US", "AU") // Coach Vishy — Male, crisp Indian/Commonwealth
+        "mentor" -> listOf("US", "CA", "AU", "GB")   // Coach David — Male, warm American
+        "opening" -> listOf("US", "GB", "IN", "AU")  // Coach Maya — Female, clear expressive
+        "endgame" -> listOf("GB", "AU", "US", "IN")  // Coach Viktor — Male, deep British GM
+        else -> listOf("US", "GB", "IN", "AU")
+      }
+
+      // STRICT gender pool — NEVER mix male and female voices when same-gender voices exist!
+      val sameGender = ranked.filter { detectVoiceGender(it) == wantGender }
+      if (sameGender.isNotEmpty()) {
+        // Assign distinct voices across the 3 male coaches so every coach has a unique voice ID.
+        if (wantGender == "male") {
+          val maleOrder = listOf("tactical", "mentor", "endgame")
+          val assigned = mutableMapOf<String, Voice>()
+          val usedNames = mutableSetOf<String>()
+          for (cid in maleOrder) {
+            val prefs = when (cid) {
+              "tactical" -> listOf("IN", "GB", "US", "AU")
+              "mentor" -> listOf("US", "CA", "AU", "GB")
+              else -> listOf("GB", "AU", "US", "IN")
+            }
+            var chosen: Voice? = null
+            for (cc in prefs) {
+              chosen = sameGender.firstOrNull {
+                it.locale.country.equals(cc, ignoreCase = true) && it.name !in usedNames
+              }
+              if (chosen != null) break
+            }
+            if (chosen == null) {
+              chosen = sameGender.firstOrNull { it.name !in usedNames }
+            }
+            if (chosen == null) {
+              val fallbackIdx = maleOrder.indexOf(cid).coerceAtLeast(0)
+              chosen = sameGender[fallbackIdx % sameGender.size]
+            }
+            assigned[cid] = chosen
+            usedNames.add(chosen.name)
+          }
+          assigned[id]?.let { return it }
         }
-        val kind = if (v.isNetworkConnectionRequired) "Neural Cloud" else "Device"
+        // Female coach (Coach Maya) or fallback within exact same gender:
+        for (cc in preferredCountries) {
+          sameGender.firstOrNull { it.locale.country.equals(cc, ignoreCase = true) }?.let { return it }
+        }
+        return sameGender.first()
+      }
+
+      // Only if device has zero recognized voices of that gender, use unknown-gender voices (still avoiding known opposite gender!)
+      val neutralPool = ranked.filter { detectVoiceGender(it) == "unknown" }
+      if (neutralPool.isNotEmpty()) {
+        for (cc in preferredCountries) {
+          neutralPool.firstOrNull { it.locale.country.equals(cc, ignoreCase = true) }?.let { return it }
+        }
+        return neutralPool.first()
+      }
+      return ranked.first()
+    }
+
+    return ranked.firstOrNull()
+  }
+
+  private fun listRankedVoices(): List<Map<String, Any>> {
+    return installedEnglishVoices()
+      .take(60)
+      .map { v ->
+        val gender = detectVoiceGender(v)
+        val genderTag = when (gender) {
+          "female" -> "Female"
+          "male" -> "Male"
+          else -> "Auto"
+        }
+        val qualityLabel = when {
+          v.quality >= Voice.QUALITY_VERY_HIGH -> "HD"
+          v.quality >= Voice.QUALITY_HIGH -> "High"
+          else -> "Std"
+        }
+        val kind = if (v.isNetworkConnectionRequired) "Cloud" else "Instant"
+        val country = v.locale.country.ifBlank { "EN" }
         mapOf(
           "name" to v.name,
           "locale" to "${v.locale.language}-${v.locale.country}",
           "quality" to v.quality,
           "isNetwork" to v.isNetworkConnectionRequired,
-          "label" to "${v.locale.country.ifBlank { "EN" }} · $kind · $qualityLabel (${v.name.takeLast(12)})",
+          "gender" to gender,
+          "label" to "$genderTag · $country · $kind $qualityLabel (${v.name.takeLast(10)})",
         )
       }
   }
