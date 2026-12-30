@@ -437,7 +437,7 @@ class StudioStore {
 
   static Future<bool> getReviewShowThreatArrow() async {
     final p = await SharedPreferences.getInstance();
-    return p.getBool(_kReviewThreatArrow) ?? true;
+    return p.getBool(_kReviewThreatArrow) ?? false;
   }
 
   static Future<void> setReviewShowThreatArrow(bool v) async {
@@ -447,7 +447,7 @@ class StudioStore {
 
   static Future<bool> getReviewStrictChessCom() async {
     final p = await SharedPreferences.getInstance();
-    return p.getBool(_kReviewStrictChessCom) ?? true;
+    return p.getBool(_kReviewStrictChessCom) ?? false;
   }
 
   static Future<void> setReviewStrictChessCom(bool v) async {

@@ -1002,7 +1002,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       isRecapture: false,
       isCheckmate: after.isCheckmate,
       matDiffBefore: ChessReviewClassifier.materialDiff(before, before.turn),
-      strictChessCom: true,
+      strictChessCom: false,
     );
     return switch (cls) {
       ChessMoveClass.brilliant => _MoveQuality.brilliant,

@@ -312,8 +312,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   bool _showEvalBar = true;
   bool _showBadges = true;
   bool _showGreenArrow = true;
-  bool _showThreatArrow = true;
-  bool _strictChessCom = true;
+  bool _showThreatArrow = false;
+  bool _strictChessCom = false;
   bool _useTablebase = true;
   int _maxPlies = 0; // 0 = Full Game
   bool _feedbackSfxOn = true;
@@ -1011,13 +1011,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final enemyRecaptures = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     if (enemyRecaptures && victim != null && !after.isCheck) return '';
     if (after.isCheckmate) return '';
-    if (_forkTargetCount(after, move.to) >= 2) return 'fork';
-    // Only flag genuine bait sacrifice or undefended rook/queen trap!
+    final destSq = visualMoveDestSquare(before, move);
+    if (ChessReviewClassifier.forkTargetCount(after, destSq) >= 2) return 'fork';
+    if (ChessReviewClassifier.createsPinToKing(after, destSq, before.turn)) return 'pin';
+    // Flag genuine bait sacrifice or undefended rook/queen trap!
     final sacRes = ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: false);
     if (sacRes.isSacrifice) return 'trap_bait';
-    final pieceNow = after.board.pieceAt(move.to);
+    final pieceNow = after.board.pieceAt(destSq);
     if (pieceNow != null && pieceNow.role != Role.pawn && !after.isCheck) {
-      for (final sq in attacks(pieceNow, move.to, after.board.occupied).squares) {
+      for (final sq in attacks(pieceNow, destSq, after.board.occupied).squares) {
         final t = after.board.pieceAt(sq);
         if (t != null &&
             t.color == opp &&
@@ -2256,26 +2258,17 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   void _playReviewFeedbackSfx(ReviewMoveType type) {
     _sfxTimer?.cancel();
     if (!_feedbackSfxOn) return;
-    final sound = switch (type) {
+    final Sound? sound = switch (type) {
       ReviewMoveType.brilliant => Sound.reviewBrilliant,
-      ReviewMoveType.great => Sound.reviewGreat,
       ReviewMoveType.tricky => Sound.reviewGreat,
-      ReviewMoveType.best => Sound.reviewBest,
-      ReviewMoveType.book => Sound.reviewBook,
-      ReviewMoveType.inaccuracy => Sound.reviewInaccuracy,
-      ReviewMoveType.mistake => Sound.reviewMistake,
-      ReviewMoveType.miss => Sound.reviewMistake,
-      ReviewMoveType.blunder => Sound.reviewBlunder,
       _ => null,
     };
     if (sound == null) return;
-    final delayMs = type == ReviewMoveType.brilliant ? 55 : 70;
-    final vol = (type == ReviewMoveType.brilliant || type == ReviewMoveType.blunder) ? 0.92 : 0.78;
-    _sfxTimer = Timer(Duration(milliseconds: delayMs), () {
-      if (mounted) {
-        ref.read(soundServiceProvider).play(sound, volume: vol);
-      }
-    });
+    // Play immediately with zero artificial timer delay (already preloaded in RAM).
+    ref.read(soundServiceProvider).play(
+      sound,
+      volume: type == ReviewMoveType.brilliant ? 0.95 : 0.88,
+    );
   }
 
   void _stopAutoPlay({bool silent = false}) {
@@ -2442,7 +2435,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     _syncBoard(playSound: clamped >= 0);
     _triggerBadgeAnimation();
     _scrollStripTo(clamped);
-    unawaited(_maybeLoadTablebase());
     final ply = _activePly;
     final willSpeak = (speak || _voiceOn) && ply != null;
     if (willSpeak) {
@@ -3061,48 +3053,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               },
             ),
             ListTile(
-              leading: const Icon(Icons.explore_outlined, color: Color(0xFFA88865)),
-              title: const Text('Opening Explorer', style: TextStyle(color: Colors.white)),
-              subtitle: const Text('Masters & Lichess move win-rates', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _openExplorerSheet();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.analytics_outlined, color: Color(0xFF5C8BB0)),
-              title: const Text('Self-Analysis (Multi-PV)', style: TextStyle(color: Colors.white)),
-              subtitle: const Text('Live top 3 Stockfish lines here', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _openSelfAnalysisSheet();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.sports_esports_outlined, color: Color(0xFF81B64C)),
-              title: const Text('Finish vs Coach from Here', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _finishVsCoachFromHere();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_rounded, color: Colors.white70),
-              title: const Text('Copy Annotated PGN', style: TextStyle(color: Colors.white)),
-              onTap: _plies.isEmpty
-                  ? null
-                  : () async {
-                      Navigator.of(ctx).pop();
-                      await Clipboard.setData(ClipboardData(text: _buildFullPgn(annotated: true)));
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Annotated PGN copied to clipboard!')),
-                      );
-                    },
-            ),
-            ListTile(
               leading: Icon(_feedbackSfxOn ? Icons.music_note_rounded : Icons.music_off_rounded, color: _feedbackSfxOn ? const Color(0xFF1BACA6) : Colors.white70),
-              title: Text(_feedbackSfxOn ? 'Mute Review Sound Effects' : 'Enable Review Sound Effects', style: const TextStyle(color: Colors.white)),
+              title: Text(_feedbackSfxOn ? 'Mute Brilliant & Tricky SFX' : 'Enable Brilliant & Tricky SFX', style: const TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.of(ctx).pop();
                 final next = !_feedbackSfxOn;
@@ -3164,19 +3116,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                 StudioStore.setReviewShowGreenArrow(next);
               },
             ),
-            ListTile(
-              leading: Icon(
-                _showThreatArrow ? Icons.warning_amber_rounded : Icons.warning_amber_outlined,
-                color: _showThreatArrow ? const Color(0xFFCA3431) : Colors.white70,
-              ),
-              title: Text(_showThreatArrow ? 'Hide Threat Arrow' : 'Show Threat Arrow', style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                final next = !_showThreatArrow;
-                setState(() => _showThreatArrow = next);
-                StudioStore.setReviewShowThreatArrow(next);
-              },
-            ),
+
             ListTile(
               leading: const Icon(Icons.tune_rounded, color: Colors.white),
               title: const Text('Engine, Depth & MultiPV Settings', style: const TextStyle(color: Colors.white)),
@@ -3292,17 +3232,25 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final allTypes = _strictChessCom
         ? ReviewMoveType.values.where((t) => t != ReviewMoveType.tricky).toList()
         : ReviewMoveType.values;
-    final rowsToShow = _expandAllRows ? allTypes : compactOrder;
+    final hasTricky = !_strictChessCom &&
+        (_countType(Side.white, ReviewMoveType.tricky) > 0 ||
+            _countType(Side.black, ReviewMoveType.tricky) > 0);
+    final compactWithTricky = hasTricky
+        ? const [
+            ReviewMoveType.brilliant,
+            ReviewMoveType.great,
+            ReviewMoveType.tricky,
+            ReviewMoveType.best,
+            ReviewMoveType.mistake,
+            ReviewMoveType.miss,
+            ReviewMoveType.blunder,
+          ]
+        : compactOrder;
+    final rowsToShow = _expandAllRows ? allTypes : compactWithTricky;
     final accDiff = _whiteAccuracy - _blackAccuracy;
     final wWinsAcc = accDiff > 0.05;
     final bWinsAcc = accDiff < -0.05;
-    final keyMoments = _plies
-        .where((p) => _isKeyMomentType(p.type))
-        .take(10)
-        .toList();
-    final retryCount = _plies
-        .where((p) => p.before.turn == widget.userSide && p.type.isRetryable)
-        .length;
+
     return Column(
       children: [
         Expanded(
@@ -3335,60 +3283,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     },
                   ),
                 ),
-              if (keyMoments.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Text('Key Moments', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-                    const Spacer(),
-                    if (_retriedFixed.isNotEmpty)
-                      Text(
-                        '${_retriedFixed.length}/$retryCount retried',
-                        style: const TextStyle(color: Color(0xFF9CD462), fontSize: 11.5, fontWeight: FontWeight.w700),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: keyMoments.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (context, idx) {
-                      final km = keyMoments[idx];
-                      final mvNum = km.before.fullmoves;
-                      final label = km.before.turn == Side.white ? '$mvNum.${km.san}' : '$mvNum...${km.san}';
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          setState(() {
-                            _hasStartedReview = true;
-                            _showSummary = false;
-                          });
-                          _goTo(km.plyIndex, speak: _voiceOn);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF3A3834),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: km.type.color.withValues(alpha: 0.65)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _ReviewBadgeCircle(type: km.type, size: 16),
-                              const SizedBox(width: 5),
-                              Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -3540,23 +3434,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (retryCount > 0) ...[
-                  SizedBox(
-                    width: double.infinity,
-                    height: 42,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFF7C631),
-                        side: const BorderSide(color: Color(0x88F7C631)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      icon: const Icon(Icons.replay_rounded, size: 18),
-                      onPressed: _retryMistakesFromSummary,
-                      label: Text('Retry Mistakes ($retryCount)', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
+
                 if (_hasStartedReview) ...[
                   SizedBox(
                     width: double.infinity,
@@ -3756,10 +3634,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final baseEvalText = isFinalMove && cleanResult.isNotEmpty && cleanResult != '*'
         ? cleanResult
         : _formatEval(evalCp, mateWhite);
-    final depthTag = (ply != null && ply.depth > 0 && ply.type != ReviewMoveType.book)
-        ? ' · D${ply.depth}'
-        : '';
-    final evalText = '$baseEvalText$depthTag';
+    final evalText = baseEvalText;
     final canRetry = ply != null && ply.type.isRetryable;
 
     final showNoteText = _showingLine && _showNotes.isNotEmpty
@@ -3776,9 +3651,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             ply.type == ReviewMoveType.blunder ||
             ply.type == ReviewMoveType.mistake) &&
         (ply.proofMoves.isNotEmpty || ply.pvMoves.isNotEmpty || ply.bestMove != null);
-    final pvHint = (!_showingLine && ply != null && ply.pvSan.isNotEmpty && ply.type != ReviewMoveType.book)
-        ? ply.pvSan.take(4).join(' ')
-        : '';
+    const pvHint = '';
     final bubbleMsg = _retryFeedback.isNotEmpty
         ? _retryFeedback
         : (_showingLine
@@ -3848,27 +3721,6 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       ),
                     ),
             ),
-
-            if (_tbByFen[_activePos.fen] != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1BACA6).withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF1BACA6).withValues(alpha: 0.55)),
-                    ),
-                    child: Text(
-                      'Syzygy 7-piece: ${_tbByFen[_activePos.fen]!.displayLabel}'
-                      '${_tbByFen[_activePos.fen]!.bestSan != null ? " · Best ${_tbByFen[_activePos.fen]!.bestSan}" : ""}',
-                      style: const TextStyle(color: Color(0xFF7DE2DD), fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
 
             if (pvHint.isNotEmpty && !_retryMode)
               Padding(

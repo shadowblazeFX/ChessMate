@@ -357,12 +357,11 @@ class ChessReviewClassifier {
           return defBefore.isEmpty || minAtkBefore + 100 < pVal;
         })();
 
-        // Exclude leaving an already-hanging piece hanging unless the move gives check / creates an even stronger sacrifice.
-        if (!wasAttackedAndLosingBefore && (newlyAttacked || lostDefender)) {
-          if (findSacrificeCapture(after, sq, opp) != null) {
-            return SacrificeResult(isSacrifice: true, targetSquare: sq);
-          }
-        } else if (createdWithCheck && newlyAttacked) {
+        // Allow causal indirect sacrifices AND desperado / intermediate-check counter-sacrifices!
+        final isDesperadoCheck = wasAttackedAndLosingBefore && after.isCheck && pVal >= 320;
+        if ((!wasAttackedAndLosingBefore && (newlyAttacked || lostDefender)) ||
+            (createdWithCheck && newlyAttacked) ||
+            isDesperadoCheck) {
           if (findSacrificeCapture(after, sq, opp) != null) {
             return SacrificeResult(isSacrifice: true, targetSquare: sq);
           }
@@ -426,28 +425,25 @@ class ChessReviewClassifier {
     const double mistThresh = 10.0;
     const double blunThresh = 20.0;
 
-    // Rating-based generosity ONLY for Brilliant/Great (matches Chess.com Support article).
-    final brilMaxLoss = playerElo < 1400 ? 2.2 : (playerElo < 2000 ? 1.6 : 1.2);
-    final brilMinGapCp = playerElo < 1400 ? 55 : (playerElo < 2000 ? 80 : 105);
-    final brilMinGapWp = playerElo < 1400 ? 4.0 : (playerElo < 2000 ? 5.5 : 7.0);
-    final greatGap = playerElo < 1400 ? 11.0 : (playerElo < 2000 ? 13.0 : 15.0);
+    // Rating-based calibration for Brilliant / Great (matches Chess.com Support article).
+    final brilMaxLoss = playerElo < 1400 ? 3.0 : (playerElo < 2000 ? 2.0 : 1.4);
+    final brilMinGapCp = playerElo < 1400 ? 40 : (playerElo < 2000 ? 65 : 90);
+    final brilMinGapWp = playerElo < 1400 ? 3.0 : (playerElo < 2000 ? 4.5 : 6.0);
+    final greatGap = playerElo < 1400 ? 9.5 : (playerElo < 2000 ? 11.5 : 13.5);
     final oppSwing = bestWp - oppPrevWp;
 
-    // 1. Brilliant (!!): Chess.com 4-part gate:
-    //    (a) real sacrifice (or saving/mating underpromotion)
-    //    (b) best or nearly best
-    //    (c) not in a bad position after
-    //    (d) NOT already completely winning without the sacrifice!
+    // 1. Brilliant (!!): true piece sacrifice (or saving/mating underpromotion),
+    //    top/near-top move, doesn't leave you worse, and isn't trivially already won (+7/+8).
     if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
-      final notBadAfter = playedWpAfter >= 47.0 && (cpAfter == null || cpAfter >= -30);
+      final notBadAfter = playedWpAfter >= 45.0 && (cpAfter == null || cpAfter >= -50);
       final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
       final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
       final hasClearSuperiority = clearGapCp || clearGapWp || secondWp == null;
-      final notAlreadyWonWithoutSac = (secondWp == null && (bestCp == null || bestCp < 650) && matDiffBefore < 450) ||
-          (secondWp != null && secondWp < 82.0);
+      final notAlreadyWonWithoutSac = (secondWp == null && (bestCp == null || bestCp < 750) && matDiffBefore < 550) ||
+          (secondWp != null && secondWp < 88.0);
       final mateSac = bestCp != null &&
           bestCp >= 9000 &&
-          (isBest || effLoss <= 1.0) &&
+          (isBest || effLoss <= 1.2) &&
           (secondCp == null || secondCp < 8000);
       if (notBadAfter && (underpromoBrilliant || (notAlreadyWonWithoutSac && (mateSac || hasClearSuperiority)))) {
         return ChessMoveClass.brilliant;
@@ -459,32 +455,32 @@ class ChessReviewClassifier {
       return ChessMoveClass.blunder;
     }
 
-    // 3. Strict Chess.com Blunder cutoff: >= 20% Expected Points loss is ALWAYS Blunder (??)
+    // 3. Miss (✕): MUST be checked BEFORE >= 20% Blunder!
+    //    When the opponent just blundered a piece or forced mate and you fail to punish it
+    //    while staying equal/ahead (not hanging yourself into a lost position), that is a Miss.
+    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 450);
+    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 40.0) {
+      return ChessMoveClass.miss;
+    }
+    final oppGift = oppSwing >= 11.0 && bestWp >= 65.0 && (bestCp == null || bestCp >= 150);
+    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 38.0) {
+      return ChessMoveClass.miss;
+    }
+
+    // 4. Strict Chess.com Blunder cutoff: >= 20% Expected Points loss is Blunder (??)
     if (effLoss >= blunThresh) {
       return ChessMoveClass.blunder;
     }
 
-    // 4. Miss (✕): Failed to capitalize on opponent's blunder OR missed forced mate
-    //    dropping into a non-completely-winning position (strictly below 20% Blunder cap!).
-    final missedMate = bestCp != null && bestCp >= 9000 && (cpAfter == null || cpAfter < 450);
-    if (missedMate && effLoss >= 5.0 && playedWpAfter >= 35.0) {
-      return ChessMoveClass.miss;
-    }
-    final oppGift = oppSwing >= 12.0 && bestWp >= 68.0 && (bestCp == null || bestCp >= 160);
-    if (oppGift && effLoss >= mistThresh && playedWpAfter >= 30.0) {
-      return ChessMoveClass.miss;
-    }
-
-    // 5. Optional legacy Tricky (!?) — OFF in strict Chess.com 11-type mode!
+    // 5. Tricky (!?) — ON by default (matches demo video with Brilliant + Tricky SFX!).
     if (!strictChessCom &&
         isTricky &&
         !isBest &&
         !isRecapture &&
-        !isCapture &&
-        effLoss >= 2.0 &&
-        effLoss <= 5.0 &&
-        playedWpAfter >= 35.0 &&
-        playedWpAfter <= 78.0) {
+        effLoss >= 1.5 &&
+        effLoss <= 8.5 &&
+        playedWpAfter >= 32.0 &&
+        playedWpAfter <= 82.0) {
       return ChessMoveClass.tricky;
     }
 
@@ -511,27 +507,27 @@ class ChessReviewClassifier {
     }
 
     // 7. Great (!): Only critical move turning losing->draw, draw->win, or sole non-losing move.
-    if ((isBest || effLoss <= 0.35) && !isRecapture && !isCheckmate) {
+    if ((isBest || effLoss <= 0.6) && !isRecapture && !isCheckmate) {
       if (bestCp != null && bestCp >= 9000) {
         final uniqueMate = secondCp == null || secondCp < 8000;
-        final nonTrivial = bestCp < 9990 || matDiffBefore <= 150;
+        final nonTrivial = bestCp < 9990 || matDiffBefore <= 200;
         if (uniqueMate && nonTrivial) {
           return ChessMoveClass.great;
         }
       } else if (secondWp != null) {
         final gapWp = bestWp - secondWp;
-        final savesDraw = playedWpAfter >= 42.0 &&
-            playedWpAfter <= 58.0 &&
-            oppPrevWp <= 45.0 &&
-            secondWp <= 30.0 &&
-            gapWp >= greatGap + 2.0;
-        final findsOnlyWin = playedWpAfter >= 66.0 &&
+        final savesDraw = playedWpAfter >= 40.0 &&
+            playedWpAfter <= 62.0 &&
+            oppPrevWp <= 48.0 &&
+            secondWp <= 34.0 &&
+            gapWp >= greatGap;
+        final findsOnlyWin = playedWpAfter >= 64.0 &&
+            secondWp < 54.0 &&
+            oppPrevWp < 72.0 &&
+            gapWp >= greatGap;
+        final sharpOnlyMove = oppSwing >= 10.0 &&
             secondWp < 52.0 &&
-            oppPrevWp < 68.0 &&
-            gapWp >= greatGap + 2.0;
-        final sharpOnlyMove = oppSwing >= 12.0 &&
-            secondWp < 50.0 &&
-            playedWpAfter >= 55.0 &&
+            playedWpAfter >= 52.0 &&
             gapWp >= greatGap;
         if (savesDraw || findsOnlyWin || sharpOnlyMove) {
           return ChessMoveClass.great;

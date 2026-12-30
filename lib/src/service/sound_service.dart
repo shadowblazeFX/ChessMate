@@ -11,7 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:sound_effect/sound_effect.dart';
 
 /// Maximum number of concurrent sounds that can be played.
-const _kMaxConcurrentStreams = 6;
+const _kMaxConcurrentStreams = 8;
 
 final _soundEffectPlugin = SoundEffect();
 
@@ -131,18 +131,37 @@ Future<void> _loadAllSounds(SoundTheme soundTheme, {Set<Sound> excluded = _emtpy
   );
 }
 
+const Set<Sound> _kStandardOnlySounds = {
+  Sound.learnTake,
+  Sound.learnLevelStart,
+  Sound.learnLevelEnd,
+  Sound.learnStageStart,
+  Sound.learnStageEnd,
+  Sound.learnFailure,
+  Sound.reviewBrilliant,
+  Sound.reviewGreat,
+  Sound.reviewBest,
+  Sound.reviewBook,
+  Sound.reviewInaccuracy,
+  Sound.reviewMistake,
+  Sound.reviewBlunder,
+};
+
 /// Loads a single sound from the given [SoundTheme].
 Future<void> _loadSound(SoundTheme theme, Sound sound) async {
   final themePath = 'assets/sounds/${theme.name}';
   const standardPath = 'assets/sounds/standard';
   final soundId = sound.name;
   final file = '$soundId.$_extension';
-  String fullPath = '$themePath/$file';
-  // If the sound file is not found in the theme, fallback to the standard theme.
-  try {
-    await rootBundle.load(fullPath);
-  } catch (_) {
-    fullPath = '$standardPath/$file';
+  String fullPath = _kStandardOnlySounds.contains(sound)
+      ? '$standardPath/$file'
+      : '$themePath/$file';
+  if (!_kStandardOnlySounds.contains(sound)) {
+    try {
+      await rootBundle.load(fullPath);
+    } catch (_) {
+      fullPath = '$standardPath/$file';
+    }
   }
   if (Platform.isLinux) {
     await _linuxSoundPlayer.load(theme, soundId, fullPath);
@@ -153,7 +172,7 @@ Future<void> _loadSound(SoundTheme theme, Sound sound) async {
 
 /// Service to play game sounds.
 class SoundService(final Ref _ref) {
-  SoundTheme? _preloadedReviewTheme;
+  static SoundTheme? _preloadedReviewTheme;
   /// Initialize the sound service.
   ///
   /// This will load the sounds from assets and make them ready to be played.
@@ -174,6 +193,7 @@ class SoundService(final Ref _ref) {
         await _soundEffectPlugin.initialize(maxStreams: _kMaxConcurrentStreams);
       }
       await _loadAllSounds(theme);
+      _preloadedReviewTheme = theme;
     } catch (e, st) {
       _logger.warning('Failed to initialize sound service:', e, st);
     }
@@ -207,11 +227,6 @@ class SoundService(final Ref _ref) {
         Sound.error,
         Sound.reviewBrilliant,
         Sound.reviewGreat,
-        Sound.reviewBest,
-        Sound.reviewBook,
-        Sound.reviewInaccuracy,
-        Sound.reviewMistake,
-        Sound.reviewBlunder,
       };
       await Future.wait(reviewSounds.map((s) => _loadSound(theme, s)));
       _preloadedReviewTheme = theme;

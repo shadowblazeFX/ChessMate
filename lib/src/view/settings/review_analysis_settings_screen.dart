@@ -41,7 +41,7 @@ class _ReviewAnalysisSettingsScreenState
   int _fixedDepth = 12;
   int _multiPv = 2;
   int _maxPlies = 0; // 0 = Full Game
-  bool _strictChessCom = true;
+  bool _strictChessCom = false;
   bool _useBook = true;
   bool _useTablebase = true;
   bool _showEvalBar = true;
@@ -516,7 +516,7 @@ class _ReviewAnalysisSettingsScreenState
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.music_note_rounded),
-                title: const Text('Review Feedback Sound Effects'),
+                title: const Text('Review Sound Effects (Brilliant & Tricky)'),
                 value: _feedbackSfx,
                 onChanged: (v) async {
                   setState(() => _feedbackSfx = v);
