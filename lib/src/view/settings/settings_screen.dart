@@ -336,7 +336,7 @@ class SettingsScreen extends ConsumerWidget {
 
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('ChessMate v2.5.1 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v2.5.2 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

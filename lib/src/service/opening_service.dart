@@ -21,7 +21,10 @@ class OpeningService(final Ref _ref) {
 
   Future<FullOpening?> fetchFromFen(String fen) async {
     final db = await _db;
-    final epd = '${fen.split(' - ')[0]} -';
+    final parts = fen.split(' ');
+    final epd = parts.length >= 3
+        ? '${parts[0]} ${parts[1]} ${parts[2]} -'
+        : '${fen.split(' - ')[0]} -';
     final list = await db.query('openings', where: 'epd = ?', whereArgs: [epd], limit: 1);
     final first = list.firstOrNull;
 

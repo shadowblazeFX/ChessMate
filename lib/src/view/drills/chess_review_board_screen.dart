@@ -708,6 +708,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     required Object gameToken,
     int threads = 1,
   }) async {
+    final pv1ByDepth = <int, UciInfo>{};
+    final pv2ByDepth = <int, UciInfo>{};
     UciInfo? pv1;
     UciInfo? pv1Fallback;
     UciInfo? pv2;
@@ -725,12 +727,14 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final sub = search.infos.listen((info) {
       if (info.multiPv == 1) {
         if (!info.isLowerBound && !info.isUpperBound) {
+          pv1ByDepth[info.depth] = info;
           if (pv1 == null || info.depth >= pv1!.depth) pv1 = info;
         } else if (pv1Fallback == null || info.depth >= pv1Fallback!.depth) {
           pv1Fallback = info;
         }
       } else if (info.multiPv == 2) {
         if (!info.isLowerBound && !info.isUpperBound) {
+          pv2ByDepth[info.depth] = info;
           if (pv2 == null || info.depth >= pv2!.depth) pv2 = info;
         } else if (pv2Fallback == null || info.depth >= pv2Fallback!.depth) {
           pv2Fallback = info;
@@ -762,7 +766,23 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       return parsed is NormalMove ? parsed : null;
     }
 
-    final usePv1 = pv1 ?? pv1Fallback;
+    // Prefer exact-depth synced PV1 & PV2 pair so secondCp NEVER compares unequal depths!
+    UciInfo? usePv1 = pv1 ?? pv1Fallback;
+    UciInfo? usePv2;
+    if (usePv1 != null) {
+      if (pv2ByDepth.containsKey(usePv1.depth)) {
+        usePv2 = pv2ByDepth[usePv1.depth];
+      } else if (pv2ByDepth.containsKey(usePv1.depth - 1) && pv1ByDepth.containsKey(usePv1.depth - 1)) {
+        // Only fall back to depth-1 when bestUci agrees or depth-1 is within 1 ply.
+        usePv2 = pv2ByDepth[usePv1.depth - 1];
+      } else {
+        usePv2 = pv2 ?? pv2Fallback;
+        if (usePv2 != null && (usePv1.depth - usePv2.depth).abs() > 2) {
+          usePv2 = null; // Ignore wildly stale PV2 from a much shallower depth
+        }
+      }
+    }
+
     final pvMoves = <NormalMove>[];
     if (usePv1 != null) {
       for (final u in usePv1.pv.take(7)) {
@@ -770,17 +790,30 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         if (m != null) pvMoves.add(m);
       }
     }
-    final usePv2 = pv2 ?? pv2Fallback;
-    final bestMv = (pvMoves.isNotEmpty ? pvMoves.first : null) ?? parseUci(bestUci);
-    final secondMv = usePv2 != null && usePv2.pv.isNotEmpty ? parseUci(usePv2.pv.first) : null;
+    // Stockfish's emitted `bestmove` is authoritative over an older PV1 first move.
+    final authBest = parseUci(bestUci);
+    final bestMv = authBest ?? (pvMoves.isNotEmpty ? pvMoves.first : null);
+    NormalMove? secondMv = usePv2 != null && usePv2.pv.isNotEmpty ? parseUci(usePv2.pv.first) : null;
+    int bestCpOut = scoreFromInfo(usePv1);
+    int? secondCpOut = usePv2 != null ? scoreFromInfo(usePv2) : null;
+    int? secondMateOut = usePv2?.mate;
+    // Never treat PV2 identical to PV1 or higher-scored than PV1 as a valid gap!
+    if (secondMv != null && bestMv != null && secondMv == bestMv) {
+      secondMv = null;
+      secondCpOut = null;
+      secondMateOut = null;
+    } else if (secondCpOut != null && secondCpOut > bestCpOut) {
+      secondCpOut = bestCpOut;
+      if (usePv1?.mate != null) secondMateOut = usePv1!.mate;
+    }
     return _EvalResult(
       bestMove: bestMv,
       secondMove: secondMv,
-      bestCp: scoreFromInfo(usePv1),
-      secondCp: usePv2 != null ? scoreFromInfo(usePv2) : null,
+      bestCp: bestCpOut,
+      secondCp: secondCpOut,
       pv: pvMoves,
       mate: usePv1?.mate,
-      secondMate: usePv2?.mate,
+      secondMate: secondMateOut,
       depth: usePv1?.depth ?? 0,
     );
   }
@@ -1015,24 +1048,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final enemyRecaptures = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
     if (enemyRecaptures && victim != null && !after.isCheck) return '';
     if (after.isCheckmate) return '';
-    final destSq = visualMoveDestSquare(before, move);
-    if (ChessReviewClassifier.forkTargetCount(after, destSq) >= 2) return 'fork';
-    if (ChessReviewClassifier.createsPinToKing(after, destSq, before.turn)) return 'pin';
-    // Flag genuine bait sacrifice or undefended rook/queen trap!
+    // Strictly only flag genuine offered-piece bait traps so ordinary forks/pins/attacks
+    // keep exact Chess.com Good/Excellent classifications!
     final sacRes = ChessReviewClassifier.detectTrueSacrifice(before, after, move, isRecapture: false);
     if (sacRes.isSacrifice) return 'trap_bait';
-    final pieceNow = after.board.pieceAt(destSq);
-    if (pieceNow != null && pieceNow.role != Role.pawn && !after.isCheck) {
-      for (final sq in attacks(pieceNow, destSq, after.board.occupied).squares) {
-        final t = after.board.pieceAt(sq);
-        if (t != null &&
-            t.color == opp &&
-            (t.role == Role.queen || t.role == Role.rook) &&
-            after.board.attacksTo(sq, opp).squares.isEmpty) {
-          return 'trap';
-        }
-      }
-    }
     return '';
   }
 
@@ -1457,10 +1476,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final gameToken = Object();
     final int movetimeMs = switch (_depthMode) {
       'fast' => 260,
-      'balanced' => 550,
+      'balanced' => 850,
       'deep' => 1100,
       'ultra' => 1600,
-      _ => 550,
+      _ => 850,
     };
     final SearchLimit searchLimit = switch (_depthMode) {
       'depth' => SearchLimit.depth(_fixedDepth),
@@ -1478,7 +1497,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       'depth' => _fixedDepth,
       'deep' => 16,
       'ultra' => 18,
-      _ => 15,
+      _ => 16,
     };
     final int confirmMs = math.max(1000, math.min(2000, movetimeMs * 2));
     final SearchLimit confirmLimit = (_depthMode == 'deep' || _depthMode == 'ultra' || _depthMode == 'depth')
@@ -1593,7 +1612,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     // (sacrifices, borderline errors, mate swings) so both before & after evals are clean!
     if (sfEngine != null && !sfEngine.isDead) {
       Square? p2PrevCap;
-      for (int i = 0; i < n && pass2Rechecks < 24; i++) {
+      for (int i = 0; i < n && pass2Rechecks < 36; i++) {
         if (!mounted) break;
         final before = beforePositions[i];
         final after = afterPositions[i];
@@ -1615,8 +1634,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             (initLoss >= 8.6 && initLoss <= 11.6) ||
             (initLoss >= 18.0 && initLoss <= 22.0);
         final isMateSwing = (eB.mate != null) != (eA.mate != null);
-        final needsSac = sac.isSacrifice && (initLoss > 1.8 || eB.depth < targetDepth);
-        final needsCheck = needsSac || isBorderline || isMateSwing;
+        final isShallowError = initLoss >= 5.0 && (eB.depth < 13 || eA.depth < 13);
+        final isGreatCand = eB.secondCp != null && (bWp - _expectedPointsPct(eB.secondCp!, mate: eB.secondMate)) >= 7.0;
+        final needsSac = sac.isSacrifice && (initLoss > 1.2 || eB.depth < targetDepth);
+        final needsCheck = needsSac || isBorderline || isMateSwing || isShallowError || isGreatCand;
         if (!needsCheck) continue;
         if (eB.depth >= targetDepth && eA.depth >= targetDepth) continue;
         pass2Rechecks++;
@@ -1762,7 +1783,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       final loss = inBook || isForced ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
       final dropCp = inBook || isForced ? 0 : math.max(0, bestCp - playedCp);
 
-      final tiedTop = !inBook && !isForced && loss <= 0.05 && (bestCp - playedCp) <= 3;
+      final tiedTop = !inBook && !isForced && loss <= 0.15 && (bestCp - playedCp) <= 5;
       final isBest = exactTop || tiedTop || after.isCheckmate;
       final trickyTag = (!_strictChessCom && !inBook && !isForced && !isBest)
           ? _trickyArchetype(before, after, mv)
