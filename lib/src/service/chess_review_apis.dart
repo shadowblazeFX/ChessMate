@@ -77,17 +77,26 @@ class ChessReviewApis {
 
   static final Map<String, TablebaseResult> _tbCache = {};
   static final Map<String, ExplorerResponse> _explorerCache = {};
+  static DateTime? _offlineUntil;
+
+  static bool get isTemporarilyOffline =>
+      _offlineUntil != null && DateTime.now().isBefore(_offlineUntil!);
+
+  static void markOfflineHint() {
+    _offlineUntil = DateTime.now().add(const Duration(seconds: 20));
+  }
 
   static Future<TablebaseResult?> fetchTablebase(String fen) async {
     final key = fen.trim();
     if (_tbCache.containsKey(key)) return _tbCache[key];
+    if (isTemporarilyOffline) return null;
     try {
       final uri = Uri.parse(
         'https://tablebase.lichess.ovh/standard?fen=${Uri.encodeQueryComponent(key)}',
       );
       final res = await http
           .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(milliseconds: 2500));
       if (res.statusCode != 200) return null;
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final cat = (data['category'] as String? ?? 'unknown').toLowerCase();
@@ -100,9 +109,11 @@ class ChessReviewApis {
         bestSan: first?['san'] as String?,
         bestUci: first?['uci'] as String?,
       );
+      _offlineUntil = null;
       _tbCache[key] = parsed;
       return parsed;
     } catch (_) {
+      markOfflineHint();
       return null;
     }
   }
@@ -113,15 +124,17 @@ class ChessReviewApis {
   }) async {
     final key = '${mastersFirst ? "m" : "l"}:${fen.trim()}';
     if (_explorerCache.containsKey(key)) return _explorerCache[key];
+    if (isTemporarilyOffline) return null;
 
     Future<ExplorerResponse?> hit(String endpoint, String label) async {
+      if (isTemporarilyOffline) return null;
       try {
         final uri = Uri.parse(
           'https://explorer.lichess.ovh/$endpoint?fen=${Uri.encodeQueryComponent(fen.trim())}&moves=8&topGames=0',
         );
         final res = await http
             .get(uri, headers: const {'Accept': 'application/json'})
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(milliseconds: 2800));
         if (res.statusCode != 200) return null;
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final rawMoves = data['moves'] as List<dynamic>? ?? const [];
@@ -142,6 +155,7 @@ class ChessReviewApis {
             ),
           );
         }
+        _offlineUntil = null;
         final opening = data['opening'] as Map<String, dynamic>?;
         return ExplorerResponse(
           source: label,
@@ -150,6 +164,7 @@ class ChessReviewApis {
           eco: opening?['eco'] as String?,
         );
       } catch (_) {
+        markOfflineHint();
         return null;
       }
     }

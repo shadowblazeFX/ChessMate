@@ -6,7 +6,7 @@ import 'package:lichess_mobile/src/utils/chessboard.dart';
 int _fileOf(Square sq) => sq.value & 7;
 int _rankOf(Square sq) => sq.value >> 3;
 
-/// Exact 11 Chess.com Game Review classifications (+ optional non-standard `tricky`).
+/// All 12 Chess.com Support-aligned Game Review move classifications (11 classic + Tricky !?).
 enum ChessMoveClass {
   brilliant('Brilliant', '!!'),
   great('Great', '!'),
@@ -142,8 +142,9 @@ class ChessReviewClassifier {
       final mateEdge = (0.05 + (dist - 1) * 0.22).clamp(0.05, 8.0);
       return cp > 0 ? (100.0 - mateEdge) : mateEdge;
     }
-    // Gentle rating-aware slope around 1600 Elo (kept narrow to preserve Chess.com cutoffs).
-    final k = (0.00368208 + ((elo - 1600) / 1000.0) * 0.00035).clamp(0.00325, 0.00415);
+    // Rating-aware logistic slope around 1600 Elo (400≈0.00280, 1600=0.00368, 2600+≈0.00460)
+    // so an extra pawn matters more for stronger players, matching Chess.com Expected Points.
+    final k = (0.00368208 + ((elo - 1600) / 1000.0) * 0.00088).clamp(0.00280, 0.00460);
     // Slight draw-sensitivity for near-equal endgames so tiny slips aren't overstated.
     final effCp = (isEndgame && cp.abs() <= 160) ? (cp * 0.88) : cp.toDouble();
     final z = (k * effCp).clamp(-40.0, 40.0);
@@ -346,14 +347,19 @@ class ChessReviewClassifier {
         }
       }
     }
-    // 1b. Direct tactical pawn sacrifice (undefended non-capture pawn offered to enemy piece/pawn,
-    //     or pawn advance opening a forcing attack — Chess.com includes pawn sacs in Brilliant).
+    // 1b. Direct tactical pawn sacrifice (undefended non-capture pawn giving check,
+    //     forking >= 2 targets, or attacking an undefended piece worth >= 320).
     if (!isRecapture && mover.role == Role.pawn && victim == null && !isEnPassant) {
       final attackers = after.board.attacksTo(destSq, opp).squares;
       final defenders = after.board.attacksTo(destSq, us).squares;
+      final hitsHighVal = attacks(mover, destSq, after.board.occupied).squares.any((sq) {
+        final t = after.board.pieceAt(sq);
+        return t != null && t.color == opp && materialValue(t.role) >= 320 &&
+            after.board.attacksTo(sq, opp).squares.isEmpty;
+      });
       if (attackers.isNotEmpty &&
           defenders.isEmpty &&
-          (after.isCheck || forkTargetCount(after, destSq) >= 1) &&
+          (after.isCheck || forkTargetCount(after, destSq) >= 2 || hitsHighVal) &&
           findSacrificeCapture(after, destSq, opp) != null) {
         return SacrificeResult(isSacrifice: true, targetSquare: destSq);
       }
@@ -427,12 +433,13 @@ class ChessReviewClassifier {
     return false;
   }
 
-  /// Exact Chess.com Classification V2 classifier:
+  /// Chess.com Support-aligned Classification V2 classifier:
+  /// Precedence: Book -> Forced -> Brilliant -> Mate Blunder -> Miss -> Blunder ->
+  ///             Tricky -> Mistake -> Inaccuracy -> Great -> Best / Excellent / Good.
   /// - Strict `0 / 2 / 5 / 10 / 20%` Expected Points cutoffs
-  /// - `>= 20%` EP loss is **ALWAYS** Blunder (never stolen by Miss or Tricky!)
-  /// - No winning-position `effLoss` masking
-  /// - Strict Brilliant (needs real sac + not already won without it + clear gap OR forced mate)
-  /// - Strict Great (turning losing->draw, draw->win, or unique critical move)
+  /// - Brilliant requires Best/Excellent (<= 2.0%), non-losing (>= 50% EP), not already winning
+  /// - Miss fires only when failing to punish an opponent slip without collapsing below 35% EP
+  /// - Tricky requires an OK move (>= 42% EP) posing a practical threat not shared by bestMove
   static ChessMoveClass classifyMoveV2({
     required double loss,
     required bool isBest,
@@ -464,8 +471,9 @@ class ChessReviewClassifier {
     const double mistThresh = 10.0;
     const double blunThresh = 20.0;
 
-    // Rating-based calibration ONLY for Brilliant / Great (matches Chess.com Support article).
-    final brilMaxLoss = playerElo < 1400 ? 2.8 : (playerElo < 2000 ? 2.2 : 1.6);
+    // Rating-based calibration for Brilliant / Great (matches Chess.com Support article).
+    // Brilliant is strictly Best or Excellent (never Good -> capped at 2.0% EP loss).
+    final brilMaxLoss = playerElo < 1400 ? 2.0 : (playerElo < 2000 ? 1.6 : 1.2);
     final brilMinGapCp = playerElo < 1400 ? 35 : (playerElo < 2000 ? 55 : 80);
     final brilMinGapWp = playerElo < 1400 ? 2.8 : (playerElo < 2000 ? 4.2 : 5.5);
     final greatGap = playerElo < 1400 ? 10.0 : (playerElo < 2000 ? 12.0 : 14.0);
@@ -475,18 +483,18 @@ class ChessReviewClassifier {
     //    top/near-top move, doesn't leave you worse, and requires real multi-PV superiority
     //    (or forced mate) so single-PV fallbacks never invent fake Brilliants.
     if ((sacrifice || underpromoBrilliant) && (isBest || effLoss <= brilMaxLoss)) {
-      final notBadAfter = playedWpAfter >= 45.0 && (cpAfter == null || cpAfter >= -50);
+      final notBadAfter = playedWpAfter >= 50.0 && (cpAfter == null || cpAfter >= 0);
       final clearGapCp = secondCp != null && bestCp != null && (bestCp - secondCp) >= brilMinGapCp;
       final clearGapWp = secondWp != null && (bestWp - secondWp) >= brilMinGapWp;
       final hasClearSuperiority = clearGapCp || clearGapWp;
       final notAlreadyWonWithoutSac =
-          (secondWp == null && (bestCp == null || bestCp < 600) && matDiffBefore < 450) ||
-          (secondWp != null && secondWp < 82.0 && matDiffBefore < 450);
+          (secondWp == null && (bestCp == null || bestCp < 450) && matDiffBefore < 400) ||
+          (secondWp != null && secondWp < 75.0 && matDiffBefore < 400);
       final mateSac = bestCp != null &&
           bestCp >= 9000 &&
-          (isBest || effLoss <= 1.2) &&
-          (secondCp == null || secondCp < 8000) &&
-          (matDiffBefore < 450 || secondCp == null || secondCp < 500);
+          (isBest || effLoss <= 1.0) &&
+          matDiffBefore < 400 &&
+          (secondCp == null || secondCp < 350);
       if (notBadAfter && (underpromoBrilliant || (notAlreadyWonWithoutSac && (mateSac || hasClearSuperiority)))) {
         return ChessMoveClass.brilliant;
       }
@@ -508,7 +516,8 @@ class ChessReviewClassifier {
     }
     final oppGift = oppSwing >= 10.0 && bestWp >= 60.0 && (bestCp == null || bestCp >= 120);
     final bigOppGift = oppSwing >= 15.0 && bestWp >= 65.0 && (bestCp == null || bestCp >= 200);
-    if (oppGift && effLoss >= mistThresh && (playedWpAfter >= 42.0 || bigOppGift)) {
+    // Self-inflicted collapses below 35% EP remain Blunder (??), not Miss (✕).
+    if (oppGift && effLoss >= mistThresh && (playedWpAfter >= 42.0 || (bigOppGift && playedWpAfter >= 35.0))) {
       return ChessMoveClass.miss;
     }
 
@@ -527,7 +536,7 @@ class ChessReviewClassifier {
         !isRecapture &&
         effLoss > excThresh &&
         effLoss <= trickyMaxLoss &&
-        playedWpAfter >= 35.0 &&
+        playedWpAfter >= 42.0 &&
         playedWpAfter <= 88.0) {
       return ChessMoveClass.tricky;
     }
@@ -552,20 +561,21 @@ class ChessReviewClassifier {
       if (bestCp != null && bestCp >= 9000) {
         final uniqueMate = secondCp != null && secondCp < 8000;
         final nonTrivial = bestCp < 9990 || matDiffBefore <= 150;
-        if (uniqueMate && nonTrivial && (!isCheckmate || matDiffBefore <= 150)) {
+        final mateNotAlreadyWon = !isCheckmate || (secondCp != null && secondCp < 350 && matDiffBefore <= 150);
+        if (uniqueMate && nonTrivial && mateNotAlreadyWon) {
           return ChessMoveClass.great;
         }
       } else if (secondWp != null) {
         final gapWp = bestWp - secondWp;
         final savesDraw = playedWpAfter >= 40.0 &&
             playedWpAfter <= 62.0 &&
-            secondWp <= 33.0 &&
+            secondWp <= 35.0 &&
             gapWp >= greatGap;
         final findsOnlyWin = playedWpAfter >= 65.0 &&
-            gapWp >= greatGap &&
-            (secondWp < 50.0 || (secondWp <= 58.0 && gapWp >= greatGap + 4.0));
+            secondWp < 50.0 &&
+            gapWp >= greatGap;
         final sharpOnlyMove = oppSwing >= 10.0 &&
-            secondWp < 52.0 &&
+            secondWp < 50.0 &&
             playedWpAfter >= 52.0 &&
             gapWp >= greatGap;
         final recapOk = !isRecapture || (gapWp >= greatGap + 5.0 && secondWp <= 45.0);
@@ -745,7 +755,12 @@ class ChessReviewClassifier {
     final isRetreat = us == Side.white
         ? _rankOf(destSq) < _rankOf(move.from)
         : _rankOf(destSq) > _rankOf(move.from);
-    if (isRetreat && victim == null && !after.isCheck) return '';
+    final wasAttackedOnFrom = before.board.attacksTo(move.from, us.opposite).squares.isNotEmpty;
+    final isSidewaysEscape = wasAttackedOnFrom &&
+        _rankOf(destSq) == _rankOf(move.from) &&
+        victim == null &&
+        !after.isCheck;
+    if ((isRetreat || isSidewaysEscape) && victim == null && !after.isCheck) return '';
 
     final threat = _rawThreatType(before, after, move, isRecapture: false);
     if (threat.isEmpty) return '';
@@ -803,6 +818,8 @@ class ChessReviewClassifier {
     NormalMove? threatMove,
     double? playedWpAfter,
     double? bestWp,
+    double? secondWp,
+    double? oppPrevWp,
     String? trickyTag,
   }) {
     final mover = before.board.pieceAt(move.from);
@@ -831,10 +848,17 @@ class ChessReviewClassifier {
     if (type == ChessMoveClass.forced) return 'Only legal move — $san is forced.';
     if (type == ChessMoveClass.book) {
       final cleanOpening = (openingName ?? '').trim();
+      final idea = isCastling
+          ? 'securing the king and connecting the rooks'
+          : ((mover?.role == Role.knight || mover?.role == Role.bishop)
+              ? 'developing a minor piece actively'
+              : (mover?.role == Role.pawn && isCenter
+                  ? 'fighting for central space'
+                  : 'following sound opening principles'));
       if (cleanOpening.isNotEmpty && cleanOpening != 'Starting position') {
-        return '$san follows established $cleanOpening theory.';
+        return '$san follows $cleanOpening theory, $idea.';
       }
-      return '$san follows established opening theory.';
+      return '$san follows established opening theory, $idea.';
     }
     if (type == ChessMoveClass.brilliant) {
       final sacName = mover != null ? roleName(mover.role) : 'piece';
@@ -852,8 +876,9 @@ class ChessReviewClassifier {
       if (after.isCheckmate) {
         return 'Great find! $san delivers the only winning checkmate.';
       }
-      if (playedWpAfter != null && playedWpAfter < 62.0) {
-        return 'Great defensive find! $san is the only move that keeps you fighting.';
+      final wasLosing = (secondWp != null && secondWp <= 35.0) || (oppPrevWp != null && oppPrevWp < 40.0);
+      if (wasLosing && (playedWpAfter == null || playedWpAfter < 62.0)) {
+        return 'Great defensive find! $san is the only move that saves the position.';
       }
       if (playedWpAfter != null && playedWpAfter >= 65.0) {
         return 'Great find! $san is the only move that keeps a winning advantage.';
@@ -864,12 +889,7 @@ class ChessReviewClassifier {
       final tag = (trickyTag != null && trickyTag.isNotEmpty)
           ? trickyTag
           : detectTrickyMove(before, after, move, bestMove: bestMove, isRecapture: false);
-      if (tag == 'fork') return 'Tricky fork! $san puts sudden pressure on multiple targets.';
-      if (tag == 'pin') return 'Tricky pin! $san pins a piece against $oppName\'s king.';
-      if (tag == 'mate_threat') return 'Tricky attack! $san creates dangerous mating pressure near the king.';
-      if (tag == 'trap_bait') return 'Tricky trap! $san baits $oppName with an offered piece.';
-      if (tag == 'undefended_attack') return 'Tricky threat! $san asks $oppName a sharp tactical question.';
-      return 'Tricky move! $san poses a practical tactical test for $oppName.';
+      return explainTrickyTag(tag, san, oppName);
     }
     if (type == ChessMoveClass.miss) {
       if (dropCp >= 9000) {
@@ -923,7 +943,12 @@ class ChessReviewClassifier {
       if (!after.isCheck && dropCp >= 180) {
         final pawns = (dropCp / 100.0).toStringAsFixed(1);
         final tip = bestSan != null ? '$bestSan was much stronger.' : "Check $oppName's threats first.";
-        return '$san drops roughly $pawns pawns of advantage. $tip';
+        final leadPhrase = (bestWp != null && bestWp >= 58.0)
+            ? 'drops roughly $pawns pawns of advantage'
+            : ((bestWp != null && bestWp < 42.0)
+                ? 'loses roughly $pawns pawns and falls further behind'
+                : 'gives up roughly $pawns pawns of position');
+        return '$san $leadPhrase. $tip';
       }
       return '$san weakens your position sharply. ${bestSan != null ? "$bestSan kept things solid." : "Look for more active defense."}';
     }
@@ -990,6 +1015,32 @@ class ChessReviewClassifier {
             (us == Side.black && _rankOf(move.from) == 7))) {
       return '$san develops a minor piece actively${isCenter ? " toward the center" : ""}.';
     }
+    if (mover?.role == Role.rook) {
+      final destFile = _fileOf(destSq);
+      bool hasOwnPawnOnFile = false;
+      bool doubledRook = false;
+      for (int r = 0; r < 8; r++) {
+        final p = after.board.pieceAt(Square(r * 8 + destFile));
+        if (p == null) continue;
+        if (p.color == us && p.role == Role.pawn) hasOwnPawnOnFile = true;
+        if (Square(r * 8 + destFile) != destSq && p.color == us && p.role == Role.rook) doubledRook = true;
+      }
+      if (doubledRook) {
+        return type == ChessMoveClass.best
+            ? 'Best move! $san doubles your rooks to control the file.'
+            : '$san doubles your rooks and builds pressure down the file.';
+      }
+      if (!hasOwnPawnOnFile) {
+        return type == ChessMoveClass.best
+            ? 'Best move! $san puts the rook on an open file with active scope.'
+            : '$san activates your rook on an open file.';
+      }
+    }
+    if (mover?.role == Role.king && isEndgamePosition(after) && isCenter) {
+      return type == ChessMoveClass.best
+          ? 'Best move! $san activates your king toward the center for the endgame.'
+          : '$san centralizes your king, a key endgame strength.';
+    }
     if (type == ChessMoveClass.best) {
       if (playedWpAfter != null && playedWpAfter < 45.0) {
         return 'Best move! $san puts up the toughest possible defense.';
@@ -998,6 +1049,30 @@ class ChessReviewClassifier {
     }
     if (type == ChessMoveClass.excellent) return '$san is nearly as strong as the engine\'s top choice.';
     if (mover?.role == Role.pawn && isCenter) return '$san claims important central space and opens lines.';
-    return '$san improves piece harmony and controls useful squares.';
+    return '$san improves piece activity and prepares your next plan.';
+  }
+
+  /// Shared plain-English explanation for a `Tricky (!?)` archetype tag.
+  static String explainTrickyTag(String tag, String san, String oppName) {
+    if (tag == 'fork') return 'Tricky fork! $san puts sudden pressure on multiple targets.';
+    if (tag == 'pin') return 'Tricky pin! $san pins a piece against $oppName\'s king.';
+    if (tag == 'mate_threat') return 'Tricky attack! $san creates dangerous mating pressure near the king.';
+    if (tag == 'trap_bait') return 'Tricky trap! $san baits $oppName with an offered piece.';
+    if (tag == 'undefended_attack') return 'Tricky threat! $san asks $oppName a sharp tactical question.';
+    return 'Tricky move! $san poses a practical tactical test for $oppName.';
+  }
+
+  /// Human-readable label for a Key Moment ply in Game Review.
+  static String keyMomentLabel(ChessMoveClass type, {bool isOutOfBook = false}) {
+    if (isOutOfBook) return 'Last Book Move';
+    return switch (type) {
+      ChessMoveClass.brilliant => 'Brilliant Find',
+      ChessMoveClass.great => 'Great Find',
+      ChessMoveClass.tricky => 'Tricky Threat',
+      ChessMoveClass.miss => 'Missed Win',
+      ChessMoveClass.mistake => 'Mistake',
+      ChessMoveClass.blunder => 'Blunder',
+      _ => 'Turning Point',
+    };
   }
 }

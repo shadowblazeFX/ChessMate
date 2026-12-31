@@ -3,17 +3,17 @@ import 'package:material_ui/material_ui.dart';
 
 /// Unified ChessMate move classifications (backed by ChessReviewClassifier).
 enum MoveClassification {
-  brilliant('!!', 'Brilliant', Color(0xFF1BACA6), 'A bold, sound sacrifice that keeps or grows your edge.'),
+  brilliant('!!', 'Brilliant', Color(0xFF1BACA6), 'Best/excellent piece sacrifice that stays equal or better without already winning.'),
   great('!', 'Great', Color(0xFF5C8BB0), 'Finds the only critical move that saves or wins the game.'),
   best('★', 'Best', Color(0xFF95BB4A), 'Matches the top engine recommendation.'),
   excellent('👍', 'Excellent', Color(0xFF81B64C), 'Nearly as strong as the engine top choice (0–2% EP loss).'),
   good('✓', 'Good', Color(0xFF8FA86A), 'Solid, playable move (2–5% EP loss).'),
   book('B', 'Book', Color(0xFFA88865), 'Established opening theory.'),
   forced('→', 'Forced', Color(0xFF96AF8B), 'The only legal move in the position.'),
-  tricky('!?', 'Tricky', Color(0xFF7B67F7), 'Sharp Good/Inaccuracy move posing a practical tactical test.'),
+  tricky('!?', 'Tricky', Color(0xFF7B67F7), 'An OK move posing a practical threat that is hard to answer.'),
   inaccuracy('?!', 'Inaccuracy', Color(0xFFF7C045), 'Slightly weakens your position (5–10% EP loss).'),
   mistake('?', 'Mistake', Color(0xFFE58F2A), 'Gives your opponent a clear advantage (10–20% EP loss).'),
-  miss('✕', 'Miss', Color(0xFFEE6C4D), 'Overlooked a key tactical chance while staying playable.'),
+  miss('✕', 'Miss', Color(0xFFEE6C4D), 'Failed to punish an opponent error or missed a winning tactic.'),
   blunder('??', 'Blunder', Color(0xFFCA3431), 'Serious error losing 20%+ expected points.');
 
   const MoveClassification(this.glyph, this.label, this.color, this.description);

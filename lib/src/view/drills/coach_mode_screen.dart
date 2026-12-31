@@ -1003,7 +1003,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final secondWp = secondCp != null
         ? ChessReviewClassifier.expectedPointsPct(secondCp, mate: secondMate, elo: playerElo, isEndgame: isEndgame)
         : null;
-    final cleanBook = isBook && wpDrop < 5.0 && dropCp < 65;
+    final cleanBook = isBook && wpDrop < 6.0 && dropCp < 80;
     final isSingleLegal = !cleanBook && _legalMoves(before).length == 1;
     final isForced = showForcedBadge && isSingleLegal;
     final isBest = isTopMove || isSingleLegal || (dropCp <= 3 && wpDrop <= 0.05) || after.isCheckmate;
@@ -1068,6 +1068,12 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     required _MoveQuality quality,
     required int dropCp,
     required bool isPlayer,
+    NormalMove? bestMove,
+    String? bestSan,
+    String trickyTag = '',
+    double? secondWp,
+    double? oppPrevWp,
+    double? playedWpAfter,
   }) {
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
@@ -1175,6 +1181,23 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       return 'Only legal move — $san is forced.';
     }
     if (quality == _MoveQuality.miss) {
+      if (bestMove != null && before.isLegal(bestMove) && bestSan != null) {
+        final bestCap = before.board.pieceAt(bestMove.to);
+        if (bestCap != null && bestCap.color == oppSide && bestCap.role != Role.pawn) {
+          return 'Missed chance! $bestSan won the ${_roleName(bestCap.role)} on ${bestMove.to.name}.';
+        }
+        final bAfter = before.play(bestMove);
+        final bDest = ChessReviewClassifier.visualMoveDestSquare(before, bestMove);
+        if (bAfter.isCheckmate) {
+          return 'Missed checkmate! $bestSan ended the game immediately.';
+        }
+        if (ChessReviewClassifier.forkTargetCount(bAfter, bDest) >= 2) {
+          return 'Missed fork! $bestSan attacked multiple targets at once.';
+        }
+        if (ChessReviewClassifier.createsPinToKing(bAfter, bDest, mySide)) {
+          return 'Missed pin! $bestSan pinned a piece against my king.';
+        }
+      }
       return _pickLine([
         'Missed chance! Something sharper was available against my last move.',
         'Ooh, you missed a strong opportunity there — still a playable game!',
@@ -1213,10 +1236,16 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         final defAfter = after.board.attacksTo(sq, mySide).squares;
         final atkBefore = before.board.attacksTo(sq, oppSide).squares;
         final defBefore = before.board.attacksTo(sq, mySide).squares;
-        if (defAfter.isEmpty && (atkAfter.length > atkBefore.length || defAfter.length < defBefore.length)) {
+        int minAllyAtk = 999999;
+        for (final asq in atkAfter) {
+          final ap = after.board.pieceAt(asq);
+          if (ap != null) minAllyAtk = math.min(minAllyAtk, ChessReviewClassifier.attackerValue(ap.role));
+        }
+        final losingAlly = defAfter.isEmpty || minAllyAtk + 100 < ChessReviewClassifier.materialValue(ally.role);
+        if (losingAlly && (atkAfter.length > atkBefore.length || defAfter.length < defBefore.length)) {
           return _pickLine([
-            'Careful — $san leaves your ${_roleName(ally.role)} on ${sq.name} hanging!',
-            'Hold on, your ${_roleName(ally.role)} on ${sq.name} just became undefended.',
+            'Careful — $san leaves your ${_roleName(ally.role)} on ${sq.name} vulnerable!',
+            'Hold on, your ${_roleName(ally.role)} on ${sq.name} can be targeted now.',
           ]);
         }
       }
@@ -1253,23 +1282,24 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       ]);
     }
     if (quality == _MoveQuality.great) {
+      final wasLosing = (secondWp != null && secondWp <= 35.0) || (oppPrevWp != null && oppPrevWp < 40.0);
+      if (wasLosing && (playedWpAfter == null || playedWpAfter < 62.0)) {
+        return 'Great defensive find! $san was the only move saving your position.';
+      }
+      if (playedWpAfter != null && playedWpAfter >= 65.0) {
+        return 'Great find! $san is the only move keeping a winning edge.';
+      }
       if (highValueTargets >= 2) {
         return _pickLine([
           'Great move! $san catches two big targets at once.',
           'Sharp eye! $san hits multiple pieces and forces a tough reply.',
         ]);
       }
-      return _pickLine([
-        'Great move! $san finds the exact critical idea.',
-        'Nice calculation — $san was the one move that really stood out.',
-      ]);
+      return 'Great move! $san finds the exact critical idea.';
     }
 
     if (quality == _MoveQuality.tricky) {
-      return _pickLine([
-        'Ooh, tricky move with $san! That asks a sneaky question.',
-        'Sneaky idea — $san sets a practical trap.',
-      ]);
+      return ChessReviewClassifier.explainTrickyTag(trickyTag, san, oppSide == Side.white ? 'White' : 'Black');
     }
 
     // 3. Book Opening Move
@@ -1476,6 +1506,24 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       oppPrevWpOverride: oppPrevWp,
       playerElo: _level.elo,
     );
+    final bestSanStr = (bestMv != null && beforePos.isLegal(bestMv))
+        ? beforePos.makeSan(bestMv).$2
+        : null;
+    final trickyTagStr = quality == _MoveQuality.tricky
+        ? ChessReviewClassifier.detectTrickyMove(
+            beforePos,
+            nextPos,
+            candidate,
+            bestMove: bestMv,
+            prevCaptureSq: prevCaptureSq,
+            isRecapture: isRecapMove,
+          )
+        : '';
+    final wpBeforeCoach = ChessReviewClassifier.expectedPointsPct(bestCp, mate: bestMate, elo: _level.elo, isEndgame: isEndgameNow);
+    final wpAfterCoach = ChessReviewClassifier.expectedPointsPct(playedCp, mate: playedMate, elo: _level.elo, isEndgame: ChessReviewClassifier.isEndgamePosition(nextPos));
+    final secondWpCoach = secondCp != null
+        ? ChessReviewClassifier.expectedPointsPct(secondCp, mate: secondMate, elo: _level.elo, isEndgame: isEndgameNow)
+        : null;
     final explanation = _explainMoveOutcome(
       before: beforePos,
       after: nextPos,
@@ -1484,6 +1532,12 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       quality: quality,
       dropCp: drop,
       isPlayer: true,
+      bestMove: bestMv,
+      bestSan: bestSanStr,
+      trickyTag: trickyTagStr,
+      secondWp: secondWpCoach,
+      oppPrevWp: oppPrevWp ?? wpBeforeCoach,
+      playedWpAfter: wpAfterCoach,
     );
     final evalWhiteAfter = beforePos.turn == Side.white ? playedCp : -playedCp;
 

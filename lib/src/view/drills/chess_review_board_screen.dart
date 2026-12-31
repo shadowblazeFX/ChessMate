@@ -15,6 +15,7 @@ import 'package:lichess_mobile/src/model/engine/engine_budget.dart';
 import 'package:lichess_mobile/src/model/engine/engine_providers.dart';
 import 'package:lichess_mobile/src/model/engine/engine_spec.dart';
 import 'package:lichess_mobile/src/model/settings/board_preferences.dart';
+import 'package:lichess_mobile/src/network/connectivity.dart';
 import 'package:lichess_mobile/src/service/move_feedback.dart';
 import 'package:lichess_mobile/src/service/opening_service.dart';
 import 'package:lichess_mobile/src/service/chess_review_apis.dart';
@@ -29,6 +30,7 @@ import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/view/settings/review_analysis_settings_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_system_support_screen.dart';
 import 'package:lichess_mobile/src/widgets/board.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -297,6 +299,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   bool _expandAllRows = false;
   bool _usedStockfish = false;
   String _engineLabel = 'Starting Stockfish NNUE...';
+  String _loadingStage = 'Preparing game…';
   double _progress = 0;
   int _triviaIndex = 0;
   Timer? _triviaTimer;
@@ -874,10 +877,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final mover = before.board.pieceAt(move.from);
     final victim = before.board.pieceAt(move.to);
     final opp = before.turn.opposite;
-    final attacked = after.board.attacksTo(move.to, opp).squares.isNotEmpty;
-    final defended = after.board.attacksTo(move.to, before.turn).squares.isNotEmpty;
+    final destSq = ChessReviewClassifier.visualMoveDestSquare(before, move);
+    final attacked = after.board.attacksTo(destSq, opp).squares.isNotEmpty;
+    final defended = after.board.attacksTo(destSq, before.turn).squares.isNotEmpty;
     final pieceCount = before.board.occupied.squares.length;
-    if (dropCp >= 9000 || (type == ReviewMoveType.blunder && after.isCheckmate)) {
+    if (dropCp >= 9000) {
       return ('King safety', 'Check every opponent forcing move before letting go of a piece.');
     }
     if (type == ReviewMoveType.forced) {
@@ -1016,10 +1020,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final inBookFlags = <bool>[];
     final openingLabels = <String>[];
 
+    final isOnlineNow = ref.read(isDeviceOnlineProvider);
+    if (!isOnlineNow) ChessReviewApis.markOfflineHint();
+    if (mounted) {
+      setState(() {
+        _progress = 0.02;
+        _loadingStage = isOnlineNow ? 'Reading opening book…' : 'Offline mode — starting local engine…';
+      });
+    }
     Position pos = _startPosition;
     String curOpening = widget.openingName;
     bool bookActive = _useBook && (widget.initialFen == null || widget.initialFen!.trim().isEmpty);
-    int bookErrStreak = 0;
+    bool bookDbHadHit = false;
     for (int i = 0; i < total; i++) {
       final cleaned = _sanitizeSan(widget.sanMoves[i]);
       if (cleaned.isEmpty || const {'1-0', '0-1', '1/2-1/2', '*', '½-½'}.contains(cleaned)) {
@@ -1035,19 +1047,19 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       bool inBook = false;
       if (bookActive && i < 32) {
         try {
-          final hit = await openingService.fetchFromFen(after.fen);
-          bookErrStreak = 0;
+          final hit = await openingService
+              .fetchFromFen(after.fen)
+              .timeout(const Duration(milliseconds: 900));
           if (hit != null) {
             inBook = true;
+            bookDbHadHit = true;
             curOpening = '${hit.eco} · ${hit.name}';
           } else {
             bookActive = false;
           }
         } catch (_) {
-          bookErrStreak++;
-          if (bookErrStreak >= 2) {
-            bookActive = false; // Stop only after repeated failures so 1 hiccup doesn't drop theory
-          }
+          // Fail fast if local openings DB stalls on cold offline launch.
+          bookActive = false;
         }
       }
       beforePositions.add(pos);
@@ -1095,7 +1107,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           } catch (_) {}
         }
         engineSub = ref.listenManual(engineProvider(spec), (_, _) {});
-        sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 6));
+        sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 4));
         _usedStockfish = !sfEngine.isDead;
         if (mounted) {
           final name = spec is StockfishSpec && spec.nnuePath != null
@@ -1145,13 +1157,37 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       'ultra' => 18,
       _ => 16,
     };
-    final int confirmMs = math.max(1000, math.min(2000, movetimeMs * 2));
+    final int maxPass2Rechecks = switch (_depthMode) {
+      'fast' => 8,
+      'balanced' => 14,
+      'deep' => 20,
+      'ultra' => 24,
+      _ => 14,
+    };
+    final int pass2BudgetMs = switch (_depthMode) {
+      'fast' => 6000,
+      'balanced' => 14000,
+      'deep' => 24000,
+      'ultra' => 32000,
+      _ => 14000,
+    };
+    final int confirmMs = switch (_depthMode) {
+      'fast' => 450,
+      'balanced' => 800,
+      'deep' => 1100,
+      'ultra' => 1500,
+      _ => 800,
+    };
     final SearchLimit confirmLimit = (_depthMode == 'deep' || _depthMode == 'ultra' || _depthMode == 'depth')
         ? SearchLimit.depth(targetDepth)
         : SearchLimit.movetime(Duration(milliseconds: confirmMs));
-    final Duration confirmTimeout = (_depthMode == 'deep' || _depthMode == 'ultra' || _depthMode == 'depth')
-        ? searchTimeout
-        : Duration(milliseconds: confirmMs + 2800);
+    final Duration confirmTimeout = switch (_depthMode) {
+      'fast' => const Duration(milliseconds: 1800),
+      'balanced' => const Duration(milliseconds: 2400),
+      'deep' => const Duration(milliseconds: 3500),
+      'ultra' => const Duration(milliseconds: 4500),
+      _ => const Duration(milliseconds: 2400),
+    };
     int pass2Rechecks = 0;
 
     // Single pass: evaluate position before ply i (0..n), skipping book & forced single-legal positions!
@@ -1190,9 +1226,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             pv: [parsedMoves[i]],
           );
         }
-        if (i % 2 == 0 || i == n - 1) {
+        if (n <= 40 || i % 2 == 0 || i == n - 1) {
           if (!mounted) return;
-          setState(() => _progress = (i + 1) / (n + 1));
+          setState(() {
+            _progress = 0.04 + 0.68 * ((i + 1) / math.max(1, n));
+            _loadingStage = 'Evaluating moves (${i + 1}/$n)…';
+          });
           await Future<void>.delayed(Duration.zero);
         }
       }
@@ -1205,11 +1244,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         } else if (finalPos.isStalemate || finalPos.isInsufficientMaterial) {
           evals[n] = const _EvalResult(bestMove: null, bestCp: 0);
         } else if (sfEngine != null && !sfEngine.isDead) {
+          if (mounted) {
+            setState(() {
+              _progress = 0.72;
+              _loadingStage = 'Evaluating final position…';
+            });
+          }
+          final finalTimeout = Duration(milliseconds: math.min(searchTimeout.inMilliseconds, 4000));
           evals[n] = await _searchWithStockfish(
             engine: sfEngine,
             uciMoves: uciHistory,
             limit: searchLimit,
-            timeout: searchTimeout,
+            timeout: finalTimeout,
             multiPv: math.max(2, _multiPv),
             gameToken: gameToken,
             threads: reviewThreads,
@@ -1258,12 +1304,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final bBaseElo = widget.blackElo ?? 1200;
     final avgElo = ((wBaseElo + bBaseElo) / 2).round();
 
-    // Separate Pass 2 BEFORE classification: re-evaluate up to 36 critical positions
-    // (sacrifices, borderline errors, mate swings) so both before & after evals are clean!
+    // Bounded Pass 2 BEFORE classification with honest live progress & wall-clock budget
+    // (fixes the 99% stuck loading bug on long games and offline devices!).
     if (sfEngine != null && !sfEngine.isDead) {
+      final pass2Watch = Stopwatch()..start();
       Square? p2PrevCap;
-      for (int i = 0; i < n && pass2Rechecks < 36; i++) {
-        if (!mounted) break;
+      for (int i = 0; i < n && pass2Rechecks < maxPass2Rechecks; i++) {
+        if (!mounted || pass2Watch.elapsedMilliseconds >= pass2BudgetMs) break;
         final before = beforePositions[i];
         final after = afterPositions[i];
         final mv = parsedMoves[i];
@@ -1294,6 +1341,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         if (!needsCheck) continue;
         if (eB.depth >= targetDepth && eA.depth >= targetDepth) continue;
         pass2Rechecks++;
+        if (mounted) {
+          setState(() {
+            _progress = 0.74 + 0.20 * (pass2Rechecks / maxPass2Rechecks);
+            _loadingStage = 'Checking critical moments ($pass2Rechecks/$maxPass2Rechecks)…';
+          });
+          await Future<void>.delayed(Duration.zero);
+        }
         try {
           if (eB.depth < targetDepth) {
             final deepBefore = await _searchWithStockfish(
@@ -1307,8 +1361,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             );
             if (deepBefore.depth >= eB.depth) {
               evals[i] = deepBefore;
-              // Balance previous neighbor eval so Pass 2 never creates fake oppSwing spikes!
-              if (i > 0 && evals[i - 1] != null && evals[i - 1]!.depth < targetDepth - 1) {
+              // Balance previous neighbor eval so Pass 2 never creates fake oppSwing spikes
+              // (skipped in fast mode to keep review snappy).
+              if (_depthMode != 'fast' &&
+                  pass2Watch.elapsedMilliseconds < pass2BudgetMs &&
+                  i > 0 &&
+                  evals[i - 1] != null &&
+                  evals[i - 1]!.depth < targetDepth - 1) {
                 final prevShift = (deepBefore.bestCp - eB.bestCp).abs();
                 if (prevShift >= 80) {
                   final deepPrev = await _searchWithStockfish(
@@ -1373,6 +1432,16 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final bOpen = <double>[], bMid = <double>[], bEnd = <double>[];
     final wOpenV = <double>[], wMidV = <double>[], wEndV = <double>[];
     final bOpenV = <double>[], bMidV = <double>[], bEndV = <double>[];
+    if (mounted) {
+      setState(() {
+        _progress = 0.94;
+        _loadingStage = 'Preparing coach notes…';
+      });
+    }
+    final refWatch = Stopwatch()..start();
+    int refSearchesDone = 0;
+    const int maxRefSearches = 6;
+    const int maxRefBudgetMs = 6000;
     Square? prevCaptureSq;
 
     for (int i = 0; i < n; i++) {
@@ -1433,7 +1502,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         if (pc.role == Role.queen) queenCount++;
       }
       final isEndgame = nonPawnPieces <= 6 || (queenCount == 0 && nonPawnPieces <= 8);
-      final isOpening = inBook || (!isEndgame && i < 20 && nonPawnPieces >= 11);
+      final isOpening = inBook || (!bookDbHadHit && !isEndgame && i < 16 && nonPawnPieces >= 12);
 
       final isAfterEndgame = ChessReviewClassifier.isEndgamePosition(after);
       final prevIsEndgame = i > 0
@@ -1454,9 +1523,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           ? _expectedPointsPct(secondCp, mate: eBefore.secondMate, elo: playerElo, isEndgame: isEndgame)
           : null;
       final secondWpLoss = secondWp != null ? math.max(0.0, bestWp - secondWp) : null;
-      final isSingleLegal = !inBook && legalCount == 1;
-      final loss = (inBook || isForced || isSingleLegal) ? 0.0 : math.max(0.0, bestWp - playedWpAfter);
-      final dropCp = (inBook || isForced || isSingleLegal) ? 0 : math.max(0, bestCp - playedCp);
+      final rawLoss = math.max(0.0, bestWp - playedWpAfter);
+      final rawDropCp = math.max(0, bestCp - playedCp);
+      // Book parity with Coach Mode: if the evaluated book edge move drops >= 6% EP / 80 cp,
+      // grade it on merit instead of masking a dubious gambit blunder as Book.
+      final isLastBookCheck = inBook && i + 1 < n && !inBookFlags[i + 1];
+      final cleanBook = inBook && (!isLastBookCheck || (rawLoss < 6.0 && rawDropCp < 80));
+      final isSingleLegal = !cleanBook && legalCount == 1;
+      final loss = (cleanBook || isForced || isSingleLegal) ? 0.0 : rawLoss;
+      final dropCp = (cleanBook || isForced || isSingleLegal) ? 0 : rawDropCp;
 
       final tiedTop = !inBook && !isForced && loss <= 0.15 && (bestCp - playedCp) <= 5;
       final isBest = exactTop || tiedTop || isSingleLegal || after.isCheckmate;
@@ -1481,7 +1556,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         oppPrevWp: oppPrevWp,
         playerElo: playerElo,
         underpromoBrilliant: ChessReviewClassifier.isBrilliantUnderpromotion(before, mv, playedWpAfter),
-        isBook: inBook,
+        isBook: cleanBook,
         isForced: isForced,
         cpAfter: playedCp,
         bestCp: bestCp,
@@ -1536,6 +1611,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         threatMove: threatMv,
         playedWpAfter: playedWpAfter,
         bestWp: bestWp,
+        secondWp: secondWp,
+        oppPrevWp: oppPrevWp,
         trickyTag: trickyTag,
       );
 
@@ -1598,12 +1675,24 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           final afterCap = capRes.$1;
           List<NormalMove> refPv = const [];
           int? refMoverCp;
-          if (sfEngine != null && !sfEngine.isDead && !afterCap.isCheckmate && !afterCap.isStalemate) {
+          if (sfEngine != null &&
+              !sfEngine.isDead &&
+              !afterCap.isCheckmate &&
+              !afterCap.isStalemate &&
+              refSearchesDone < maxRefSearches &&
+              refWatch.elapsedMilliseconds < maxRefBudgetMs) {
+            refSearchesDone++;
+            if (mounted) {
+              setState(() {
+                _progress = 0.94 + 0.05 * (refSearchesDone / maxRefSearches);
+                _loadingStage = 'Checking tactical proof lines ($refSearchesDone/$maxRefSearches)…';
+              });
+            }
             final refEval = await _searchWithStockfish(
               engine: sfEngine,
               uciMoves: [...uciHistory.sublist(0, i + 1), capMove.uci],
-              limit: const SearchLimit.movetime(Duration(milliseconds: 350)),
-              timeout: const Duration(milliseconds: 1800),
+              limit: const SearchLimit.movetime(Duration(milliseconds: 280)),
+              timeout: const Duration(milliseconds: 950),
               multiPv: 1,
               gameToken: gameToken,
               threads: reviewThreads,
@@ -1701,7 +1790,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           proofSans = pSans;
           proofNotes = pNotes;
           if (type == ReviewMoveType.great) {
-            final isSave = playedWpAfter < 54.0;
+            final isSave = ((secondWp != null && secondWp <= 35.0) || oppPrevWp < 40.0) && playedWpAfter < 62.0;
             final isWin = playedWpAfter >= 65.0;
             richExplanation = pSans.isNotEmpty
                 ? (isSave
@@ -1788,12 +1877,27 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         proofStart = before;
         proofMoves = pvMoves.take(5).toList();
         proofSans = pvSan.take(5).toList();
+        final bestReason = (bestMv != null && before.isLegal(bestMv) && bestSan != null)
+            ? ChessReviewClassifier.explainMove(
+                before: before,
+                after: before.play(bestMv),
+                move: bestMv,
+                san: bestSan,
+                type: ChessMoveClass.best,
+                bestSan: bestSan,
+                dropCp: 0,
+                mateShortening: false,
+                delayedMate: false,
+                playedWpAfter: bestWp,
+                bestWp: bestWp,
+              )
+            : null;
         final altOutcome = bestWp >= 62.0
             ? 'keeps a strong edge.'
             : (bestWp >= 45.0 ? 'keeps the game solid and equal.' : 'resists much better.');
         proofNotes = [
           for (int k = 0; k < proofSans.length; k++)
-            k == 0 ? 'Better move was ${proofSans[k]}.' : 'Then ${proofSans[k]} $altOutcome',
+            k == 0 ? (bestReason ?? 'Better move was ${proofSans[k]}.') : 'Then ${proofSans[k]} $altOutcome',
         ];
       }
 
@@ -2416,6 +2520,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
 
   Future<void> _maybeLoadTablebase() async {
     if (!_useTablebase) return;
+    if (!ref.read(isDeviceOnlineProvider)) return;
     final pos = _activePos;
     if (pos.board.occupied.squares.length > 7) return;
     final fen = pos.fen;
@@ -2426,6 +2531,12 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }
 
   Future<void> _openExplorerSheet() async {
+    if (!ref.read(isDeviceOnlineProvider)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Offline — Opening Explorer requires an internet connection.')),
+      );
+      return;
+    }
     final pos = _activePos;
     await showModalBottomSheet<void>(
       context: context,
@@ -2953,6 +3064,15 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
               },
             ),
             ListTile(
+              leading: const Icon(Icons.help_outline_rounded, color: Colors.white),
+              title: const Text('Review System Support', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('Badge meanings, rules & offline mode guide', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).push(ReviewSystemSupportScreen.buildRoute());
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.palette_outlined, color: Color(0xFF81B64C)),
               title: const Text('Board Color & Piece Style', style: TextStyle(color: Colors.white)),
               subtitle: const Text('Quick colors, all 26 themes & piece sets', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
@@ -3016,8 +3136,9 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '$pct%',
-                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                      '$_loadingStage  ·  $pct%',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 10),
                     ClipRRect(
@@ -3409,6 +3530,20 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       orElse: () => keyIdxs.first,
     );
     _goTo(nextIdx, speak: _voiceOn);
+    final target = _plies[nextIdx];
+    final cls = ChessMoveClass.values.firstWhere(
+      (c) => c.label == target.type.label,
+      orElse: () => ChessMoveClass.good,
+    );
+    final kmLabel = ChessReviewClassifier.keyMomentLabel(cls, isOutOfBook: target.isOutOfBook);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1600),
+          content: Text('Key Moment: $kmLabel — ${target.san}'),
+        ),
+      );
   }
 
   Widget _buildSummaryRow(ReviewMoveType t) {

@@ -7,6 +7,7 @@ import 'package:lichess_mobile/src/view/drills/coach_mode_screen.dart';
 import 'package:lichess_mobile/src/view/drills/coach_personas.dart';
 import 'package:lichess_mobile/src/view/drills/game_import_roadmap_screen.dart';
 import 'package:lichess_mobile/src/view/more/all_in_one_tools_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_system_support_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Unified ChessMate Coach summary & 12-type move classification guide.
@@ -295,9 +296,24 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Move Classification Guide (12 Types)',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Move Classification Guide (12 Types)',
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => Navigator.of(context).push(ReviewSystemSupportScreen.buildRoute()),
+                      child: const Text('Support', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Wrap(

@@ -10,6 +10,7 @@ import 'package:lichess_mobile/src/view/settings/board_choice_screen.dart';
 import 'package:lichess_mobile/src/view/settings/board_style_sheet.dart';
 import 'package:lichess_mobile/src/view/settings/engine_settings_screen.dart';
 import 'package:lichess_mobile/src/view/settings/piece_set_screen.dart';
+import 'package:lichess_mobile/src/view/settings/review_system_support_screen.dart';
 import 'package:lichess_mobile/src/view/settings/sound_settings_screen.dart';
 import 'package:lichess_mobile/src/widgets/list.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
@@ -474,13 +475,19 @@ class _ReviewAnalysisSettingsScreenState
               SwitchListTile(
                 secondary: const Icon(Icons.table_chart_outlined),
                 title: const Text('7-Piece Syzygy Tablebase'),
-                subtitle: const Text('Exact Win/Draw/Loss & DTM in endgames (uses Lichess API)'),
+                subtitle: const Text('Exact Win/Draw/Loss & DTM in endgames (skipped automatically offline)'),
                 value: _useTablebase,
                 onChanged: (v) async {
                   setState(() => _useTablebase = v);
                   await StudioStore.setReviewUseTablebase(v);
                   _markChanged();
                 },
+              ),
+              ListTile(
+                leading: const Icon(Icons.help_outline_rounded),
+                title: const Text('Review System Support'),
+                subtitle: const Text('Badge meanings, Expected Points rules & offline review guide'),
+                onTap: () => Navigator.of(context).push(ReviewSystemSupportScreen.buildRoute()),
               ),
             ],
           ),
