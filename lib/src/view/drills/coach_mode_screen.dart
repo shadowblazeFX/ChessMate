@@ -566,8 +566,8 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
 
   GameData _makeGameData() {
     final prefs = ref.read(boardPreferencesProvider);
-    final Position shownPos;
-    final Move? shownLast;
+    Position shownPos;
+    Move? shownLast;
     if (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length) {
       final entry = _history[_reviewCursor!];
       if (entry.position.isLegal(entry.move)) {

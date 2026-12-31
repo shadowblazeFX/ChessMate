@@ -301,7 +301,7 @@ class _Body extends ConsumerWidget {
           Padding(
             padding: Styles.bodySectionPadding,
             child: Text(
-              'ChessMate v2.10.0 · Live online play powered by lichess.org',
+              'ChessMate v2.10.1 · Live online play powered by lichess.org',
               style: TextTheme.of(context).bodySmall?.copyWith(color: cs.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
