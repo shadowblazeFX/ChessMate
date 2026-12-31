@@ -2344,15 +2344,145 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     );
   }
 
+  String _oneLineSpeakText(_ReviewPly ply) {
+    final clean = ply.explanation.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) return '${ply.san} ${ply.type.verdictPhrase}.';
+    final firstSentenceEnd = clean.indexOf(RegExp(r'[.!?](?:\s|$)'));
+    var short = firstSentenceEnd != -1 ? clean.substring(0, firstSentenceEnd + 1) : clean;
+    final words = short.split(' ');
+    if (words.length > 16) {
+      short = '${words.take(16).join(' ')}.';
+    }
+    return '${ply.san}. $short';
+  }
+
+  void _showMoveExplainSheet(_ReviewPly ply) {
+    _stopAutoPlay(silent: true);
+    final evalText = ply.mateWhite != null
+        ? (ply.mateWhite == 0 ? 'Checkmate' : 'M${ply.mateWhite!.abs()}')
+        : '${ply.evalWhiteCp >= 0 ? '+' : ''}${(ply.evalWhiteCp / 100.0).toStringAsFixed(2)}';
+    final moveRole = ply.before.turn == Side.white ? 'White' : 'Black';
+    final epStr = '${ply.moveAcc.round()}% move accuracy';
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF211F1C),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _ReviewBadgeCircle(type: ply.type, size: 36, glow: false),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$moveRole played ${ply.san} · ${ply.type.label}',
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Eval $evalText · $epStr',
+                          style: TextStyle(color: ply.type.color, fontSize: 12.5, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Read aloud',
+                    icon: const Icon(Icons.volume_up_rounded, color: Color(0xFF1BACA6)),
+                    onPressed: () => VoiceCoach.speak(
+                      '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
+                      rate: _coach.voiceRateFactor,
+                      pitch: _coach.voicePitch,
+                      coachId: _coach.id,
+                      force: true,
+                      interrupt: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'What this move did',
+                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                ply.explanation,
+                style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.45),
+              ),
+              if (ply.principleLesson.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    ply.principleLesson.trim(),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.35),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                      ),
+                      icon: const Icon(Icons.volume_up_outlined, size: 18),
+                      label: const Text('Hear Coach'),
+                      onPressed: () => VoiceCoach.speak(
+                        '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}',
+                        rate: _coach.voiceRateFactor,
+                        pitch: _coach.voicePitch,
+                        coachId: _coach.id,
+                        force: true,
+                        interrupt: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF81B64C)),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _startReviewFromSummary() {
     _stopAutoPlay(silent: true);
     VoiceCoach.stop();
     setState(() {
       _hasStartedReview = true;
       _showSummary = false;
+      _autoPlay = _plies.isNotEmpty;
     });
     if (_plies.isNotEmpty) {
-      _goTo(0, speak: _voiceOn);
+      _goTo(0, speak: _voiceOn, fromAuto: true);
     }
   }
 
@@ -2374,7 +2504,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     if (willSpeak) {
       final hasCelebrationSfx = _feedbackSfxOn &&
           (ply.type == ReviewMoveType.brilliant || ply.type == ReviewMoveType.tricky);
-      final speakText = '${ply.san} ${ply.type.verdictPhrase}. ${ply.explanation}';
+      final speakText = _oneLineSpeakText(ply);
       if (hasCelebrationSfx) {
         _voiceDelayTimer?.cancel();
         _voiceDelayTimer = Timer(const Duration(milliseconds: 450), () {
@@ -3278,7 +3408,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     flex: 2,
                     child: Column(
                       children: [
-                        Text(widget.whiteName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                        Text(widget.whiteName.trim().isNotEmpty ? widget.whiteName.trim() : 'White', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
                         _SummaryAvatarBox(isWhite: true, highlight: wWinsAcc),
                       ],
@@ -3289,7 +3419,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                     flex: 2,
                     child: Column(
                       children: [
-                        Text(widget.blackName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                        Text(widget.blackName.trim().isNotEmpty ? widget.blackName.trim() : 'Black', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
                         _SummaryAvatarBox(isWhite: false, highlight: bWinsAcc),
                       ],
@@ -3711,10 +3841,48 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         final sqOrigin = ply != null ? _squareOrigin(visualMoveDestSquare(ply.before, ply.move), boardSize) : null;
         final onRightHalf = sqOrigin != null && sqOrigin.$1 > boardSize * 0.5;
 
+        final displayWhite = widget.whiteName.trim().isNotEmpty ? widget.whiteName.trim() : 'White';
+        final displayBlack = widget.blackName.trim().isNotEmpty ? widget.blackName.trim() : 'Black';
+        final wEloTag = widget.whiteElo != null ? ' (${widget.whiteElo})' : '';
+        final bEloTag = widget.blackElo != null ? ' (${widget.blackElo})' : '';
         return Column(
           children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+              color: const Color(0xFF1E1C19),
+              child: Row(
+                children: [
+                  const Icon(Icons.circle, color: Colors.white, size: 9),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '$displayWhite$wEloTag',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('vs', style: TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '$displayBlack$bEloTag',
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.circle_outlined, color: Colors.white60, size: 9),
+                ],
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               child: ply == null
                   ? _CoachBubble(
                       coach: _coach,
@@ -3730,17 +3898,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       message: bubbleMsg,
                       evalText: evalText,
                       evalPositive: mateWhite != null ? mateWhite >= 0 : evalCp >= 0,
-                      showActionLabel: hasInlineProof ? (_showingLine ? 'Hide' : 'Show') : null,
-                      onShowAction: hasInlineProof
-                          ? () {
-                              _stopAutoPlay(silent: true);
-                              if (_showingLine) {
-                                _stopShowLine();
-                              } else {
-                                _startShowLine();
-                              }
-                            }
-                          : null,
+                      showActionLabel: 'Explain',
+                      onShowAction: () => _showMoveExplainSheet(ply),
                       proofSans: _showingLine ? _showSans : const [],
                       proofActiveStep: _showStep,
                       onSelectProofStep: _showingLine ? _jumpShowStep : null,
@@ -4025,23 +4184,26 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       borderRadius: BorderRadius.circular(6),
                       onTap: _plies.isEmpty ? null : _jumpToNextKeyMoment,
                       child: Container(
-                        margin: const EdgeInsets.only(right: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                        height: 30,
+                        margin: const EdgeInsets.only(left: 2, right: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF3A3834),
-                          borderRadius: BorderRadius.circular(6),
+                          color: const Color(0xFF2E2B26),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFF5B72F).withValues(alpha: 0.55), width: 1),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.bolt_rounded, color: Color(0xFFF5B72F), size: 15),
-                            SizedBox(width: 2),
+                            SizedBox(width: 4),
                             Text(
                               'Key',
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFFCE4A6),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
                               ),
                             ),
                           ],
@@ -4067,17 +4229,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                       onTap: _plies.isEmpty ? null : _toggleAutoPlay,
                     ),
                     _BottomBarIconBtn(
-                      icon: Icons.search_rounded,
-                      label: _showingLine ? 'Hide' : 'Show',
-                      active: _showingLine,
-                      onTap: () {
-                        _stopAutoPlay(silent: true);
-                        if (_showingLine) {
-                          _stopShowLine();
-                        } else {
-                          _startShowLine();
-                        }
-                      },
+                      icon: Icons.lightbulb_rounded,
+                      label: 'Explain',
+                      active: false,
+                      onTap: ply == null ? null : () => _showMoveExplainSheet(ply),
                     ),
                     if (ply != null &&
                         ply.type != ReviewMoveType.book &&

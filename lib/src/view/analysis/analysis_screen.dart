@@ -23,6 +23,7 @@ import 'package:lichess_mobile/src/view/analysis/board_size_toggle_button.dart';
 import 'package:lichess_mobile/src/view/analysis/conditional_premoves.dart';
 import 'package:lichess_mobile/src/view/analysis/game_analysis_board.dart';
 import 'package:lichess_mobile/src/view/analysis/retro_screen.dart';
+import 'package:lichess_mobile/src/view/drills/chess_review_board_screen.dart';
 import 'package:lichess_mobile/src/view/analysis/server_analysis.dart';
 import 'package:lichess_mobile/src/view/analysis/tree_view.dart';
 import 'package:lichess_mobile/src/view/engine/engine_button.dart';
@@ -420,6 +421,7 @@ class const _Body({
                     )
                   : null,
               onRequestServerAnalysis: ref.read(ctrlProvider.notifier).requestServerAnalysis,
+              onOpenFullReview: () => _openGameReviewFromAnalysisImpl(context, ref, options),
             ),
           if (tabs.contains(AnalysisTab.moveTimes))
             ListView(
@@ -495,6 +497,11 @@ class const _BottomBar({
               BoardSizeToggleButton(smallBoard: smallBoard, onTap: onToggleSmallBoard),
           ],
         ),
+        BottomBarButton(
+          label: 'Review',
+          icon: Icons.auto_awesome_rounded,
+          onTap: () => _openGameReviewFromAnalysisImpl(context, ref, options),
+        ),
         if (analysisState.isComputerAnalysisAllowed)
           EngineToggleButton(
             filters: (context: analysisState.evaluationContext, path: analysisState.currentPath),
@@ -551,6 +558,10 @@ class const _BottomBar({
     return showAdaptiveActionSheet(
       context: context,
       actions: [
+        BottomSheetAction(
+          makeLabel: (context) => const Text('Game Review (Coach Vishy)'),
+          onPressed: () => _openGameReviewFromAnalysisImpl(context, ref, options),
+        ),
         BottomSheetAction(
           makeLabel: (context) => Text(context.l10n.settingsSettings),
           onPressed: () =>
@@ -690,4 +701,58 @@ class const _BottomBar({
       ],
     );
   }
+}
+
+
+void _openGameReviewFromAnalysisImpl(
+  BuildContext context,
+  WidgetRef ref,
+  AnalysisOptions options,
+) {
+  final state = ref.read(analysisControllerProvider(options)).value;
+  if (state == null) return;
+  final pgn = ref.read(analysisControllerProvider(options).notifier).makeExportPgn();
+  final games = PgnGame.parseMultiGamePgn(pgn);
+  if (games.isEmpty) {
+    showSnackBar(context, 'No moves to review yet.');
+    return;
+  }
+  final game = games.first;
+  final h = game.headers;
+  final sans = <String>[];
+  var node = game.moves;
+  while (node.children.isNotEmpty) {
+    final child = node.children.first;
+    final s = child.data.san.trim();
+    if (s.isNotEmpty) sans.add(s);
+    node = child;
+  }
+  if (sans.isEmpty) {
+    showSnackBar(context, 'No moves to review yet.');
+    return;
+  }
+  final whiteName = (state.archivedGame?.white.user?.name ?? h['White'] ?? 'White').trim();
+  final blackName = (state.archivedGame?.black.user?.name ?? h['Black'] ?? 'Black').trim();
+  final whiteElo = int.tryParse((h['WhiteElo'] ?? '').trim());
+  final blackElo = int.tryParse((h['BlackElo'] ?? '').trim());
+  final eco = (h['ECO'] ?? '').trim();
+  final opening = (h['Opening'] ?? '').trim();
+  final openingName = eco.isNotEmpty && opening.isNotEmpty && !opening.contains(eco)
+      ? '$eco · $opening'
+      : (opening.isNotEmpty ? opening : 'Reviewed Game');
+  final rawFen = (h['FEN'] ?? '').trim();
+  Navigator.of(context).pushHidingTabBar(
+    ChessReviewBoardScreen.buildRoute(
+      whiteName: whiteName.isNotEmpty ? whiteName : 'White',
+      blackName: blackName.isNotEmpty ? blackName : 'Black',
+      resultLabel: (h['Result'] ?? '*').trim(),
+      openingName: openingName,
+      userSide: state.pov,
+      sanMoves: sans,
+      platformLabel: 'Analysis Review',
+      initialFen: (rawFen.isNotEmpty && rawFen != Chess.initial.fen) ? rawFen : null,
+      whiteElo: whiteElo,
+      blackElo: blackElo,
+    ),
+  );
 }

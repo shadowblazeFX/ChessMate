@@ -86,11 +86,23 @@ List<_OpeningChapter> _buildChapters(List<RoadmapOpening> all) {
     }
   }
 
+  // Sort each chapter so popular Grandmaster drills appear first as Step 1.
+  int gmPriority(RoadmapOpening op) {
+    final t = op.title.toLowerCase();
+    if (t.contains('fried liver')) return 0;
+    if (t.contains('italian') || t.contains('najdorf') || t.contains('queen')) return 1;
+    if (t.contains('ruy lopez') || t.contains('london') || t.contains('caro-kann')) return 2;
+    if (t.contains('traxler') || t.contains('scotch') || t.contains('evans')) return 3;
+    return 5;
+  }
+  for (final bucket in [e4White, vsE4Black, d4White, vsD4Black, flank]) {
+    bucket.sort((a, b) => gmPriority(a).compareTo(gmPriority(b)));
+  }
   return [
     _OpeningChapter(
       id: 'ch-e4-w',
-      title: 'Chapter 1 · 1. e4 Open Games (White)',
-      subtitle: 'Tactical & classical weapons after 1. e4',
+      title: 'Chapter 1 · 1. e4 GM Drills & Variations (White)',
+      subtitle: 'Start with Fried Liver GM drill → expected variations',
       accent: const Color(0xFF629924),
       icon: Icons.bolt_rounded,
       items: e4White,
@@ -311,8 +323,8 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
         bottom: TabBar(
           controller: _tabs,
           tabs: [
-            const Tab(icon: Icon(Icons.menu_book_rounded, size: 18), text: 'Chapters'),
-            const Tab(icon: Icon(Icons.account_tree_rounded, size: 18), text: 'Move Tree'),
+            const Tab(icon: Icon(Icons.route_rounded, size: 18), text: 'Opening Tree'),
+            const Tab(icon: Icon(Icons.account_tree_rounded, size: 18), text: 'Board Tree'),
             Tab(
               icon: const Icon(Icons.style_rounded, size: 18),
               text: _deck.isEmpty ? 'Explore' : 'Explore (${_deck.length})',
@@ -632,15 +644,16 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
                                 padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
                                 child: Column(
                                   children: [
-                                    for (final op in filtered)
+                                    for (int idx = 0; idx < filtered.length; idx++)
                                       _ChapterLineCard(
-                                        opening: op,
+                                        opening: filtered[idx],
+                                        stepLabel: idx == 0 ? 'Step 1 · GM Drill' : 'Step ${idx + 1} · Variation',
                                         accent: ch.accent,
-                                        mastered: _mastered.contains(op.id),
-                                        inDeck: deckIds.contains(op.id),
-                                        onLearn: () => _launchTrainer(op, initialStage: 0),
-                                        onDrill: () => _launchTrainer(op, initialStage: 1),
-                                        onCoach: () => _launchCoach(op),
+                                        mastered: _mastered.contains(filtered[idx].id),
+                                        inDeck: deckIds.contains(filtered[idx].id),
+                                        onLearn: () => _launchTrainer(filtered[idx], initialStage: 0),
+                                        onDrill: () => _launchTrainer(filtered[idx], initialStage: 1),
+                                        onCoach: () => _launchCoach(filtered[idx]),
                                       ),
                                   ],
                                 ),
@@ -921,6 +934,7 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
 class _ChapterLineCard extends StatelessWidget {
   const _ChapterLineCard({
     required this.opening,
+    required this.stepLabel,
     required this.accent,
     required this.mastered,
     required this.inDeck,
@@ -930,6 +944,7 @@ class _ChapterLineCard extends StatelessWidget {
   });
 
   final RoadmapOpening opening;
+  final String stepLabel;
   final Color accent;
   final bool mastered;
   final bool inDeck;
@@ -982,9 +997,18 @@ class _ChapterLineCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  opening.title,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      stepLabel,
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: accent),
+                    ),
+                    Text(
+                      opening.title,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ],
                 ),
               ),
               if (inDeck)
@@ -1588,14 +1612,42 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
                               ],
                             ),
                             const SizedBox(height: 6),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF629924)),
-                                icon: const Icon(Icons.bolt_rounded),
-                                label: const Text('Ready? Start Drill From Memory'),
-                                onPressed: () => _resetBoardForStage(1),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: FilledButton.icon(
+                                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF629924)),
+                                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                                    label: const Text('Start Drill'),
+                                    onPressed: () => _resetBoardForStage(1),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: FilledButton.tonalIcon(
+                                    icon: const Icon(Icons.psychology_alt_rounded, size: 18),
+                                    label: const Text('Coach'),
+                                    onPressed: () {
+                                      _demoTimer?.cancel();
+                                      VoiceCoach.stop();
+                                      setState(() => _playingDemo = false);
+                                      final startMoves = _ply > 0
+                                          ? op.line.take(_ply).toList()
+                                          : op.line.take(4).toList();
+                                      Navigator.of(context).push(
+                                        CoachModeScreen.buildRoute(
+                                          initialMoves: startMoves,
+                                          initialSide: op.side,
+                                          focusOpeningTitle: op.title,
+                                          enableOpeningGuide: true,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         )

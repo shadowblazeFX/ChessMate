@@ -18,6 +18,7 @@ class const ServerAnalysisSummary({
   required final IMap<String, String> pgnHeaders,
   required final AcplChartParams? acplChartParams,
   required final Future<void> Function() onRequestServerAnalysis,
+  final VoidCallback? onOpenFullReview,
   final LightUser? whiteUser,
   final LightUser? blackUser,
   super.key,
@@ -62,6 +63,20 @@ class const ServerAnalysisSummary({
                 ),
 
               if (acplChartParams != null) AcplChart(params: acplChartParams!),
+              if (onOpenFullReview != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF81B64C),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text('Open Full Game Review', style: TextStyle(fontWeight: FontWeight.w800)),
+                    onPressed: onOpenFullReview,
+                  ),
+                ),
               GameSummaryTable(
                 pgnHeaders: pgnHeaders,
                 playersAnalysis: playersAnalysis!,

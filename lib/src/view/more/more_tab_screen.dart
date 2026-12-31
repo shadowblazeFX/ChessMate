@@ -153,8 +153,8 @@ class _Body extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.route_outlined),
                 trailing: chevron,
-                title: const Text('Opening Roadmap'),
-                subtitle: const Text('Step-by-step opening trees across all styles'),
+                title: const Text('Opening Tree & Chapters'),
+                subtitle: const Text('GM drills → variations → complete chapter tree'),
                 onTap: () => Navigator.of(context).pushHidingTabBar(
                   OpeningRoadmapScreen.buildRoute(),
                 ),
@@ -162,7 +162,8 @@ class _Body extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.explore_outlined),
                 trailing: chevron,
-                title: Text(context.l10n.openingExplorer),
+                title: const Text('Opening Database (Online)'),
+                subtitle: const Text('Live master & player stats'),
                 enabled: isOnline,
                 onTap: () {
                   Navigator.of(context).pushHidingTabBar(
@@ -301,7 +302,7 @@ class _Body extends ConsumerWidget {
           Padding(
             padding: Styles.bodySectionPadding,
             child: Text(
-              'ChessMate v2.10.1 · Live online play powered by lichess.org',
+              'ChessMate v2.11.0 · Live online play powered by lichess.org',
               style: TextTheme.of(context).bodySmall?.copyWith(color: cs.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
