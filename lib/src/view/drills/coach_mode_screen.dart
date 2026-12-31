@@ -47,7 +47,7 @@ enum _CoachPersona {
     for (final p in _CoachPersona.values) {
       if (p.id == id) return p;
     }
-    return _CoachPersona.mentor;
+    return _CoachPersona.tactical;
   }
 }
 
@@ -244,7 +244,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
   Position _pos = Chess.initial;
   Side _playerSide = Side.white;
   Side _orientation = Side.white;
-  _CoachPersona _persona = _CoachPersona.mentor;
+  _CoachPersona _persona = _CoachPersona.tactical;
   _BotLevel _level = _BotLevel.club;
 
   bool _autoVoice = true;
@@ -329,6 +329,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
         spec = const StockfishSpec.light();
       }
       if (!mounted) return;
+      _sfSub?.close();
       final sub = ref.listenManual(engineProvider(spec), (_, _) {});
       _sfSub = sub;
       final engine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 7));
@@ -477,6 +478,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _activeSearch?.stop();
     } catch (_) {}
     _sfSub?.close();
+    VoiceCoach.clearListeners(owner: 'coach_mode');
     VoiceCoach.stop();
     _moveTickerScroll.dispose();
     _controller?.dispose();
@@ -568,8 +570,18 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
     final Move? shownLast;
     if (_reviewCursor != null && _reviewCursor! >= 0 && _reviewCursor! < _history.length) {
       final entry = _history[_reviewCursor!];
-      shownPos = entry.position.play(entry.move);
-      shownLast = entry.move;
+      if (entry.position.isLegal(entry.move)) {
+        try {
+          shownPos = entry.position.play(entry.move);
+          shownLast = entry.move;
+        } catch (_) {
+          shownPos = entry.position;
+          shownLast = null;
+        }
+      } else {
+        shownPos = entry.position;
+        shownLast = null;
+      }
     } else if (_reviewCursor == -1) {
       shownPos = _coachStartPosition;
       shownLast = null;
@@ -2064,7 +2076,7 @@ class _CoachModeScreenState extends ConsumerState<CoachModeScreen> {
       _hintMove = bestMv;
       _hintStage = 3;
     });
-    _say("How about bringing another piece into the game while making a threat? Try $san.", forceVoice: true, interrupt: true);
+    _say(explanation.isNotEmpty ? "$explanation Try $san." : "Try $san to keep up the pressure.", forceVoice: true, interrupt: true);
     _syncBoard();
   }
 

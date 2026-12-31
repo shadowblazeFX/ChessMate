@@ -38,6 +38,7 @@ class StudioStore {
   static const String _kReviewShowForcedBadge = 'studio_review_forced_badge_v1';
   static const String _kReviewUseTablebase = 'studio_review_tablebase_v1';
   static const String _kReviewMaxPlies = 'studio_review_max_plies_v1';
+  static const String _kLowRamMode = 'studio_low_ram_mode_v1';
 
   static Future<List<String>> getMasteredDrills() async {
     final p = await SharedPreferences.getInstance();
@@ -138,7 +139,7 @@ class StudioStore {
 
   static Future<String> getCoachStyle() async {
     final p = await SharedPreferences.getInstance();
-    return p.getString(_kCoachStyle) ?? 'mentor';
+    return p.getString(_kCoachStyle) ?? 'tactical';
   }
 
   static Future<void> setCoachStyle(String style) async {
@@ -148,24 +149,23 @@ class StudioStore {
 
   // ---- Per-user toggles for Coach Mode & Review ONLY ----
 
-  static Future<bool> getCoachShowEvalBar() async {
+  // Unified with Review display prefs so Coach Mode & Game Review never drift.
+  static Future<bool> getCoachShowEvalBar() => getReviewShowEvalBar();
+
+  static Future<void> setCoachShowEvalBar(bool v) => setReviewShowEvalBar(v);
+
+  static Future<bool> getCoachShowLiveReview() => getReviewShowMoveBadges();
+
+  static Future<void> setCoachShowLiveReview(bool v) => setReviewShowMoveBadges(v);
+
+  static Future<bool> getLowRamMode() async {
     final p = await SharedPreferences.getInstance();
-    return p.getBool(_kCoachEvalBar) ?? true;
+    return p.getBool(_kLowRamMode) ?? false;
   }
 
-  static Future<void> setCoachShowEvalBar(bool v) async {
+  static Future<void> setLowRamMode(bool v) async {
     final p = await SharedPreferences.getInstance();
-    await p.setBool(_kCoachEvalBar, v);
-  }
-
-  static Future<bool> getCoachShowLiveReview() async {
-    final p = await SharedPreferences.getInstance();
-    return p.getBool(_kCoachLiveReview) ?? true;
-  }
-
-  static Future<void> setCoachShowLiveReview(bool v) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setBool(_kCoachLiveReview, v);
+    await p.setBool(_kLowRamMode, v);
   }
 
   static Future<bool> getCoachAutoVoice() async {

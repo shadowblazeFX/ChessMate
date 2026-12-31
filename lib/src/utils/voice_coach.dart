@@ -240,13 +240,26 @@ class VoiceCoach {
     await prefs.setString(_kEndpoint, url.trim());
   }
 
+  static const String defaultCoachId = 'tactical'; // Coach Vishy
+  static const double defaultCoachRate = 1.02;
+  static const double defaultCoachPitch = 1.00;
+
   static String hfKokoroVoiceForCoach(String? coachId) => switch (coachId?.toLowerCase()) {
         'tactical' => 'bm_lewis',
         'mentor' => 'am_michael',
         'opening' => 'af_heart',
         'endgame' => 'bm_george',
-        _ => 'am_michael',
+        _ => 'bm_lewis',
       };
+
+  static Future<void> previewVishy() => speak(
+        'Hello! I am Coach Vishy. I will highlight tactics, key moments, and your best moves across ChessMate.',
+        coachId: defaultCoachId,
+        rate: defaultCoachRate,
+        pitch: defaultCoachPitch,
+        force: true,
+        interrupt: true,
+      );
 
   static Future<String> activeEngineLabel() async {
     final mode = await getMode();
@@ -359,7 +372,8 @@ class VoiceCoach {
     if (!force && !await isEnabled()) return;
     if (seq != _speakSeq && interrupt) return;
 
-    final effectiveRate = rate ?? await getRate();
+    final effectiveCoachId = (coachId != null && coachId.trim().isNotEmpty) ? coachId : defaultCoachId;
+    final effectiveRate = rate ?? (effectiveCoachId == defaultCoachId ? defaultCoachRate : await getRate());
     final mode = await getMode();
     final apiKey = await getApiKey();
     final endpoint = await getCustomEndpoint();
@@ -384,8 +398,8 @@ class VoiceCoach {
         _activeEngine = 'hf';
         await _channel.invokeMethod<void>('speakHfKokoro', <String, dynamic>{
           'text': clean,
-          'coachId': coachId,
-          'voice': hfKokoroVoiceForCoach(coachId),
+          'coachId': effectiveCoachId,
+          'voice': hfKokoroVoiceForCoach(effectiveCoachId),
           'rate': effectiveRate,
           'pitch': effectivePitch,
           'fallbackVoiceName': fallbackVoiceName,
@@ -438,9 +452,7 @@ class VoiceCoach {
 
     try {
       final effectivePitch = pitch ?? await getPitch();
-      final perCoachVoice = coachId != null && coachId.isNotEmpty
-          ? await getCoachVoiceName(coachId)
-          : '';
+      final perCoachVoice = await getCoachVoiceName(effectiveCoachId);
       final voiceName = perCoachVoice.isNotEmpty ? perCoachVoice : await getVoiceName();
       if (seq != _speakSeq && interrupt) return;
       _activeEngine = 'hd';
@@ -449,7 +461,7 @@ class VoiceCoach {
         'rate': effectiveRate,
         'pitch': effectivePitch,
         'voiceName': voiceName,
-        'coachId': coachId,
+        'coachId': effectiveCoachId,
         'interrupt': interrupt,
       });
     } on MissingPluginException {

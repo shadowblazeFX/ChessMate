@@ -56,6 +56,7 @@ class _ReviewAnalysisSettingsScreenState
   bool _voiceEnabled = true;
   bool _speakOpponent = false;
   bool _coachOpeningGuide = true;
+  bool _lowRamMode = false;
   bool _nnueInstalled = false;
   bool _changed = false;
 
@@ -86,6 +87,7 @@ class _ReviewAnalysisSettingsScreenState
     final voice = await VoiceCoach.isEnabled();
     final speakOpp = await StudioStore.getCoachSpeakOpponent();
     final openingGuide = await StudioStore.getCoachOpeningGuide();
+    final lowRamMode = await StudioStore.getLowRamMode();
     bool nnueOk = false;
     try {
       nnueOk = await ref.read(stockfishNnueServiceProvider).checkNNUEFile();
@@ -112,6 +114,7 @@ class _ReviewAnalysisSettingsScreenState
       _voiceEnabled = voice;
       _speakOpponent = speakOpp;
       _coachOpeningGuide = openingGuide;
+      _lowRamMode = lowRamMode;
       _nnueInstalled = nnueOk;
     });
   }
@@ -611,12 +614,29 @@ class _ReviewAnalysisSettingsScreenState
                   ],
                 ),
               ),
-              if (widget.fromReview)
-                ListTile(
-                  leading: const Icon(Icons.record_voice_over_outlined),
-                  title: const Text('Voice Coach Studio'),
-                  onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
-                ),
+              SwitchListTile(
+                secondary: const Icon(Icons.speed_rounded),
+                title: const Text('Low-RAM / Smooth Board Mode'),
+                subtitle: const Text('Limits Stockfish to 2 threads & reduces badge glow animations'),
+                value: _lowRamMode,
+                onChanged: (v) async {
+                  setState(() => _lowRamMode = v);
+                  await StudioStore.setLowRamMode(v);
+                  _markChanged();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.volume_up_rounded, color: Color(0xFF1BACA6)),
+                title: const Text('Preview Coach Vishy Voice'),
+                subtitle: const Text('Default voice across Review, Coach, Drills & Openings'),
+                onTap: VoiceCoach.previewVishy,
+              ),
+              ListTile(
+                leading: const Icon(Icons.record_voice_over_outlined),
+                title: const Text('Voice Coach Studio'),
+                subtitle: const Text('Advanced voice options, speed & pitch'),
+                onTap: () => Navigator.of(context).push(VoiceCoachSettingsScreen.buildRoute()),
+              ),
               if (widget.fromReview)
                 ListTile(
                   leading: const Icon(Icons.volume_up_outlined),

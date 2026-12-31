@@ -80,6 +80,7 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
   @override
   void dispose() {
     _controller?.dispose();
+    VoiceCoach.clearListeners(owner: 'drills_hub');
     VoiceCoach.stop();
     super.dispose();
   }
@@ -210,7 +211,12 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
             _mastered = refreshed;
           });
         }
-        VoiceCoach.speak('Well done! You completed ${drill.title}.');
+        VoiceCoach.speak(
+          'Well done! You completed ${drill.title}.',
+          coachId: VoiceCoach.defaultCoachId,
+          rate: VoiceCoach.defaultCoachRate,
+          pitch: VoiceCoach.defaultCoachPitch,
+        );
         return;
       }
 
@@ -245,7 +251,12 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
               _mastered = refreshed;
             });
           }
-          VoiceCoach.speak('Line complete! Great work on ${drill.title}.');
+          VoiceCoach.speak(
+            'Line complete! Great work on ${drill.title}.',
+            coachId: VoiceCoach.defaultCoachId,
+            rate: VoiceCoach.defaultCoachRate,
+            pitch: VoiceCoach.defaultCoachPitch,
+          );
         }
       }
     } else {
@@ -441,7 +452,13 @@ class _DrillsHubScreenState extends ConsumerState<DrillsHubScreen> {
                           onPressed: () async {
                             final label = await VoiceCoach.activeEngineLabel();
                             if (mounted) setState(() => _voiceStatus = 'Speaking via $label');
-                            await VoiceCoach.speak('${active.title}. ${active.concept}', force: true);
+                            await VoiceCoach.speak(
+                              '${active.title}. ${active.concept}',
+                              coachId: VoiceCoach.defaultCoachId,
+                              rate: VoiceCoach.defaultCoachRate,
+                              pitch: VoiceCoach.defaultCoachPitch,
+                              force: true,
+                            );
                           },
                         ),
                         if (_done)

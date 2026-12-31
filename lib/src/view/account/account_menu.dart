@@ -541,7 +541,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'ChessMate v2.9.0',
+                          'ChessMate v3.0.0',
                           style: TextTheme.of(context).titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 2),
@@ -679,7 +679,7 @@ class const AboutScreen({super.key}) extends ConsumerWidget {
           ),
           Padding(
             padding: Styles.bodySectionPadding,
-            child: Text('ChessMate v2.9.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
+            child: Text('ChessMate v3.0.0 · Engine ${packageInfo.version}', style: TextTheme.of(context).bodySmall),
           ),
         ],
       ),

@@ -280,18 +280,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   }
   final ScrollController _stripScroll = ScrollController();
 
-  late final AnimationController _badgeAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 360),
-  );
-  late final AnimationController _pulseAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 950),
-  );
-  late final AnimationController _pillAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1450),
-  );
+  late final AnimationController _badgeAnim;
+  late final AnimationController _pulseAnim;
+  late final AnimationController _pillAnim;
+  Engine? _activeSfEngine;
+  ProviderSubscription<AsyncValue<Engine>>? _activeSfSub;
+  bool _cancelled = false;
+  bool _lowRamMode = false;
 
   bool _analyzing = true;
   bool _showSummary = true;
@@ -372,6 +367,18 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
   @override
   void initState() {
     super.initState();
+    _badgeAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    );
+    _pulseAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    );
+    _pillAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    );
     _orientation = widget.userSide;
     _triviaTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
       if (!mounted || !_analyzing) return;
@@ -425,8 +432,25 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     _loadPrefsAndAnalyze();
   }
 
+  void _stopActiveEngine() {
+    try {
+      _activeSfEngine?.stop();
+    } catch (_) {}
+    _activeSfEngine = null;
+    _activeSfSub?.close();
+    _activeSfSub = null;
+  }
+
+  void _cancelReview() {
+    _cancelled = true;
+    _stopActiveEngine();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
   @override
   void dispose() {
+    _cancelled = true;
+    _stopActiveEngine();
     _triviaTimer?.cancel();
     _showTimer?.cancel();
     _autoTimer?.cancel();
@@ -461,6 +485,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final autoDelayMs = await StudioStore.getReviewAutoDelayMs();
     final voiceEnabled = await VoiceCoach.isEnabled();
     final coachId = await StudioStore.getCoachStyle();
+    final lowRamMode = await StudioStore.getLowRamMode();
     // Preload move + all 7 review feedback chimes into SoundPool RAM upfront for zero-lag playback!
     await ref.read(soundServiceProvider).preloadReviewSounds();
     if (mounted) {
@@ -483,6 +508,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         _showInlineGraph = evalGraphOn;
         _autoDelayMs = autoDelayMs;
         _voiceOn = voiceEnabled;
+        _lowRamMode = lowRamMode;
+        _cancelled = false;
         _analyzing = true;
         _progress = 0;
         _retriedFixed.clear();
@@ -1075,6 +1102,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     final n = parsedMoves.length;
         if (n == 0) {
       if (!mounted) return;
+      if (!mounted || _cancelled) return;
       setState(() {
         _analyzing = false;
         _showSummary = true;
@@ -1090,7 +1118,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
     // Use multi-core Stockfish threads (kept CONSTANT across the whole session so the engine
     // never tears down/recreates its thread pool between moves).
     final budget = ref.read(engineBudgetProvider);
-    final int reviewThreads = budget.analysisThreads(math.max(1, budget.maxCores - 1)).clamp(1, 4);
+    final int maxThreads = _lowRamMode ? 2 : 4;
+    final int reviewThreads = budget.analysisThreads(math.max(1, budget.maxCores - 1)).clamp(1, maxThreads);
 
     // Attempt to acquire bundled native Stockfish NNUE (full downloaded NNUE preferred, light fallback).
     Engine? sfEngine;
@@ -1107,7 +1136,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
           } catch (_) {}
         }
         engineSub = ref.listenManual(engineProvider(spec), (_, _) {});
+        _activeSfSub = engineSub;
         sfEngine = await ref.read(engineProvider(spec).future).timeout(const Duration(seconds: 4));
+        _activeSfEngine = sfEngine;
+        if (_cancelled || !mounted) {
+          _stopActiveEngine();
+          return;
+        }
         _usedStockfish = !sfEngine.isDead;
         if (mounted) {
           final name = spec is StockfishSpec && spec.nnuePath != null
@@ -1226,8 +1261,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
             pv: [parsedMoves[i]],
           );
         }
+        if (_cancelled || !mounted) {
+          _stopActiveEngine();
+          return;
+        }
         if (n <= 40 || i % 2 == 0 || i == n - 1) {
-          if (!mounted) return;
           setState(() {
             _progress = 0.04 + 0.68 * ((i + 1) / math.max(1, n));
             _loadingStage = 'Evaluating moves (${i + 1}/$n)…';
@@ -1292,11 +1330,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         );
       }
     }
-    if (!mounted) {
-      try {
-        sfEngine?.stop();
-      } catch (_) {}
-      engineSub?.close();
+    if (_cancelled || !mounted) {
+      _stopActiveEngine();
       return;
     }
 
@@ -1338,6 +1373,10 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
         final isGreatCand = eB.secondCp != null && (bWp - _expectedPointsPct(eB.secondCp!, mate: eB.secondMate, elo: p2Elo, isEndgame: p2End)) >= 7.0;
         final needsSac = sac.isSacrifice && (initLoss > 1.2 || eB.depth < targetDepth);
         final needsCheck = needsSac || isBorderline || isMateSwing || isShallowError || isUnderestimatedBest || isGreatCand;
+        if (_cancelled || !mounted) {
+          _stopActiveEngine();
+          return;
+        }
         if (!needsCheck) continue;
         if (eB.depth >= targetDepth && eA.depth >= targetDepth) continue;
         pass2Rechecks++;
@@ -1939,11 +1978,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
       );
       prevCaptureSq = isCapture ? mv.to : null;
     }
-    try {
-      sfEngine?.stop();
-    } catch (_) {}
-    engineSub?.close();
-    if (!mounted) return;
+    _stopActiveEngine();
+    if (_cancelled || !mounted) return;
     final wAcc = _gameAccuracyDouble(whiteMoveScores, whiteMoveVols);
     final bAcc = _gameAccuracyDouble(blackMoveScores, blackMoveVols);
     final wRatingRes = ChessReviewClassifier.estimateGameRating(
@@ -3150,6 +3186,13 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                         color: Colors.white,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(foregroundColor: Colors.white70),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Cancel Review'),
+                      onPressed: _cancelReview,
+                    ),
                   ],
                 ),
               ),
@@ -3768,7 +3811,8 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                             ),
                             SizedBox(width: evalGap),
                           ],
-                          SizedBox(
+                          RepaintBoundary(
+                            child: SizedBox(
                             width: boardSize,
                             height: boardSize,
                             child: Stack(
@@ -3828,10 +3872,11 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                     width: 28,
                                     height: 28,
                                     child: Stack(
+                                      key: ValueKey('badge_$_cursor'),
                                       clipBehavior: Clip.none,
                                       alignment: Alignment.center,
                                       children: [
-                                        if (ply.type.isCelebration)
+                                        if (ply.type.isCelebration && !_lowRamMode)
                                           AnimatedBuilder(
                                             animation: _pulseAnim,
                                             builder: (context, _) {
@@ -3857,14 +3902,14 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                                           child: _ReviewBadgeCircle(
                                             type: ply.type,
                                             size: 26,
-                                            glow: ply.type.isCelebration,
+                                            glow: ply.type.isCelebration && !_lowRamMode,
                                           ),
                                         ),
                                         if (ply.type.showPillLabel)
                                           Positioned(
                                             right: onRightHalf ? 28 : null,
                                             left: onRightHalf ? null : 28,
-                                            bottom: (sqOrigin.$2 < 34) ? -20 : 18,
+                                            top: (sqOrigin.$2 < 36) ? 28 : -18,
                                             child: AnimatedBuilder(
                                               animation: _pillAnim,
                                               builder: (context, _) {
@@ -3901,6 +3946,7 @@ class _ChessReviewBoardScreenState extends ConsumerState<ChessReviewBoardScreen>
                               ),
                               ],
                             ),
+                          ),
                           ),
                         ],
                       )

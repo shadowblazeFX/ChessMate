@@ -206,7 +206,11 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
     });
   }
 
+  int _searchSeq = 0;
+
   Future<void> _searchDb(String query) async {
+    final seq = ++_searchSeq;
+    if (!mounted) return;
     setState(() => _dbLoading = true);
     try {
       final db = await ref.read(openingsDatabaseProvider.future);
@@ -229,14 +233,14 @@ class _OpeningRoadmapScreenState extends ConsumerState<OpeningRoadmapScreen>
         orderBy: 'eco ASC, name ASC',
         limit: 80,
       );
-      if (mounted) {
+      if (mounted && seq == _searchSeq) {
         setState(() {
           _dbResults = rows.map((r) => Map<String, dynamic>.from(r)).toList();
           _dbLoading = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _dbLoading = false);
+      if (mounted && seq == _searchSeq) setState(() => _dbLoading = false);
     }
   }
 
@@ -1264,7 +1268,14 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
           : '${(clamped - 1) ~/ 2 + 1}${(clamped - 1).isEven ? "." : "..."} ${widget.opening.line[clamped - 1]} — $note';
     });
     if (speak) {
-      VoiceCoach.speak(note, force: true, interrupt: interrupt);
+      VoiceCoach.speak(
+        note,
+        coachId: VoiceCoach.defaultCoachId,
+        rate: VoiceCoach.defaultCoachRate,
+        pitch: VoiceCoach.defaultCoachPitch,
+        force: true,
+        interrupt: interrupt,
+      );
     }
   }
 
@@ -1363,6 +1374,9 @@ class _OpeningTrainerScreenState extends ConsumerState<OpeningTrainerScreen> {
     });
     VoiceCoach.speak(
       'Excellent! You completed ${widget.opening.title}. Save it to your drill deck to keep it sharp.',
+      coachId: VoiceCoach.defaultCoachId,
+      rate: VoiceCoach.defaultCoachRate,
+      pitch: VoiceCoach.defaultCoachPitch,
       force: true,
       interrupt: true,
     );

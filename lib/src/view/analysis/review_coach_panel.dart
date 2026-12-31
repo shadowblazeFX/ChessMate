@@ -124,7 +124,14 @@ class _ReviewCoachPanelState extends State<ReviewCoachPanel> {
       _speaking = true;
       _error = '';
     });
-    await VoiceCoach.speak(_buildCoachReport(), rate: _rate, force: true, interrupt: true);
+    await VoiceCoach.speak(
+      _buildCoachReport(),
+      rate: _rate,
+      pitch: VoiceCoach.defaultCoachPitch,
+      coachId: VoiceCoach.defaultCoachId,
+      force: true,
+      interrupt: true,
+    );
   }
 
   Future<void> _saveToNotebook() async {

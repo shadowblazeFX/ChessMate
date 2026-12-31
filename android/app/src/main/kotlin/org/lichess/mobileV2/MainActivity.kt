@@ -433,7 +433,7 @@ class MainActivity : FlutterActivity() {
       "mentor" -> "am_michael"   // Coach David: warm American mentor
       "opening" -> "af_heart"    // Coach Maya: expressive female voice
       "endgame" -> "bm_george"   // Coach Viktor: crisp British grandmaster
-      else -> "am_michael"
+      else -> "bm_lewis"
     }
   }
 
